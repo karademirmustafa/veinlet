@@ -128,7 +128,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 priv fn problem(s: State) -> Option<str> {
     if refused(s) is .Some(why) { return .Some(explain(why)) }
     if save_error(s) is .Some(_) { return .Some("That did not save. Try again.") }
-    if s.addresses.state() is .Failed { .. } { return .Some("The list did not load. Try again later.") }
+    if !s.addresses.is_waiting() && s.addresses.state() is .Failed { .. } { return .Some("The list did not load. Try again later.") }
     .None
 }
 
@@ -228,6 +228,12 @@ test "a saved address leaves the form, but newer text stays" {
     submit(mut t)
     reply(mut t, 201, saved)
     assert t.state().street == "" && t.state().city == ""
+    reply(mut t, 500, "")
+    t.send(.Street("3 New St"))
+    t.send(.City("Ankara"))
+    t.send(.Save)
+    reply(mut t, 201, saved)
+    assert !t.render_html().contains("The list did not load.")
     reply(mut t, 500, "")
     assert t.render_html().contains("The list did not load.") && t.render_html().contains("Saved 1 Main St, Ankara.")
     submit(mut t)

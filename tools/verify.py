@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"]
-WASM_BYTES, WASM_LIMIT = 175_427, 180_000  # Update both when a larger download is worth it.
+WASM_BYTES, WASM_LIMIT = 175_467, 180_000  # Update both when a larger download is worth it.
 MAIN_ST = {"street": "1 Main St", "city": "Ankara"}
 ADDED = {"id": 1, **MAIN_ST}
 
