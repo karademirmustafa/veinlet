@@ -110,7 +110,7 @@ python3 tools/verify.py .blood-toolchain/blood
 python3 tools/test_dev.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. `test_dev.py` checks `dev.py` in the same way. Neither drives a browser or measures speed.
+`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. Neither drives a browser or measures speed.
 
 ## Known gaps
 

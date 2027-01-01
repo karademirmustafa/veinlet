@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"]
+WASM_BYTES, WASM_LIMIT = 173_250, 180_000  # Update both when a larger download is worth it.
 MAIN_ST = {"street": "1 Main St", "city": "Ankara"}
 ADDED = {"id": 1, **MAIN_ST}
 
@@ -58,6 +59,13 @@ def start(binary, port, **env):
 def stop(server):
     server.send_signal(signal.SIGTERM)
     expect("clean stop", server.wait(timeout=10), 0)
+
+
+def check_size(size):
+    change = f"page.wasm is {size} bytes, {size - WASM_BYTES:+} against the recorded {WASM_BYTES}"
+    print(change, file=sys.stderr)
+    if size > WASM_LIMIT:
+        raise SystemExit(f"{change}. The limit is {WASM_LIMIT}.")
 
 
 def island(page):
@@ -168,6 +176,7 @@ def main(compiler):
             ("address_page.main", "--dev", "-o", f"{tmp}/page"),
             ("address_api.main", "--dev", "-o", f"{tmp}/api"),
         ]))
+        check_size(wasm.stat().st_size)
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
