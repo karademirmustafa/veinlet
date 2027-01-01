@@ -16,7 +16,7 @@ pub struct IsrConfig {
     pub workers: u64 = 0
 }
 
-/// `max_pages` is 0, or a number is too large for this machine.
+/// `max_pages` is 0, a number is too large, or this process may run too few threads.
 pub struct InvalidConfig {}
 
 /// Renders the pages whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy, so a page
