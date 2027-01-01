@@ -42,6 +42,7 @@ class Chrome:
         self.last, self.errors, self.session = 0, [], None
 
     def open(self, url):
+        self.session = None
         target = self.send("Target.createTarget", url="about:blank")["targetId"]
         self.session = self.send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self.send("Runtime.enable")
@@ -88,18 +89,27 @@ class Chrome:
         self.run(SUBMIT)
 
 
-def main(compiler):
+def find_chrome():
     binary = os.environ.get("CHROME") or next(filter(None, map(shutil.which, NAMES)), None)
     if not binary:
         raise SystemExit("Chrome was not found. Set CHROME to its path.")
+    return binary
+
+
+def build(compiler, folder, *mode):
+    Path(folder, "target").mkdir()
+    list(ThreadPoolExecutor().map(
+        lambda args: subprocess.run([compiler, "build", *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300),
+        [("address_page.bw_call", "-o", f"{folder}/target/page.wasm", *WASM),
+         ("address_page.main", *mode, "-o", f"{folder}/page"),
+         ("address_api.main", *mode, "-o", f"{folder}/api")]))
+
+
+def main(compiler):
+    binary = find_chrome()
     tmp = tempfile.mkdtemp()
     try:
-        Path(tmp, "target").mkdir()
-        list(ThreadPoolExecutor().map(
-            lambda args: subprocess.run([compiler, "build", *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300),
-            [("address_page.bw_call", "-o", f"{tmp}/target/page.wasm", *WASM),
-             ("address_page.main", "--dev", "-o", f"{tmp}/page"),
-             ("address_api.main", "--dev", "-o", f"{tmp}/api")]))
+        build(compiler, tmp, "--dev")
         page_port, api_port = free_port(), free_port()
         origin = f"http://localhost:{page_port}"
         # A read from a hung Chrome would never end.
