@@ -337,6 +337,8 @@ def main(compiler):
         subprocess.run([compiler, *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300)
 
     run("test")
+    run("run", "static_site.main")
+    expect("static list", "<li>1 Main St, Ankara</li>" in (ROOT / "target/site/index.html").read_text(), True)
     with tempfile.TemporaryDirectory() as tmp:
         wasm = Path(tmp, "target/page.wasm")
         wasm.parent.mkdir()
