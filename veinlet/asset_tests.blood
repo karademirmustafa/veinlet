@@ -11,3 +11,17 @@ test "the address changes with the bytes, and disk changes do not reach an addre
         assert one.bytes == std.bytes.of_str("one")
     }
 }
+
+test "a file that gzip would not shrink is sent as it is" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("a.txt", "one")?
+        let a = Asset.read("a.txt", "a.txt", "text/plain")?
+        let raw = std.bytes.Bytes.new()
+        raw.push_str("GET ${a.url} HTTP/1.1\r\nHost: x\r\n\r\n")
+        let scan: u64 = 0
+        let .Whole { req } = http.next_request(raw.view_of(), mut scan, 4096) else { fail std.NotFound {} }
+        let .Some(reply) = a.answer(http.Request.from_wire(req, move raw), true) else { fail std.NotFound {} }
+        assert reply.body.as_bytes() == a.bytes[..]
+        assert !reply.headers.contains("Content-Encoding")
+    }
+}
