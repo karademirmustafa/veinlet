@@ -29,7 +29,7 @@ Every visitor gets the same copy, so the page must depend on its path alone. Que
 
 ## Update a page
 
-`veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again.
+`veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it.
 
 ## The example
 
@@ -133,14 +133,13 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | Form reacts after | Range | Downloaded |
 |---|---|---|---|
-| First | 1.44 s | 1.43 to 1.46 s | 192 KB: 174 KB WebAssembly, 17 KB scripts, 1 KB HTML |
-| Next | 0.2 s | 0.20 to 0.21 s | 1 KB HTML, the rest comes from the browser's cache |
+| First | 0.93 s | 0.92 to 0.95 s | 88 KB: 70 KB WebAssembly, 17 KB scripts, 1 KB HTML |
+| Next | 0.2 s | 0.19 to 0.20 s | 1 KB HTML, the rest comes from the browser's cache |
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Compare results from the same machine only. Sizes count 300 bytes per file for headers and leave out the API's reply.
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers and leave out the API's reply.
 
 ## Known gaps
 
-- The WebAssembly file is sent uncompressed. gzip would shrink it from 173 KB to 72 KB.
 - During a page update, a browser can ask a copy of the new version for the WebAssembly file of the old one. It gets a 404, never the wrong file, and the form does not start until the page is reloaded. Keeping the files of both versions on a CDN avoids that.
 - The page needs its own line to let the browser call another origin. blood-web assumes one server for both.
 

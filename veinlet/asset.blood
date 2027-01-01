@@ -6,23 +6,33 @@ pub struct Asset {
     pub url: str
     priv content_type: str
     priv bytes: Vec<u8>
+    priv gzip: Vec<u8>
 }
 
-/// Keeps the file in memory: replacing it on disk must not change what an address answers.
+/// Compresses the file once and keeps it in memory: replacing it on disk must not change what an address answers.
 /// `name` is the readable part of the address, such as "page.wasm".
 pub fn Asset.read(path: str, name: str, content_type: str) -> Asset needs { std.sys.Fs } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
     let hash = ""
     std.enc.push_hex(mut hash, std.crypto.sha256(bytes)[..], 8)
     let dot = std.text.rfind(name, ".") ?? name.len()
-    Asset { url: "/assets/${name[..dot]}.${hash}${name[dot..]}", content_type: content_type.clone(), bytes }
+    Asset {
+        url: "/assets/${name[..dot]}.${hash}${name[dot..]}",
+        content_type: content_type.clone(),
+        gzip: std.compress.gzip.compress_level(bytes, 9),
+        bytes,
+    }
 }
 
-/// `.None` when the request is for another file or another version of this one.
-pub fn Asset.answer(a: Asset, req: http.Request) -> Option<http.Response> {
+/// `.None` when the request is for another file or another version of this one. `gzip` says whether
+/// the browser accepts it, as `web.http.accepts_gzip(req)` tells.
+pub fn Asset.answer(a: Asset, req: http.Request, gzip: bool) -> Option<http.Response> {
     if req.path() != std.bytes.of_str(a.url)[..] { return .None }
-    .Some(http.Response.bytes(200, a.bytes.clone())
+    let small = gzip && a.gzip.len() < a.bytes.len()
+    let reply = http.Response.bytes(200, if small { a.gzip.clone() } else { a.bytes.clone() })
         .with_content_type(a.content_type)
         .with_header("Cache-Control", "public, max-age=31536000, immutable")
-        .with_header("X-Content-Type-Options", "nosniff"))
+        .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Vary", "Accept-Encoding")
+    .Some(if small { reply.with_header("Content-Encoding", "gzip") } else { reply })
 }
