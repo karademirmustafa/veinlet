@@ -157,18 +157,20 @@ The services run on the same machine as Chrome, and its processor is faster than
 ### Under load
 
 ```sh
-python3 tools/load.py .blood-toolchain/blood path/to/oha
+python3 tools/load.py .blood-toolchain/blood oha
 ```
 
-It sends requests to a release build of the page service with [oha](https://github.com/hatoo/oha) on Linux: first as many as possible, then 2,000 per second to measure the waiting time without a queue. Result on 2027-01-02 with Blood 0.0.30 and oha 1.17.0 on a 4-core Linux x86_64 machine (Xeon, 2.60 GHz), 32 connections, median of 3 runs of 3 s and their range:
+It sends requests to a release build of the page service with [oha](https://github.com/hatoo/oha) on Linux: first as many as possible, then 2,000 per second to measure the waiting time without a queue. Result on 2027-01-02 with Blood 0.0.30 and oha 1.17.0 on a 4-core Linux x86_64 machine (Intel Xeon at 2.60 GHz, a virtual machine), 32 connections, median of 3 runs of 3 s and their range:
 
-| Answer | Requests per second | 99% answered within |
+| Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|
-| `/`, rendered for each request | 35,300 (30,500 to 36,800) | 0.49 ms (0.47 to 0.57) |
-| `/directory` with 100 addresses, kept | 51,000 (50,600 to 53,500) | 0.66 ms (0.65 to 0.72) |
-| The WebAssembly file, 69 KB compressed | 34,100 (31,200 to 37,400) | 0.57 ms (0.55 to 0.58) |
+| `/`, rendered for each request | 34,000 (32,700 to 34,800) | 0.53 ms (0.49 to 0.53) |
+| `/directory` with 100 addresses, kept | 50,300 (50,200 to 51,800) | 0.75 ms (0.68 to 0.80) |
+| The WebAssembly file, 69 KB compressed | 30,600 (30,500 to 33,900) | 0.53 ms (0.52 to 0.53) |
 
-The service used 6.3 MB of memory after the start and 6.9 MB at most. A kept page saves the call to the API and the render, but goes through a worker thread, which adds to the waiting time. oha and the service share the same 4 cores, so a service on its own machine can answer more. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has none for them yet.
+The service used 6.3 MB of memory after the start and 6.9 MB at most over all three, with one kept page.
+
+The rows are different pages, so they do not show how much time keeping a page saves: `/` is a small form and does not call the API. oha and the service share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
 
 ## Known gaps
 
