@@ -170,6 +170,25 @@ def check_https(folder):
             api.shutdown()
 
 
+def check_renewal(folder, api_port):
+    """The backend replaces a copy that is still fresh, and only with the key."""
+    port = free_port()
+    page = start(f"{folder}/page", port, API_URL=f"http://localhost:{api_port}", RENEW_KEY="secret")
+    try:
+        expect("first copy", b"Bursa" in request(port, "GET", "/directory")[2], False)
+        expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Bursa"})[0], 201)
+        for name, headers, status, renewed in [
+            ("no key", {}, 401, False),
+            ("wrong key", {"Authorization": "Bearer other"}, 401, False),
+            ("right key", {"Authorization": "Bearer secret"}, 204, True),
+        ]:
+            expect(f"renewal with {name}", request(port, "POST", "/directory", **headers)[0], status)
+            expect(f"page after {name}", b"Bursa" in request(port, "GET", "/directory")[2], renewed)
+        stop(page)
+    finally:
+        page.kill()
+
+
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
     def wait_for(text, path="/directory"):
@@ -263,6 +282,7 @@ def main(compiler):
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:
                 check_api(api_port, origin)
+                check_renewal(tmp, api_port)
                 check_directory(page_port, api, api_port, page)
             finally:
                 api.kill()

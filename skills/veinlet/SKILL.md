@@ -54,6 +54,7 @@ Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/mai
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
 - Do not fetch from a slow backend inside `handle`: it holds up the other pages. Load a visitor's own data from an island, and use a kept page for data that everyone may see.
+- To show a change at once, let the backend send a POST with the `renew_key` of `IsrConfig` as a bearer token to the page's path. Without a key and a `.Post` route, a change shows after `fresh_ns`.
 - The `.Worker {}` plan always means a kept page. Such a route never reaches `handle`.
 
 ## Finish

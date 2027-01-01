@@ -5,6 +5,8 @@ priv const ASSET: u32 = 1
 priv const HEALTH: u32 = 2
 priv const DIRECTORY: u32 = 3
 priv const CITY: u32 = 4
+priv const RENEW_DIRECTORY: u32 = 5
+priv const RENEW_CITY: u32 = 6
 
 pub layer Site(api_url: str, wasm: veinlet.Asset): http.App {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -13,6 +15,8 @@ pub layer Site(api_url: str, wasm: veinlet.Asset): http.App {
         b.add(.Get, "/healthz", HEALTH)?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
+        b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
+        b.add_with_plan(.Post, "/directory/{city}", RENEW_CITY, .Worker {})?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -72,7 +76,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
             provide { Site(api_url, wasm), Directory(api_internal_url) } {
-                let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000 }
+                let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }
         }
