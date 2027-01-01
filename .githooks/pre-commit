@@ -1,0 +1,6 @@
+#!/bin/sh
+# Fast checks only. CI runs the product tests.
+set -e
+git diff --cached --check
+python3 tools/check.py --self-test
+python3 tools/backlog.py --self-test

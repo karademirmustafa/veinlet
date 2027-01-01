@@ -25,8 +25,11 @@ You need the tools listed in [Run it](README.md#run-it). Fork the repository and
 ```sh
 git remote add upstream https://github.com/karademirmustafa/veinlet.git
 git fetch upstream
+git config core.hooksPath .githooks
 git switch -c fix/short-description upstream/main
 ```
+
+`core.hooksPath` turns on this repository's Git hooks, which Git never does by itself. Each commit then runs the fast checks in `.githooks`, and a message with a co-author line or a tool signature is rejected. The slow tests stay in CI.
 
 ## Branches
 
@@ -62,7 +65,7 @@ Use a [Conventional Commits](https://www.conventionalcommits.org/) title:
 | `perf` | A measured performance change |
 | `chore` | Maintenance and tooling |
 
-Leave out `Co-authored-by` lines and tool signatures. CI catches common forms in commit messages and pull request text, but read your own text too. Check your commits first:
+Leave out `Co-authored-by` lines and tool signatures. CI catches common forms in commit messages and pull request text, but read your own text too. The commit hook catches the same forms. To check existing commits:
 
 ```sh
 git log --format=%B upstream/main..HEAD | python3 tools/check.py --message
