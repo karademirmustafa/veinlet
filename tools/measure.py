@@ -11,7 +11,7 @@ from test_browser import SUBMIT, Chrome, build, find_chrome
 from verify import free_port, start
 
 RUNS = 5
-# The connection that Lighthouse uses for a slow phone: 150 ms and 1.6 Mbit/s.
+# 150 ms added to each request and 1.6 Mbit/s. Lighthouse applies its limits in another way, so do not compare.
 NETWORK = {"offline": False, "latency": 150, "downloadThroughput": 1_638_400 / 8, "uploadThroughput": 750_000 / 8}
 # The server's HTML never says "Loading...". The form adds it once it runs.
 WATCH = """new MutationObserver((_, me) => {
@@ -22,7 +22,7 @@ WATCH = """new MutationObserver((_, me) => {
 RESULT = """JSON.stringify({
   ms: Math.round(window.reacted),
   files: Object.fromEntries([...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
-    .filter(e => e.name.startsWith(location.origin))
+    .filter(e => e.name.startsWith(location.origin) && !e.name.endsWith('/favicon.ico'))
     .map(e => [new URL(e.name).pathname, e.transferSize])),
 })"""
 
@@ -41,6 +41,8 @@ def visit(chrome, url):
 
 
 def summary(visits):
+    if any(v["files"] != visits[0]["files"] for v in visits):
+        raise SystemExit(f"The visits downloaded different files: {visits}")
     times = [v["ms"] for v in visits]
     return {"ms": statistics.median(times), "fastest": min(times), "slowest": max(times), "bytes": visits[0]["files"]}
 

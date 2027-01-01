@@ -126,7 +126,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 | First | 1.44 s | 1.43 to 1.46 s | 192 KB: 174 KB WebAssembly, 17 KB scripts, 1 KB HTML |
 | Next | 0.2 s | 0.20 to 0.21 s | 1 KB HTML, the rest comes from the browser's cache |
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Compare results from the same machine only.
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Compare results from the same machine only. Sizes count 300 bytes per file for headers and leave out the API's reply.
 
 ## Known gaps
 
