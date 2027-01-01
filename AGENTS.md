@@ -9,6 +9,7 @@ Veinlet helps agents build web pages in Blood that work with any HTTP backend. T
 Python 3.9 or newer, no packages to install. Run from the repository root:
 
 ```sh
+git config core.hooksPath .githooks   # once per clone: check every commit
 python3 tools/toolchain.py install .blood-toolchain   # once: the pinned compiler
 python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real requests
 python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py
@@ -29,6 +30,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
 | `examples/addresses/page` | The island, the directory page, their tests and the server that delivers them |
 | `examples/static` | Static generation with blood-web's site builder |
+| `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |
 | `docs/REVIEW.md` | Review rubric |
 

@@ -88,12 +88,20 @@ Paths are relative to `examples/addresses`.
 | To change | Edit | The compiler or a test then points at |
 |---|---|---|
 | A rule or an error | `contract/contract.blood` | Every `match` that misses the new error |
+| The path | `contract/contract.blood` | The tests that spell out the address |
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
 | The directory | `page/directory.blood` | `tools/verify.py` |
 
-Old and new versions run side by side during a deployment. Only add optional fields and new errors to version 1 of the contract, and deploy the API first. An older page ignores a new field and shows a general message for an error it does not know. Both cases have a test. Anything else needs a version 2 path.
+Nothing is generated from the contract, because both sides already use its path and types directly. Blood can derive routes and a client with `@derive(http.Api)`. We tried it on this contract with Blood 0.0.30 and left it out for two reasons:
+
+- It does not keep the contract's error type on both sides. An error sent through `http.Status` keeps only its status. `http.Answered` can send the details, but then the operation no longer names the error and the derived client returns the reply undecoded. blood-web's `Endpoint` gives the form the typed error.
+- To share the client, the contract would depend on `http` and need access to the network and files. Today it needs nothing.
+
+Consider it for an API whose errors need no details, or when a new Blood version keeps the error type on both sides.
+
+Old and new versions run side by side during a deployment. Only add optional fields and new errors to version 1 of the contract, and deploy the API first. An older page ignores a new field and shows a general message for an error it does not know. Both cases have a test. Anything else needs a version 2 path. Once version 1 is deployed, add the new path next to the old one, and remove the old one when no page uses it.
 
 ## Check it
 
