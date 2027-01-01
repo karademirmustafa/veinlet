@@ -1,0 +1,50 @@
+namespace veinlet
+
+priv layer Slow: Pages {
+    fn render(_path: str) -> http.Response { http.Response.status(404) }
+    fn finish(path: str) -> Vec<u8> {
+        assert path == "/slow" // Not asked for a visitor who left.
+        long_rest()
+    }
+}
+
+priv fn long_rest() -> Vec<u8> {
+    let rest = std.bytes.Bytes.new()
+    for n in 0u64..20_000 { rest.push_str("$n ") }
+    std.bytes.Bytes.into_vec(move rest)
+}
+
+priv fn begun(f: Flights, id: u64, path: str) -> bool { take_off(f, id, path, std.bytes.of_str("first ")[..]) }
+
+test "the first part leaves before the rest exists, and a long rest leaves in pieces" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    flights.with { f =>
+        assert begun(f, 1, "/slow") && begun(f, 2, "/left")
+        land(f, 2)
+        let out = std.bytes.Bytes.new()
+        assert next_part(f, 1, mut out) is .Wait && std.text.from_utf8_lossy(out.view_of()) == "first "
+        assert next_part(f, 1, mut out) is .Wait && out.len() == 6
+
+        f.jobs.close()
+        let woken: u64 = 0
+        provide { Slow } { finish_pages(f, { => woken += 1 }) }
+        assert woken == 1
+        out.clear()
+        let pieces: u64 = 1
+        while next_part(f, 1, mut out) is .More { pieces += 1 }
+        assert pieces == 4 && out.view_of() == long_rest()[..]
+        land(f, 1)
+        assert f.open.with { o => o.is_empty() }
+    }
+}
+
+test "a visitor beyond the queue is refused and leaves nothing behind" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    flights.with { f =>
+        for id in 0..MAX_QUEUED { assert begun(f, id, "/slow") }
+        assert !begun(f, MAX_QUEUED, "/slow")
+        assert f.open.with({ o => o.len() }) == MAX_QUEUED
+    }
+}

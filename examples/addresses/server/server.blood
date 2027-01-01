@@ -76,7 +76,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
             provide { Site(api_url, wasm), Directory(api_internal_url) } {
-                let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, renew_key: std.os.env("RENEW_KEY") ?? "" }
+                let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }
         }

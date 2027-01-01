@@ -10,7 +10,8 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 
 | Mode | Status |
 |---|---|
-| Server rendering (SSR), also streamed | In blood-web. The example renders its form this way. |
+| Server rendering (SSR) | In blood-web. The example renders its form this way. |
+| Streamed server rendering | blood-web renders the parts, and the `veinlet` package loads the slow one on a thread of its own. See [below](#stream-a-page). |
 | Browser rendering (CSR) | In blood-web, as WebAssembly islands. The example loads its list this way. |
 | Static generation (SSG) | In blood-web's site builder. `blood run static_site.main` writes `examples/static` to `target/site`. |
 | Incremental regeneration (ISR) | Missing in blood-web, so the `veinlet` package adds it. See [below](#regenerate-a-page). |
@@ -39,6 +40,18 @@ At most `max_pages` are kept. Pages that are visited often stay when somebody re
 
 A page with status 200 carries an ETag made from its HTML. Browsers and CDNs may keep it, but ask each time and get a short 304 while it is the same. The ETag depends on the content alone, so copies of the service that rendered the same HTML agree on it. Veinlet does not let a CDN answer without asking: the CDN's copy would be old on top of the age of the kept copy, and nothing could replace it early.
 
+## Stream a page
+
+The example's `/cities` page counts the addresses anew for each visitor. The heading is sent at once and the counts when the API answers. If the API is down or slow, a sentence says so in their place, and the page is still complete HTML.
+
+To add such a page:
+
+1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
+2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
+3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded.
+
+Like a kept page, it depends on its path alone. Unlike one, it asks the backend for every visit, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page, and the HTML is not compressed.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it.
@@ -52,7 +65,7 @@ An address list in `examples/addresses`:
 | `contract` | Path, types, errors and the validation rule | Nothing |
 | `api` | An ordinary `http.App` and the SQL | `contract` |
 | `page` | The form and the list, which run in the browser | `contract`, blood-web |
-| `server` | The directory pages and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
+| `server` | The directory and city count pages and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
 
 The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a package for web pages.
 
@@ -128,6 +141,7 @@ Paths are relative to `examples/addresses`.
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
+| The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
 Nothing is generated from the contract, because both sides already use its path and types directly. Blood can derive routes and a client with `@derive(http.Api)`. We tried it on this contract with Blood 0.0.30 and left it out for two reasons:
 

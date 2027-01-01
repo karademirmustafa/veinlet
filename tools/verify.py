@@ -127,6 +127,60 @@ def check_slow_api(port, api_port):
         expect("directory without a copy", waiting.result()[0], 503)
 
 
+def check_stream(port, api_port):
+    """The heading arrives while the API is silent, and the rest when it answers or fails."""
+    def begin(method="GET"):
+        client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        client.request(method, "/cities")
+        response = client.getresponse()
+        expect("streamed page", (response.status, response.headers.get_content_type()), (200, "text/html"))
+        return client, response
+
+    def answer(api, body):
+        connection = api.accept()[0]
+        connection.recv(4096)
+        connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+        connection.close()
+
+    def rest(response):
+        data = response.read()
+        expect("whole page", data.endswith(b"</main></body></html>"), True)
+        return data
+
+    with socket.create_server(("127.0.0.1", api_port)) as api:
+        api.settimeout(5)
+        client, response = begin()
+        expect("first part", response.read1().endswith(b"<h1>Cities</h1>"), True)
+        answer(api, json.dumps([ADDED, {**ADDED, "id": 2, "street": "2"}, {**ADDED, "id": 3, "city": "<b>"}]).encode())
+        expect("rest", b"<li>Ankara: 2</li><li>&lt;b&gt;: 1</li>" in rest(response), True)
+        for _ in range(20):  # Each answer comes at another moment of the server's loop.
+            client, response = begin()
+            answer(api, b"[]")
+            expect("rest of an empty list", b"<ul></ul>" in rest(response), True)
+        # Eight pages can wait at a time. Those of visitors who left are not loaded.
+        waiting = [begin() for _ in range(8)]
+        time.sleep(0.2)
+        gone = [begin() for _ in range(20)]
+        for client, response in gone:
+            client.close()
+            response.close()
+        time.sleep(0.2)
+        expect("health while streams wait", request(port, "GET", "/healthz")[0], 200)
+        for _ in waiting:
+            answer(api, b"[]")
+        for client, response in waiting:
+            rest(response)
+        for _ in range(8):
+            begin("HEAD")[0].close()
+        api.settimeout(0.5)
+        try:
+            api.accept()
+            raise SystemExit("the API was asked for a page that nobody reads")
+        except TimeoutError:
+            pass
+    expect("readable without the API", b'<p role="alert">The list is not available.' in rest(begin()[1]), True)
+
+
 class SecureApi(BaseHTTPRequestHandler):
     def do_GET(self):
         body = json.dumps([ADDED]).encode()
@@ -279,6 +333,7 @@ def main(compiler):
             check_page(page_port, api_url, wasm.read_bytes())
             check_update(page_port, Path(tmp))
             check_slow_api(page_port, api_port)
+            check_stream(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:
                 check_api(api_port, origin)

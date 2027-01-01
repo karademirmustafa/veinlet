@@ -37,6 +37,7 @@ Open <http://localhost:8080>. Commit `package.lock`. The server reads `target/pa
 | Differs per visitor or request | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
 | Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `counter.blood` in the template |
 | Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
+| Must be current, is slow to load and depends on the path alone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
 
 ## Call a backend
@@ -53,7 +54,8 @@ Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/mai
 - A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
-- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Load a visitor's own data from an island, and use a kept page for data that everyone may see.
+- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Load a visitor's own data from an island, and use a kept or a streamed page for data that everyone may see.
+- `begin` must not wait for anything, and the status is sent with it. When the data is missing, `finish` returns a message and the end of the page.
 - To show a change at once, let the backend send a POST with the `renew_key` of `IsrConfig` as a bearer token to the page's path. It needs a `.Post` route with the `.Worker {}` plan. Without one, or without a key, a change shows after `fresh_ns`.
 - In a form, show each label, mark a refused field with `error` and `hint` and focus it with `c.focus`. Keep one `role: "status"` element on the page for progress and results. `page.blood` in the address example does all of it.
 - The `.Worker {}` plan always means a kept page. Such a route never reaches `handle`.
