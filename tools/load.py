@@ -45,20 +45,30 @@ def main(compiler, oha):
         build(compiler, tmp)
         page_port, api_port = free_port(), free_port()
         origin = f"http://127.0.0.1:{page_port}"
+        page = start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")
+        running.append(page)
+        without_list = len(request(page_port, "GET", "/")[2])
         running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
         for n in range(ADDRESSES):
             expect("add", request(api_port, "POST", "/v1/addresses", {"street": f"{n} Main St", "city": "Ankara"})[0], 201)
-        page = start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")
-        running.append(page)
         home = request(page_port, "GET", "/")[2].decode()
-        paths = {"rendered": "/", "kept": "/directory", "file": re.search(r"/assets/page\.\w+\.wasm", home)[0]}
+        paths = {"with_list": "/", "kept": "/directory", "file": re.search(r"/assets/page\.\w+\.wasm", home)[0]}
+
+        def share(result):
+            """Percent of the home pages that had the list. The others were sent while all threads were busy."""
+            return 100 * (result["summary"]["sizePerRequest"] - without_list) / (len(home.encode()) - without_list)
+
         memory = {"start": megabytes(page.pid, "VmRSS")}
-        most, p99 = {name: [] for name in paths}, {name: [] for name in paths}
+        most, p99, lists = {name: [] for name in paths}, {name: [] for name in paths}, {"most": [], "steady": []}
         for _ in range(RUNS):
             for name, path in paths.items():
-                most[name].append(fire(oha, origin + path)["summary"]["requestsPerSec"])
+                fast = fire(oha, origin + path)
+                most[name].append(fast["summary"]["requestsPerSec"])
                 steady = fire(oha, origin + path, "-q", STEADY, "--latency-correction")
                 p99[name].append(steady["latencyPercentiles"]["p99"] * 1000)
+                if path == "/":
+                    lists["most"].append(share(fast))
+                    lists["steady"].append(share(steady))
         memory["peak"] = megabytes(page.pid, "VmHWM")
     finally:
         for process in running:
@@ -71,7 +81,8 @@ def main(compiler, oha):
                 "highest": round(max(values), digits)}
 
     print(json.dumps({"setup": setup, "requests_per_second": {name: spread(v) for name, v in most.items()},
-                      "p99_ms": {name: spread(v, 2) for name, v in p99.items()}, "memory_mb": memory}, indent=2))
+                      "p99_ms": {name: spread(v, 2) for name, v in p99.items()},
+                      "percent_with_list": {name: spread(v, 1) for name, v in lists.items()}, "memory_mb": memory}, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,5 @@
 namespace address_server
 
-priv const HOME: u32 = 0
 priv const ASSET: u32 = 1
 priv const HEALTH: u32 = 2
 priv const DIRECTORY: u32 = 3
@@ -8,9 +7,8 @@ priv const CITY: u32 = 4
 priv const RENEW_DIRECTORY: u32 = 5
 priv const RENEW_CITY: u32 = 6
 
-pub layer Site(api_url: str, wasm: veinlet.Asset): http.App {
+pub layer Site(wasm: veinlet.Asset): http.App {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        b.add(.Get, "/", HOME)?
         b.add(.Get, "/assets/{name}", ASSET)?
         b.add(.Get, "/healthz", HEALTH)?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
@@ -23,30 +21,13 @@ pub layer Site(api_url: str, wasm: veinlet.Asset): http.App {
         if http.unmatched_response(req) is .Some(r) { return r }
         match req.route_id {
             ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? gone(),
-            HEALTH => http.Response.text(200, "ok"),
-            _ => home(api_url, wasm.url),
+            _ => http.Response.text(200, "ok"),
         }
     }
 }
 
 /// During an update, another copy of this service may have the file, so nobody may keep this answer.
 priv fn gone() -> http.Response { http.Response.status(404).with_header("Cache-Control", "no-store") }
-
-priv fn home(api_url: str, wasm_url: str) -> http.Response {
-    let head = web.Head {
-        title: "Addresses",
-        more: [web.Head.Tag.script(web.runtime.boot_url())],
-    }
-    let page = web.http.page(head, .Island) { v =>
-        v.main { v =>
-            v.h1 { v => v.text("Addresses") }
-            v.mount(address_page.app().with(address_page.Props { api_url: api_url.clone() }), src: wasm_url)
-        }
-    }
-    // The framework's policy only lets the page call its own server.
-    let policy = web.http.csp_for(.Island).replace("connect-src 'self'", "connect-src 'self' ${api_url}")
-    page.with_header("Content-Security-Policy", policy)
-}
 
 /// The machine's own certificate authorities, or only those in `pem`.
 priv layer Authorities(pem: Option<std.bytes.Bytes>): std.sys.TlsRoots needs { std.sys.TlsRoots } {
@@ -75,7 +56,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         // The API's address comes from this service's own settings, never from a visitor.
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
-            provide { Site(api_url, wasm), Directory(api_internal_url) } {
+            let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone() }
+            provide { Site(wasm), AddressPages(links) } {
                 let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }

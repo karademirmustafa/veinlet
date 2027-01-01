@@ -10,9 +10,9 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 
 | Mode | Status |
 |---|---|
-| Server rendering (SSR) | In blood-web. The example renders its form this way. |
+| Server rendering (SSR) | In blood-web. The example renders its form and its list this way. |
 | Streamed server rendering | blood-web renders the parts, and the `veinlet` package loads the slow one on a thread of its own. See [below](#stream-a-page). |
-| Browser rendering (CSR) | In blood-web, as WebAssembly islands. The example loads its list this way. |
+| Browser rendering (CSR) | In blood-web, as WebAssembly islands. The example's form runs this way. |
 | Static generation (SSG) | In blood-web's site builder. `blood run static_site.main` writes `examples/static` to `target/site`. |
 | Incremental regeneration (ISR) | Missing in blood-web, so the `veinlet` package adds it. See [below](#regenerate-a-page). |
 
@@ -50,6 +50,8 @@ To add such a page:
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
 3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded.
 
+A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
+
 Like a kept page, it depends on its path alone. Unlike one, it asks the backend for every visit, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page, and the HTML is not compressed.
 
 ## Update a page
@@ -65,11 +67,11 @@ An address list in `examples/addresses`:
 | `contract` | Path, types, errors and the validation rule | Nothing |
 | `api` | An ordinary `http.App` and the SQL | `contract` |
 | `page` | The form and the list, which run in the browser | `contract`, blood-web |
-| `server` | The directory and city count pages and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
+| `server` | The pages that need the API's data and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
 
 The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a package for web pages.
 
-The browser calls the API directly, so the form's page never waits for it and keeps working when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
+The browser sends new addresses to the API directly. The first list comes with the page, which waits for it only briefly and keeps working when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
 
 ## Run it
 
@@ -119,7 +121,7 @@ docker run -p 8080:8080 -e API_URL=http://localhost:8081 \
 
 Both answer `GET /healthz` and stop cleanly on SIGTERM. The page service stores nothing that it cannot render again, so it can run in any number of copies. The example API can not yet: SQLite is a single file. A shared database such as PostgreSQL has to replace it first.
 
-Over `https`, the page service checks the API's certificate and its host name, and the API must support TLS 1.3. If a check fails, the log gives the reason and the visitor gets a 503. Blood 0.0.30 offers three layers for this. Sizes are of the page service on Linux x86_64:
+Over `https`, the page service checks the API's certificate and its host name, and the API must support TLS 1.3. If a check fails, the log gives the reason. The directory answers 503 without a copy, and the other pages come without the data. Blood 0.0.30 offers three layers for this. Sizes are of the page service on Linux x86_64:
 
 | Layer | Binary | Platforms | Use |
 |---|---|---|---|
@@ -140,6 +142,7 @@ Paths are relative to `examples/addresses`.
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
+| What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
@@ -160,7 +163,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
@@ -168,14 +171,16 @@ python3 tools/test_browser.py .blood-toolchain/blood
 python3 tools/measure.py .blood-toolchain/blood
 ```
 
-It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) and measures the time until the form reacts. Result on 2027-01-02 with Blood 0.0.30 and Chrome 159 on a 4-core Linux x86_64 machine, median of 5 visits:
+It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) and measures the time until the list shows and until the form reacts. Result on 2027-01-02 with Blood 0.0.30 and Chrome 159 on a 4-core Linux x86_64 machine, median of 5 visits:
 
-| Visit | Form reacts after | Range | Downloaded |
+| Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.95 s | 0.94 to 0.96 s | 89 KB: 71 KB WebAssembly, 17 KB scripts, 1 KB HTML |
-| Next | 0.2 s | 0.20 to 0.22 s | 1 KB HTML, the rest comes from the browser's cache |
+| First | 0.17 s (0.17 to 0.20) | 0.94 s (0.93 to 0.97) | 90 KB: 71 KB WebAssembly, 17 KB scripts, 1 KB HTML |
+| Next | 0.17 s (0.17 to 0.18) | 0.2 s (0.19 to 0.21) | 1 KB HTML, the rest comes from the browser's cache |
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers and leave out the API's reply.
+When the browser loaded the list itself, it showed after 1.11 s on a first visit and 0.36 s on the next.
+
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
 ### Under load
 
@@ -187,13 +192,13 @@ It sends requests to a release build of the page service with [oha](https://gith
 
 | Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|
-| `/`, rendered for each request | 34,000 (32,700 to 34,800) | 0.53 ms (0.49 to 0.53) |
-| `/directory` with 100 addresses, kept | 50,300 (50,200 to 51,800) | 0.75 ms (0.68 to 0.80) |
-| The WebAssembly file, 69 KB compressed | 30,600 (30,500 to 33,900) | 0.53 ms (0.52 to 0.53) |
+| `/` with 100 addresses, asks the API for each request | 15,700 (12,700 to 15,800) | 2.31 ms (2.02 to 2.42) |
+| `/directory` with 100 addresses, kept | 47,500 (45,200 to 48,700) | 0.83 ms (0.81 to 0.93) |
+| The WebAssembly file, 69 KB compressed | 27,000 (25,000 to 30,200) | 0.70 ms (0.66 to 0.71) |
 
-The service used 6.3 MB of memory after the start and 6.9 MB at most over all three, with one kept page.
+At 2,000 per second every `/` had its list. As fast as possible, 36% had it (32 to 38%), and the others were sent without it because all threads were busy. The service used 6.8 MB of memory after the start and 8.0 MB at most over all three, with one kept page.
 
-The rows are different pages, so they do not show how much time keeping a page saves: `/` is a small form and does not call the API. oha and the service share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
+The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 15 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
 
 ## Known gaps
 

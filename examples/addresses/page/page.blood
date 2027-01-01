@@ -2,7 +2,12 @@
 namespace address_page
 
 @derive(Default, web.Wire)
-pub struct Props { pub api_url: str }
+pub struct Props {
+    pub api_url: str
+    /// The list as the API sent it to the page's server, or empty when it did not. Text, because the
+    /// contract knows nothing of blood-web's own format.
+    pub addresses: str
+}
 
 pub struct State {
     pub api_url: str
@@ -22,9 +27,14 @@ pub enum Msg {
 }
 
 pub fn init(move p: Props) -> State {
+    let addresses = match try std.json.decode<Vec<address_contract.Address>>(p.addresses) {
+        // Counts as the answer to the request in `on_mount`, which then sends nothing.
+        .Ok(list) => web.Query.seeded(list, list_addresses(p.api_url).request_empty()),
+        .Err(_) => web.Query.idle(),
+    }
     State {
         api_url: move p.api_url,
-        addresses: web.Query.idle(),
+        addresses: move addresses,
         save: web.Mutation.idle(),
         invalid: .None,
         street: "",
@@ -32,8 +42,8 @@ pub fn init(move p: Props) -> State {
     }
 }
 
-priv fn list_addresses(s: State) -> web.Endpoint<(), Vec<address_contract.Address>> {
-    web.Endpoint.get("${s.api_url}${address_contract.PATH}")
+priv fn list_addresses(api_url: str) -> web.Endpoint<(), Vec<address_contract.Address>> {
+    web.Endpoint.get("${api_url}${address_contract.PATH}")
 }
 
 priv fn add_address(s: State) -> web.Endpoint<address_contract.NewAddress, address_contract.Address, address_contract.AddressError> {
@@ -41,7 +51,7 @@ priv fn add_address(s: State) -> web.Endpoint<address_contract.NewAddress, addre
 }
 
 pub fn on_mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
-    let list = list_addresses(s)
+    let list = list_addresses(s.api_url)
     s.addresses.load(list.request_empty(), mut c)
 }
 
@@ -188,7 +198,7 @@ pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
 
 /// A page whose first list has arrived.
 priv fn loaded() -> web.TestApp<State, Msg> fails { std.NotFound } {
-    let t = web.TestApp.new(app(), Props { api_url: "http://api.test" })?
+    let t = web.TestApp.new(app(), Props { api_url: "http://api.test", addresses: "" })?
     assert t.pending_fetches()[0].1.url == "http://api.test/v1/addresses"
     reply(mut t, 200, "[]")
     t
@@ -265,4 +275,12 @@ test "a saved address also takes back a complaint about the form" {
     t.send(.City("Ankara"))
     reply(mut t, 201, "{\"id\":1,\"street\":\"1 Main St\",\"city\":\"Ankara\"}")
     assert !t.render_html().contains("Enter a")
+}
+
+test "a list from the server is shown without a request, and refreshed after a change" {
+    let t = web.TestApp.new(app(), Props { api_url: "http://api.test", addresses: "[{\"id\":1,\"street\":\"1 Main St\",\"city\":\"Izmir\"}]" })?
+    assert t.render_html().contains("1 Main St, Izmir") && t.pending_fetches().is_empty()
+    submit(mut t)
+    reply(mut t, 201, "{\"id\":2,\"street\":\"1 Main St\",\"city\":\"Ankara\"}")
+    assert t.pending_fetches()[0].1.url == "http://api.test/v1/addresses"
 }

@@ -1,0 +1,54 @@
+/// The pages that need the API's data. Each is in the file with its name.
+namespace address_server
+
+priv const NOT_AVAILABLE: str = "The list is not available. Try again later."
+
+pub struct Links {
+    /// The API as the browser sees it.
+    pub api_url: str
+    /// The API as this service sees it.
+    pub api_internal_url: str
+    pub wasm_url: str
+}
+
+pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.sys.Stdio } {
+    let without_list: Vec<u8> = home_rest(links, "")
+
+    fn render(path: str) -> http.Response { directory(path, links.api_internal_url) }
+
+    fn begin(path: str) -> Option<veinlet.Start> {
+        match path {
+            "/" => .Some(home_begin(links, without_list)),
+            "/cities" => .Some(cities_begin()),
+            _ => .None,
+        }
+    }
+
+    fn finish(path: str) -> Vec<u8> {
+        if path == "/" { home_finish(links) } else { cities_finish(links.api_internal_url) }
+    }
+}
+
+/// A streamed page up to its heading, with `main` still open.
+priv fn top(head: web.Head) -> Vec<u8> {
+    let page = web.PageStream.new(head)
+    page.open_tag("main")
+    page.chunk { v => v.h1 { v => v.text(head.title) } }
+    let out = std.bytes.Bytes.new()
+    let _ = page.drain_into(mut out)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn bottom(head: web.Head, move content: Vec<u8>) -> Vec<u8> {
+    content.append_move(std.bytes.of_str("</main>"))
+    content.append_move(web.page_tail(head))
+    content
+}
+
+priv fn fetch(api_url: str, total_ms: u64 = 2_000) -> Vec<address_contract.Address> needs { http.Client } fails { http.ClientError } {
+    let timeout = http.ClientTimeout { connect_ms: total_ms, headers_ms: total_ms, total_ms }
+    let reply = http.Client.get("${api_url}${address_contract.PATH}", http.RequestOptions { timeout: .Some(timeout) })?
+    reply.filter_status_ok()?.json<Vec<address_contract.Address>>()?
+}
+
+priv fn log_failure(e: http.ClientError) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("address_server: ${e.describe()}") }
