@@ -1,0 +1,46 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tools/toolchain.py --self-test
+      - run: python3 tools/toolchain.py install .blood-toolchain
+      - if: runner.os == 'macOS'
+        run: brew install --quiet llvm lld
+      - run: python3 tools/verify.py .blood-toolchain/blood
+      - run: python3 tools/test_dev.py .blood-toolchain/blood
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        include:
+          - { service: api, path: v1/addresses }
+          - { service: page, path: page.wasm }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: docker build --target ${{ matrix.service }} -t service .
+      - run: |
+          docker run -d -p 8080:8080 service
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz
+          curl -fsS -o /dev/null http://localhost:8080/${{ matrix.path }}

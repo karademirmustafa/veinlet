@@ -1,0 +1,23 @@
+namespace address_api
+
+@derive(sql.Row)
+priv struct Row { pub id: i64, pub street: str, pub city: str }
+
+pub fn create_table() needs { sql.Db } fails { sql.Error } {
+    let _ = sql"CREATE TABLE IF NOT EXISTS addresses (
+        id INTEGER PRIMARY KEY, street TEXT NOT NULL, city TEXT NOT NULL,
+        UNIQUE (street, city)
+    )".exec()?
+}
+
+pub fn all_addresses() -> Vec<address_contract.Address> needs { sql.Db } fails { sql.Error } {
+    let rows = sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>()?
+    rows.map({ r =>
+        address_contract.Address { id: r.id, street: r.street.clone(), city: r.city.clone() }
+    })
+}
+
+pub fn insert(a: address_contract.NewAddress) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO addresses (street, city) VALUES (${a.street}, ${a.city}) RETURNING id"
+        .scalar<i64>()?
+}

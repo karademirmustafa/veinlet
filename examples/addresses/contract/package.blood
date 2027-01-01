@@ -1,0 +1,7 @@
+/// The only package that the API and the page share. It depends on no framework.
+Package {
+    name: "address_contract"
+    version: "1.0.0"
+    src: "."
+    caps: []
+}

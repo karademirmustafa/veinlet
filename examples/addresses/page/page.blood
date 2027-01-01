@@ -1,0 +1,184 @@
+/// The interactive part of the page. The server renders it once, then the browser takes over.
+namespace address_page
+
+@derive(Default, web.Wire)
+pub struct Props { pub api_url: str }
+
+pub struct State {
+    pub api_url: str
+    pub addresses: web.Query<Vec<address_contract.Address>>
+    pub save: web.Mutation<address_contract.Address, web.RpcError<address_contract.AddressError>>
+    pub invalid: Option<address_contract.AddressError>
+    pub street: str
+    pub city: str
+}
+
+pub enum Msg {
+    Street(str)
+    City(str)
+    Save
+    Listed(web.Query.Reply)
+    Saved(web.Mutation.Reply)
+}
+
+pub fn init(move p: Props) -> State {
+    State {
+        api_url: move p.api_url,
+        addresses: web.Query.idle(),
+        save: web.Mutation.idle(),
+        invalid: .None,
+        street: "",
+        city: "",
+    }
+}
+
+priv fn list_addresses(s: State) -> web.Endpoint<(), Vec<address_contract.Address>> {
+    web.Endpoint.get("${s.api_url}${address_contract.PATH}")
+}
+
+priv fn add_address(s: State) -> web.Endpoint<address_contract.NewAddress, address_contract.Address, address_contract.AddressError> {
+    web.Endpoint.post("${s.api_url}${address_contract.PATH}")
+}
+
+pub fn on_mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
+    let list = list_addresses(s)
+    s.addresses.load(list.request_empty(), mut c)
+}
+
+pub fn listen(s: State, mut sub: web.Subs<Msg>) {
+    s.addresses.listen(mut sub) { move reply => .Listed(reply) }
+    s.save.listen(mut sub) { move reply => .Saved(reply) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Street(text) => s.street = move text,
+        .City(text) => s.city = move text,
+        .Save => {
+            let address = address_contract.NewAddress { street: s.street.clone(), city: s.city.clone() }
+            s.invalid = address_contract.check(address)
+            if s.invalid is .None {
+                let add = add_address(s)
+                let _ = s.save.run(mut c, add.request_json(address))
+            }
+        },
+        .Listed(reply) => { let _ = s.addresses.receive(reply) },
+        .Saved(reply) => {
+            let add = add_address(s)
+            if s.save.receive(add, move reply) {
+                clear_saved(mut s)
+                s.addresses.refresh(mut c)
+            }
+        },
+    }
+}
+
+/// Keeps an address that was typed while the previous one was being saved.
+priv fn clear_saved(mut s: State) {
+    let same = match s.save.value() {
+        .Some(a) => a.street == s.street && a.city == s.city,
+        .None => false,
+    }
+    if same {
+        s.street = ""
+        s.city = ""
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.form("new", "", { move _ => .Save }) { v =>
+        v.field("street", "Street", s.street, placeholder: "Street") { move t => .Street(t) }
+        v.field("city", "City", s.city, placeholder: "City") { move t => .City(t) }
+        v.submit(if s.save.is_running() { "Saving" } else { "Add address" })
+    }
+    if problem(s) is .Some(text) {
+        v.p(role: "alert") { v => v.text(text) }
+    }
+    if s.addresses.is_loading() { v.p { v => v.text("Loading...") } }
+    if s.addresses.value() is .Some(addresses) {
+        v.ul { v =>
+            v.each(addresses[..], { a => "${a.id}" }) { a, v =>
+                v.li { v => v.text("${a.street}, ${a.city}") }
+            }
+        }
+    }
+}
+
+priv fn problem(s: State) -> Option<str> {
+    if s.invalid is .Some(why) { return .Some(explain(why)) }
+    match s.save.error() {
+        .Some(.Domain(_, why)) => .Some(explain(why)),
+        .Some(_) => .Some("That did not save. Try again."),
+        .None => {
+            if s.addresses.state() is .Failed { .. } { return .Some("The list did not load. Try again later.") }
+            .None
+        },
+    }
+}
+
+priv fn explain(why: address_contract.AddressError) -> str {
+    match why {
+        .Missing { field } => "Enter a ${field}.",
+        .TooLong { field, max } => "Use ${max} bytes or fewer for the ${field}.",
+        .Duplicate => "This address is already saved.",
+    }
+}
+
+pub fn app() -> web.App<State, Msg, Props> {
+    web.App.from("addresses", init, draw, on).on_mount(on_mount).listen(listen)
+}
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch_prod(app(), op, h, arg, input, mut out)
+}
+
+/// A page whose first list has arrived.
+priv fn loaded() -> web.TestApp<State, Msg> fails { std.NotFound } {
+    let t = web.TestApp.new(app(), Props { api_url: "http://api.test" })?
+    assert t.pending_fetches()[0].1.url == "http://api.test/v1/addresses"
+    reply(mut t, 200, "[]")
+    t
+}
+
+priv fn reply(mut t: web.TestApp<State, Msg>, status: u16, body: str) {
+    let id = t.pending_fetches()[0].0
+    t.reply_text(id, status, body)
+}
+
+priv fn submit(mut t: web.TestApp<State, Msg>) {
+    t.send(.Street("1 Main St"))
+    t.send(.City("Ankara"))
+    t.send(.Save)
+}
+
+test "a bad address never leaves the browser" {
+    let t = loaded()?
+    t.send(.Save)
+    assert t.pending_fetches().is_empty()
+    assert t.render_html().contains("Enter a street.")
+}
+
+test "the API's reason is shown, even one that this page does not know" {
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("This address is already saved.")
+    t.send(.Save)
+    reply(mut t, 422, "\"AddedLater\"")
+    assert t.render_html().contains("That did not save. Try again.")
+}
+
+test "a saved address leaves the form, but newer text stays" {
+    let saved = "{\"id\":1,\"street\":\"1 Main St\",\"city\":\"Ankara\"}"
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 201, saved)
+    assert t.state().street == "" && t.state().city == ""
+    reply(mut t, 500, "")
+    assert t.render_html().contains("The list did not load.")
+    submit(mut t)
+    t.send(.Street("2 Side St"))
+    reply(mut t, 201, saved)
+    assert t.state().street == "2 Side St"
+}

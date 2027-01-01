@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.DS_Store
+.aider*
+!.aider.conf.yml
+/.claude/settings.local.json
+
+/.blood-toolchain
+/target/
+/*.db*

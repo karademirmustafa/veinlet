@@ -1,0 +1,45 @@
+name: Bug report
+description: Report something that fails or behaves differently from the documentation.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove credentials, private paths and personal data before you submit. Report vulnerabilities through the security policy instead.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Include the exact error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List commands from a clean checkout, using synthetic data.
+      placeholder: |
+        1. git switch --detach <commit>
+        2. python3 tools/verify.py .blood-toolchain/blood
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of git rev-parse HEAD.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, CPU architecture, Python version and Blood version if used.
+      placeholder: Ubuntu 24.04, x86_64, Python 3.12
+    validations:
+      required: true

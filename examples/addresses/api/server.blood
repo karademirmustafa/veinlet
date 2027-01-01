@@ -1,0 +1,84 @@
+namespace address_api
+
+priv const LIST: u32 = 0
+priv const ADD: u32 = 1
+priv const HEALTH: u32 = 2
+
+pub layer Api(web_origin: str): http.App needs { std.sys.Stdio, sql.Db } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, address_contract.PATH, LIST)?
+        b.add(.Post, address_contract.PATH, ADD)?
+        b.add(.Get, "/healthz", HEALTH)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let cors = http.CorsConfig {
+            allow_origins: [web_origin.clone()],
+            allow_headers: "Content-Type",
+            max_age_secs: .Some(600),
+        }
+        if req.cors_preflight(cors) is .Some(r) { return r }
+        // CORS hides the reply from other websites but would still run their request.
+        if (req.header("Origin") ?? web_origin) != web_origin { return http.Response.status_problem(403) }
+        let reply = answer(req)
+        req.apply_cors(mut reply, cors)
+        reply
+    }
+}
+
+priv fn answer(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db } {
+    if http.unmatched_response(req) is .Some(r) { return r }
+    match req.route_id {
+        LIST => list(),
+        ADD => add(req),
+        _ => http.Response.text(200, "ok"),
+    }
+}
+
+priv fn list() -> http.Response needs { std.sys.Stdio, sql.Db } {
+    let all = all_addresses() catch { e => return failed("${e}") }
+    http.Response.json(200, all)
+}
+
+priv fn add(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db } {
+    // An old browser may leave out Origin. It still asks first when the body is declared as JSON.
+    let kind = (req.header("Content-Type") ?? "").lower()
+    if kind != "application/json" && !kind.starts_with("application/json;") {
+        return http.Response.status_problem(415)
+    }
+    let a = req.json<address_contract.NewAddress>() catch { e => return e.answer }
+    if address_contract.check(a) is .Some(why) { return http.Response.json(422, why) }
+    let id = insert(a) catch {
+        sql.Error.UniqueViolation => {
+            return http.Response.json(409, address_contract.AddressError.Duplicate)
+        },
+        e => return failed("${e}"),
+    }
+    http.Response.json(201, address_contract.Address { id, street: a.street.clone(), city: a.city.clone() })
+}
+
+/// Logs the details and keeps them out of the reply.
+priv fn failed(why: str) -> http.Response needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("addresses: ${why}")
+    http.Response.status_problem(500)
+}
+
+/// An origin has no path, and "http://host/" would never equal one.
+priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.clone() }
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, sql.Error } {
+    provide { std.sys.Host } {
+        let port = std.num.parse_u16(std.os.env("PORT") ?? "8081")?
+        let web_origin = without_slash(std.os.env("WEB_ORIGIN") ?? "http://localhost:8080")
+        // There is no login, so only a container opens the port to other machines.
+        let addr = if std.os.args().contains("--public") { http.ANY_ADDR } else { http.LOOPBACK }
+        provide { sql.sqlite.Open(std.os.env("DATABASE_PATH") ?? "addresses.db", .{}), Api(web_origin) } {
+            create_table()?
+            let listener = http.listen_on(addr, port)?
+            defer { std.sys.Net.close(move listener) ?? () }
+            let signals = std.sys.Signals.open([.Int, .Term])?
+            defer signals.close() ?? ()
+            http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+        }
+    }
+}

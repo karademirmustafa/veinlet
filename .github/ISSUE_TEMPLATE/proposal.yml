@@ -1,0 +1,30 @@
+name: Proposal
+description: Suggest a change in behavior, tooling or documentation.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe who is affected and what they do today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Proposed outcome
+      description: Describe one observable behavior. Include an example if the public API changes.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: How can we verify it?
+      description: List acceptance criteria, tests or measurements.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives checked
+      description: Include any existing Blood or library functionality that already covers part of this.

@@ -1,0 +1,49 @@
+/// What the API and the page agree on. Each service is deployed on its own, so a running page can
+/// be older or newer than the API. Only add optional fields
+/// and new errors to version 1. To rename, remove or require one, add a version 2.
+namespace address_contract
+
+pub const PATH: str = "/v1/addresses"
+pub const MAX_LEN: u64 = 80
+
+@derive(std.Json)
+pub struct Address {
+    pub id: i64
+    pub street: str
+    pub city: str
+}
+
+@derive(std.Json)
+pub struct NewAddress {
+    pub street: str
+    pub city: str
+}
+
+@derive(std.Json, Eq, Show)
+pub enum AddressError {
+    Missing { field: str }
+    TooLong { field: str, max: u64 }
+    Duplicate
+}
+
+pub fn check(a: NewAddress) -> Option<AddressError> {
+    if check_field("street", a.street) is .Some(why) { return .Some(why) }
+    check_field("city", a.city)
+}
+
+priv fn check_field(field: str, value: str) -> Option<AddressError> {
+    if value.trim().is_empty() { return .Some(.Missing { field: field.clone() }) }
+    if value.len() > MAX_LEN { return .Some(.TooLong { field: field.clone(), max: MAX_LEN }) }
+    .None
+}
+
+// Do not edit this test when you add a field. It stands for the services already running.
+test "version 1 messages still decode, and new fields are ignored" {
+    let a = std.json.decode<Address>(
+        "{\"id\":1,\"street\":\"1 Main St\",\"city\":\"Ankara\",\"added_later\":true}",
+    )?
+    assert a.id == 1 && a.street == "1 Main St" && a.city == "Ankara"
+    let n = std.json.decode<NewAddress>("{\"street\":\"1 Main St\",\"city\":\"Ankara\"}")?
+    assert check(n) is .None
+    assert std.json.encode(AddressError.Duplicate) == "\"Duplicate\""
+}
