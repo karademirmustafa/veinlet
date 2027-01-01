@@ -61,7 +61,8 @@ def stop(server):
 
 
 def island(page):
-    return re.findall(r'data-bw-src="([^"]+)"', page.decode())[0]
+    link, = re.findall(r'data-bw-src="([^"]+)"', page.decode())
+    return link
 
 
 def check_update(port, folder):
