@@ -48,7 +48,7 @@ To add such a page:
 
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
-3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. The data of visitors who leave the page before their turn is not loaded.
+3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded.
 
 Like a kept page, it depends on its path alone. Unlike one, it asks the backend for every visit, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page, and the HTML is not compressed.
 

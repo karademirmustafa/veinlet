@@ -13,6 +13,7 @@ pub struct Start {
 
 priv struct Flight {
     body: std.bytes.Bytes
+    sent: u64 = 0
     finished: bool = false
 }
 
@@ -51,12 +52,11 @@ priv fn land(f: Flights, id: u64) {
 priv fn next_part(f: Flights, id: u64, mut out: std.bytes.Bytes) -> http.PullStep {
     f.open.with { o =>
         let .Some(flight) = o.remove(id) else { return .Abort }
-        let body = flight.body.view_of()
-        let n = std.num.min(body.len(), MAX_CHUNK)
-        out.push_bytes(body[..n])
-        let rest = std.bytes.Bytes.from_vec(body[n..].to_vec())
-        let step: http.PullStep = if !rest.is_empty() { .More } else if flight.finished { .Done } else { .Wait }
-        let _ = o.put(id, Flight { body: rest, finished: flight.finished })
+        let end = std.num.min(flight.body.len(), flight.sent + MAX_CHUNK)
+        out.push_bytes(flight.body.view_range(flight.sent, end))
+        flight.sent = end
+        let step: http.PullStep = if end < flight.body.len() { .More } else if flight.finished { .Done } else { .Wait }
+        let _ = o.put(id, move flight)
         step
     }
 }
@@ -70,7 +70,8 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages } {
         f.open.with { o =>
             if o.remove(job.id) is .Some(flight) {
                 flight.body.push_bytes(rest[..])
-                let _ = o.put(job.id, Flight { body: flight.body, finished: true })
+                flight.finished = true
+                let _ = o.put(job.id, move flight)
             }
         }
         wake()
@@ -84,7 +85,8 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, active: bool): http.Exch
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if active && (req.method() == .Get || req.method() == .Head) && (try std.bytes.to_str(req.path())) is .Ok(path) {
             if Pages.begin(path) is .Some(start) {
-                if !flights.with({ f => take_off(f, meta.request_id, path, start.first[..]) }) {
+                // Blood sends only the head to a HEAD request, so there is nothing to load.
+                if req.method() == .Get && !flights.with({ f => take_off(f, meta.request_id, path, start.first[..]) }) {
                     return .Reply(http.Response.status(503).with_header("Retry-After", "1"))
                 }
                 return .Pull { head: move start.head, flight: http.FlightId.new(meta.request_id) }

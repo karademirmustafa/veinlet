@@ -153,7 +153,6 @@ def check_stream(port, api_port):
         expect("first part", response.read1().endswith(b"<h1>Cities</h1>"), True)
         answer(api, json.dumps([ADDED, {**ADDED, "id": 2, "street": "2"}, {**ADDED, "id": 3, "city": "<b>"}]).encode())
         expect("rest", b"<li>Ankara: 2</li><li>&lt;b&gt;: 1</li>" in rest(response), True)
-        begin("HEAD")[0].close()
         for _ in range(20):  # Each answer comes at another moment of the server's loop.
             client, response = begin()
             answer(api, b"[]")
@@ -171,10 +170,12 @@ def check_stream(port, api_port):
             answer(api, b"[]")
         for client, response in waiting:
             rest(response)
+        for _ in range(8):
+            begin("HEAD")[0].close()
         api.settimeout(0.5)
         try:
             api.accept()
-            raise SystemExit("the API was asked for a visitor who left")
+            raise SystemExit("the API was asked for a page that nobody reads")
         except TimeoutError:
             pass
     expect("readable without the API", b'<p role="alert">The list is not available.' in rest(begin()[1]), True)
