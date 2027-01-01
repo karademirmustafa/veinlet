@@ -86,6 +86,8 @@ def self_test():
     assert plan(issues + [issue("A change", pull_request={})])[1] == [ROWS[TARGET]]
     assert plan([issue("A report", f"[{ROWS[0][0]}] is related")])[1][0] == ROWS[0]
     assert plan([issue("A report", body(*ROWS[0][::2]), by="NONE")])[:2] == (1, ROWS[:TARGET - 1])
+    bot = {**issue("Renamed", body(*ROWS[0][::2]), "closed", "NONE"), "user": {"login": "github-actions[bot]"}}
+    assert plan([bot])[1][0] == ROWS[1]
     print("Backlog checks passed")
 
 
