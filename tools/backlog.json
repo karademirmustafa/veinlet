@@ -39,5 +39,20 @@
 ["VL-038","Follow the contribution guide from a clean machine","Complete one small change on Linux and macOS using only the guide, and fix every step that was unclear."],
 ["VL-039","Confirm the project name before the first release","Check Veinlet again for conflicts in registries, repositories and trademarks, and let the maintainer decide."],
 ["VL-040","Send the WebAssembly file compressed","veinlet.Asset sends its file compressed to browsers that accept it, and tools/measure.py shows the gain."],
-["VL-041","Resist paths chosen to slow down the kept pages","Blood's cache hashes without a secret seed. Measure what thousands of colliding paths cost, and bound it or record why it is acceptable."]
+["VL-041","Resist paths chosen to slow down the kept pages","Blood's cache hashes without a secret seed. Measure what thousands of colliding paths cost, and bound it or record why it is acceptable."],
+["VL-042", "Compress streamed pages", "The HTML of a streamed page reaches the browser compressed and its first part still arrives at once. Measure the gain with 100 addresses, or record why blood-web has to do it."],
+["VL-043", "Fetch the WebAssembly file earlier", "The browser learns the file's address only from the last part of the page. Measure a preload in the head on a slow connection, and keep it if the form reacts sooner."],
+["VL-044", "Make the WebAssembly file smaller", "It is most of what a first visit downloads. List what takes the space, remove what the form does not need, and lower the limit in tools/verify.py, or record why it cannot shrink."],
+["VL-045", "Show a long address list in parts", "With 1,000 addresses the first HTML holds only the first part and the browser loads more on request. The contract stays compatible with pages that ask for everything."],
+["VL-046", "Ask the API once for visitors who arrive together", "Visitors who open a streamed page at the same moment share one request to the API without getting old data. Measure the load of the API before and after, or record why it is not worth it."],
+["VL-047", "Save an address once when the answer is lost", "The API stored the address but its answer never arrived. A second try then reports success instead of an address that is already saved. The same address as a new entry is still refused."],
+["VL-048", "Delete an address", "A visitor can delete an address in the form. The list, the kept pages and the first HTML agree afterwards."],
+["VL-049", "Run both services behind a reverse proxy", "One public https address serves the page and the API. Record the settings for streaming, compression and headers, and test them in containers."],
+["VL-050", "Measure the page service on a small server", "Report throughput, p99 latency and memory with one processor core and 128 MB, and the smallest setting that works."],
+["VL-051", "Keep the last version's WebAssembly file during an update", "The form of a visitor who loaded the page just before an update still starts. Compare keeping the file in the next image with a shared store. VL-034 needs this."],
+["VL-052", "Test the form in Firefox and Safari", "The same checks as in Chrome run in both browsers or are done by hand and recorded, and every difference is fixed or recorded."],
+["VL-053", "Try the form with real screen readers", "NVDA or VoiceOver reads the labels, errors and results of the example. Record what was heard and fix what was wrong."],
+["VL-054", "Style the example with its own stylesheet", "The page is readable on a phone and in dark mode. The stylesheet has an address with its hash and passes the content security policy."],
+["VL-055", "Test a stop while many streamed pages wait", "The service stops within the time a container gets, with a silent API and a full queue, and no visitor sees half a page without an explanation."],
+["VL-056", "Change an address", "A visitor can change an address. When two people change the same one, the second learns of it instead of overwriting the first."]
 ]
