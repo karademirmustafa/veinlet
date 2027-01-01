@@ -134,8 +134,13 @@ def check_directory(port, api, api_port, page):
             time.sleep(0.1)
 
     wait_for(b"1 Main St, Ankara")
+    etag = request(port, "GET", "/directory")[1]["ETag"]
+    known = {"If-None-Match": etag}
+    status, headers, body = request(port, "GET", "/directory", **known)
+    expect("same copy", (status, headers["ETag"], headers["Cache-Control"], body), (304, etag, "no-cache", b""))
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Izmir"})[0], 201)
     wait_for(b"1 Main St, Izmir")
+    expect("new copy", request(port, "GET", "/directory", **known)[0], 200)
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging:
