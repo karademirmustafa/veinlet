@@ -41,7 +41,7 @@ An address list in `examples/addresses`:
 | `api` | An ordinary `http.App` and the SQL | `contract` |
 | `page` | The form, the list, the directory and the server that delivers them | `contract`, `veinlet`, blood-web |
 
-The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a web framework.
+The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a package for web pages.
 
 The browser calls the API directly, so the form's page never waits for it and keeps working when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
 

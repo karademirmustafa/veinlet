@@ -45,3 +45,17 @@ test "a failure keeps the good copy, and is not repeated before retry_ns" {
         assert body(pages, "/a", 1_000_050) == "/a 4"
     }
 }
+
+test "a service listens on PORT, and beyond this machine only with --public" {
+    provide { std.sys.Env.Test } {
+        let local = server_config(8080)?
+        assert local.port == 8080 && local.addr == http.LOOPBACK
+        std.sys.Env.Test.set("PORT", "9000")
+        std.sys.Env.Test.push_arg("--public")
+        let public = server_config(8080)?
+        assert public.port == 9000 && public.addr == http.ANY_ADDR
+        std.sys.Env.Test.set("PORT", "x")
+        let invalid: Option<http.ServerConfig> = try server_config(8080)
+        assert invalid is .None
+    }
+}
