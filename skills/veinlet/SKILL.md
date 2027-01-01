@@ -55,6 +55,7 @@ Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/mai
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
 - Do not fetch from a slow backend inside `handle`: it holds up the other pages. Load a visitor's own data from an island, and use a kept page for data that everyone may see.
 - To show a change at once, let the backend send a POST with the `renew_key` of `IsrConfig` as a bearer token to the page's path. It needs a `.Post` route with the `.Worker {}` plan. Without one, or without a key, a change shows after `fresh_ns`.
+- In a form, show each label, mark a refused field with `error` and `hint` and focus it with `c.focus`. Keep one `role: "status"` element on the page for progress and results. `page.blood` in the address example does all of it.
 - The `.Worker {}` plan always means a kept page. Such a route never reaches `handle`.
 
 ## Finish

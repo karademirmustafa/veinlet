@@ -146,7 +146,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
@@ -154,12 +154,12 @@ python3 tools/test_browser.py .blood-toolchain/blood
 python3 tools/measure.py .blood-toolchain/blood
 ```
 
-It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) and measures the time until the form reacts. Result on 2027-01-01 with Blood 0.0.30 and Chrome 159 on a 4-core Linux x86_64 machine, median of 5 visits in each of 2 runs:
+It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) and measures the time until the form reacts. Result on 2027-01-02 with Blood 0.0.30 and Chrome 159 on a 4-core Linux x86_64 machine, median of 5 visits:
 
 | Visit | Form reacts after | Range | Downloaded |
 |---|---|---|---|
-| First | 0.93 s | 0.92 to 0.95 s | 88 KB: 70 KB WebAssembly, 17 KB scripts, 1 KB HTML |
-| Next | 0.2 s | 0.19 to 0.20 s | 1 KB HTML, the rest comes from the browser's cache |
+| First | 0.95 s | 0.94 to 0.96 s | 89 KB: 71 KB WebAssembly, 17 KB scripts, 1 KB HTML |
+| Next | 0.2 s | 0.20 to 0.22 s | 1 KB HTML, the rest comes from the browser's cache |
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers and leave out the API's reply.
 
