@@ -146,7 +146,8 @@ def check_directory(port, api, api_port, page):
     expect("new copy", request(port, "GET", "/directory", **known)[0], 200)
     for city in ("Izmir", "%49zmir"):
         status, _, body = request(port, "GET", f"/directory/{city}")
-        expect(f"directory of {city}", (status, b"<title>Izmir</title>" in body, b"Ankara" in body), (200, True, False))
+        expect(f"directory of {city}", (status, b"<title>Izmir</title>" in body, b"1 Main St, Izmir" in body, b"Ankara" in body),
+               (200, True, True, False))
     strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
     expect("unknown city", request(port, "GET", strange)[0], 404)
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "İzmir <b>&"})[0], 201)
