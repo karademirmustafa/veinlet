@@ -20,8 +20,8 @@ FILL = """(() => {
     fields[i].value = text;
     fields[i].dispatchEvent(new Event('input', { bubbles: true }));
   });
-  document.querySelector('form').requestSubmit();
 })()"""
+SUBMIT = "document.querySelector('form [type=submit]').click()"
 
 
 class Chrome:
@@ -33,16 +33,19 @@ class Chrome:
         self.answers = os.fdopen(answers, "rb")
         # The shell moves the pipes to the two numbers that Chrome expects.
         self.process = subprocess.Popen(
-            ["sh", "-c", f'exec "$@" 3<&{commands} 4>&{to_us}', "sh", binary, "--headless=new", "--no-sandbox",
+            ["bash", "-c", f'exec "$@" 3<&{commands} 4>&{to_us}', "bash", binary, "--headless=new", "--no-sandbox",
              "--disable-dev-shm-usage", "--no-first-run", "--disable-background-networking",
              "--disable-component-update", "--remote-debugging-pipe", f"--user-data-dir={profile}"],
             pass_fds=(commands, to_us), stderr=subprocess.DEVNULL)
         os.close(commands)
         os.close(to_us)
         self.last, self.errors, self.session = 0, [], None
+
+    def open(self, url):
         target = self.send("Target.createTarget", url="about:blank")["targetId"]
         self.session = self.send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self.send("Runtime.enable")
+        self.send("Page.navigate", url=url)
 
     def send(self, method, **params):
         self.last += 1
@@ -82,13 +85,15 @@ class Chrome:
 
     def save(self, street, city):
         self.run(FILL % (json.dumps(street), json.dumps(city)))
+        self.run(SUBMIT)
 
 
 def main(compiler):
     binary = os.environ.get("CHROME") or next(filter(None, map(shutil.which, NAMES)), None)
     if not binary:
         raise SystemExit("Chrome was not found. Set CHROME to its path.")
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    tmp = tempfile.mkdtemp()
+    try:
         Path(tmp, "target").mkdir()
         list(ThreadPoolExecutor().map(
             lambda args: subprocess.run([compiler, "build", *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300),
@@ -97,26 +102,34 @@ def main(compiler):
              ("address_api.main", "--dev", "-o", f"{tmp}/api")]))
         page_port, api_port = free_port(), free_port()
         origin = f"http://localhost:{page_port}"
-        signal.alarm(60)  # A read from a hung Chrome would never end.
+        # A read from a hung Chrome would never end.
+        signal.signal(signal.SIGALRM, lambda *_: sys.exit("The browser test took over 60 seconds"))
+        signal.alarm(60)
         running = [start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")]
         try:
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
-            chrome.send("Page.navigate", url=origin)
+            chrome.open(origin)
             chrome.wait_for("The list did not load.")
             chrome.save("1 Main St", "Ankara")
             chrome.wait_for("That did not save. Try again.")
             running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
-            chrome.run("document.querySelector('form').requestSubmit()")
+            chrome.run(SUBMIT)
             chrome.wait_for("1 Main St, Ankara")
+            if chrome.run("!!document.querySelector('[role=alert]')"):
+                raise SystemExit("the error stayed after the address was saved")
             chrome.save("1 Main St", "Ankara")
             chrome.wait_for("This address is already saved.")
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
         finally:
+            signal.alarm(0)
             for process in running:
                 process.kill()
                 process.wait()
+    finally:
+        # Chrome may still be writing to its profile.
+        shutil.rmtree(tmp, ignore_errors=True)
     print("The form works in a browser")
 
 
