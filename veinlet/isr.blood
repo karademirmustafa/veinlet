@@ -103,22 +103,24 @@ priv fn visit(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has
 /// Renders a page now and replaces its copy, or returns false and leaves the copy when that fails.
 priv fn renew(pages: cache.Loading<str, Kept, Kept>, path: str, now: () -> u64) -> bool needs { Pages } {
     let .Ok(page) = load(path) else { return false }
-    // This also drops a render that began before the change and has not ended yet.
-    pages.invalidate(path.clone())
-    let stored = pages.get(path.clone(), now(), { _ => .Ok(page.clone()) }) catch { _ => return false }
-    // A visitor who came in between may have started a render of their own, and this is its result.
-    let .Ok(copy) = move stored else { return false }
-    std.sync.Shared.release(move copy)
-    true
+    for _ in 0u64..3 {
+        // This also drops a render that began before the change and has not ended yet.
+        pages.invalidate(path.clone())
+        let stored = pages.get(path.clone(), now(), { _ => .Ok(page.clone()) }) catch { _ => return false }
+        // An error belongs to a visitor who came in between and started a render of their own.
+        let .Ok(copy) = move stored else { continue }
+        std.sync.Shared.release(move copy)
+        return true
+    }
+    false
 }
 
-/// Compares hashes, so the time it takes says nothing about the key.
 priv fn may_renew(key: str, token: Option<str>) -> bool {
-    !key.is_empty() && token is .Some(t) && std.crypto.sha256(std.bytes.of_str(t)) == std.crypto.sha256(std.bytes.of_str(key))
+    !key.is_empty() && token is .Some(t) && std.crypto.ct_eq(std.bytes.of_str(t), std.bytes.of_str(key))
 }
 
 priv layer Isr(pages: cache.Loading<str, Kept, Kept>, known: std.sync.Shared<Known>, renew_key: str): http.WorkerHandler needs { Pages, std.sys.Clock } {
-    // One renewal at a time, so an older render never replaces a newer one.
+    // One at a time, so an older renewal never replaces a newer one.
     let turn: std.sync.Mutex<()> = std.sync.Mutex.new(())
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }

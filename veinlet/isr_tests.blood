@@ -119,6 +119,26 @@ test "a render that began before a renewal does not replace it" {
     }
 }
 
+test "a visitor's failed render during a renewal does not replace the new copy" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        let first = true
+        assert renew(pages, "/a", { =>
+            if first {
+                first = false
+                down.with { d => d.store(1, .SeqCst) }
+                assert page(pages, "/a", 0, { _ => false }).status == 503
+                down.with { d => d.store(0, .SeqCst) }
+            }
+            0
+        })
+        assert body(pages, "/a", 0) == "/a 1"
+    }
+}
+
 test "only the configured key may renew" {
     assert may_renew("secret", .Some("secret"))
     assert !may_renew("secret", .Some("other")) && !may_renew("secret", .None)

@@ -33,7 +33,7 @@ To show a change before the page is due, the backend can ask for a new copy with
 curl -X POST -H "Authorization: Bearer $RENEW_KEY" http://localhost:8080/directory
 ```
 
-The answer comes after the render: 204 when the new copy is in place, 502 when the render failed and the old copy stays, 401 without the right key. It renews one path in one running copy of the service, so a backend asks every copy for every path that shows the change, or leaves the rest to `fresh_ns`. Without a key nobody can renew a page.
+The answer comes after the render: 204 when the new copy is in place, 502 when the render failed and the old copy stays, 401 without the right key. It renews one path in one running copy of the service, so a backend asks every copy for every path that shows the change, or leaves the rest to `fresh_ns`. Send the requests one after another, because they use the same workers as first visits. Without a key nobody can renew a page.
 
 At most `max_pages` are kept. Pages that are visited often stay when somebody requests thousands of random paths. Each of those paths still costs one render, so limit the rate in front of the service if the render is expensive.
 
