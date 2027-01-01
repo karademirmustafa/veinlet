@@ -5,9 +5,7 @@ namespace address_server
 priv fn cities_head() -> web.Head { web.Head { title: "Cities" } }
 
 priv fn cities_begin() -> veinlet.Start {
-    let first = web.page_head(cities_head())
-    first.append_move(web.render_chunk { v => v.h1 { v => v.text("Cities") } })
-    veinlet.Start { head: web.http.stream_head(.Static), first }
+    veinlet.Start { head: web.http.stream_head(.Static), first: top(cities_head()) }
 }
 
 priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.sys.Stdio } {
@@ -17,19 +15,15 @@ priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.sys.Stdi
             .None
         },
     }
-    let rest = web.render_chunk { v =>
-        v.main { v =>
-            if counts is .Some(c) {
-                v.ul { v =>
-                    for (city, n) in c.entries() { v.li { v => v.text("$city: $n") } }
-                }
-            } else {
-                v.p(role: "alert") { v => v.text(NOT_AVAILABLE) }
+    bottom(cities_head(), web.render_chunk { v =>
+        if counts is .Some(c) {
+            v.ul { v =>
+                for (city, n) in c.entries() { v.li { v => v.text("$city: $n") } }
             }
+        } else {
+            v.p(role: "alert") { v => v.text(NOT_AVAILABLE) }
         }
-    }
-    rest.append_move(web.page_tail(cities_head()))
-    rest
+    })
 }
 
 priv fn count(addresses: Vec<address_contract.Address>) -> Map<str, u64> {

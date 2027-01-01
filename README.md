@@ -67,7 +67,7 @@ An address list in `examples/addresses`:
 | `contract` | Path, types, errors and the validation rule | Nothing |
 | `api` | An ordinary `http.App` and the SQL | `contract` |
 | `page` | The form and the list, which run in the browser | `contract`, blood-web |
-| `server` | The directory and city count pages and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
+| `server` | The pages that need the API's data and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
 
 The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a package for web pages.
 
@@ -121,7 +121,7 @@ docker run -p 8080:8080 -e API_URL=http://localhost:8081 \
 
 Both answer `GET /healthz` and stop cleanly on SIGTERM. The page service stores nothing that it cannot render again, so it can run in any number of copies. The example API can not yet: SQLite is a single file. A shared database such as PostgreSQL has to replace it first.
 
-Over `https`, the page service checks the API's certificate and its host name, and the API must support TLS 1.3. If a check fails, the log gives the reason and the visitor gets a 503. Blood 0.0.30 offers three layers for this. Sizes are of the page service on Linux x86_64:
+Over `https`, the page service checks the API's certificate and its host name, and the API must support TLS 1.3. If a check fails, the log gives the reason. The directory answers 503 without a copy, and the other pages come without the data. Blood 0.0.30 offers three layers for this. Sizes are of the page service on Linux x86_64:
 
 | Layer | Binary | Platforms | Use |
 |---|---|---|---|
@@ -180,7 +180,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 When the browser loaded the list itself, it showed after 1.11 s on a first visit and 0.36 s on the next.
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address.
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
 ### Under load
 

@@ -58,6 +58,9 @@ class Chrome:
             answer = self.receive()
             if answer.get("method") == "Runtime.exceptionThrown":
                 self.errors.append(answer["params"]["exceptionDetails"])
+            # blood-web only warns when the browser draws something else than the server sent.
+            if answer.get("method") == "Runtime.consoleAPICalled" and answer["params"]["type"] == "warning":
+                self.errors.append(answer["params"]["args"])
             if answer.get("id") == self.last:
                 if "error" in answer:
                     raise SystemExit(f"{method}: {answer['error']}")

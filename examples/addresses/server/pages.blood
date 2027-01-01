@@ -12,11 +12,13 @@ pub struct Links {
 }
 
 pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.sys.Stdio } {
+    let without_list: Vec<u8> = home_rest(links, "")
+
     fn render(path: str) -> http.Response { directory(path, links.api_internal_url) }
 
     fn begin(path: str) -> Option<veinlet.Start> {
         match path {
-            "/" => .Some(home_begin(links)),
+            "/" => .Some(home_begin(links, without_list)),
             "/cities" => .Some(cities_begin()),
             _ => .None,
         }
@@ -25,6 +27,22 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.sys
     fn finish(path: str) -> Vec<u8> {
         if path == "/" { home_finish(links) } else { cities_finish(links.api_internal_url) }
     }
+}
+
+/// A streamed page up to its heading, with `main` still open.
+priv fn top(head: web.Head) -> Vec<u8> {
+    let page = web.PageStream.new(head)
+    page.open_tag("main")
+    page.chunk { v => v.h1 { v => v.text(head.title) } }
+    let out = std.bytes.Bytes.new()
+    let _ = page.drain_into(mut out)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn bottom(head: web.Head, move content: Vec<u8>) -> Vec<u8> {
+    content.append_move(std.bytes.of_str("</main>"))
+    content.append_move(web.page_tail(head))
+    content
 }
 
 priv fn fetch(api_url: str, total_ms: u64 = 2_000) -> Vec<address_contract.Address> needs { http.Client } fails { http.ClientError } {

@@ -140,7 +140,7 @@ def check_home(port, api_port):
     def home():
         began = time.monotonic()
         page = request(port, "GET", "/")[2]
-        expect("form", (b"<form" in page, page.endswith(b"</html>")), (True, True))
+        expect("form", (b"<main><h1>Addresses</h1><div" in page and b"<form" in page, page.endswith(b"</html>")), (True, True))
         return page, time.monotonic() - began
 
     with socket.create_server(("127.0.0.1", api_port)) as api, ThreadPoolExecutor(30) as pool:
@@ -172,7 +172,7 @@ def check_stream(port, api_port):
     with socket.create_server(("127.0.0.1", api_port)) as api:
         api.settimeout(5)
         client, response = begin()
-        expect("first part", response.read1().endswith(b"<h1>Cities</h1>"), True)
+        expect("first part", response.read1().endswith(b"<main><h1>Cities</h1>"), True)
         answer(api, json.dumps([ADDED, {**ADDED, "id": 2, "street": "2"}, {**ADDED, "id": 3, "city": "<b>"}]).encode())
         expect("rest", b"<li>Ankara: 2</li><li>&lt;b&gt;: 1</li>" in rest(response), True)
         for _ in range(20):  # Each answer comes at another moment of the server's loop.
