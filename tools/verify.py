@@ -143,6 +143,9 @@ def check_directory(port, api, api_port, page):
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Izmir"})[0], 201)
     wait_for(b"1 Main St, Izmir")
     expect("new copy", request(port, "GET", "/directory", **known)[0], 200)
+    for city, wanted in (("Izmir", (200, False, True)), ("%49zmir", (200, False, True)), ("Atlantis", (404, False, False))):
+        status, _, body = request(port, "GET", f"/directory/{city}")
+        expect(f"directory of {city}", (status, b"Ankara" in body, b"1 Main St, Izmir" in body), wanted)
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging:

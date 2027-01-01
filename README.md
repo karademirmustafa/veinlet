@@ -17,15 +17,17 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 
 ## Regenerate a page
 
-The example's `/directory` page is kept as finished HTML. Once the copy is older than a minute, the next visitor still gets it at once, and a new one is rendered in the background. If the API is down, the last good copy stays. A page without a copy answers 503.
+The example's `/directory` page, and one page per city such as `/directory/Ankara`, are kept as finished HTML. Once the copy is older than a minute, the next visitor still gets it at once, and a new one is rendered in the background. If the API is down, the last good copy stays. A page without a copy answers 503.
 
 To add such a page:
 
-1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails.
-2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?`
+1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist.
+2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?`. Each path is a page of its own.
 3. Start the server with `veinlet.serve(veinlet.server_config(8080)?)`. It reads `PORT` and `--public`, and stops cleanly on SIGINT and SIGTERM.
 
 Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Kept pages share a few workers, so many first visits to one slow page can delay them. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.
+
+At most `max_pages` are kept. Pages that are visited often stay when somebody requests thousands of random paths. Each of those paths still costs one render, so limit the rate in front of the service if the render is expensive.
 
 A page with status 200 carries an ETag made from its HTML. Browsers and CDNs may keep it, but ask each time and get a short 304 while it is the same. The ETag depends on the content alone, so copies of the service that rendered the same HTML agree on it. Veinlet does not let a CDN answer without asking: the CDN's copy would be old on top of the age of the kept copy, and nothing could replace it early.
 
@@ -104,7 +106,7 @@ Paths are relative to `examples/addresses`.
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
-| The directory | `page/directory.blood` | `tools/verify.py` |
+| The directory and the city pages | `page/directory.blood` | `tools/verify.py` |
 
 Nothing is generated from the contract, because both sides already use its path and types directly. Blood can derive routes and a client with `@derive(http.Api)`. We tried it on this contract with Blood 0.0.30 and left it out for two reasons:
 

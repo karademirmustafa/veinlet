@@ -61,6 +61,24 @@ test "a failure keeps the good copy, and is not repeated before retry_ns" {
     }
 }
 
+test "random paths push out few of the pages that are visited often" {
+    let pages = open(IsrConfig { max_pages: 100 })?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        for _ in 0..3 {
+            for n in 0..50 { let _ = body(pages, "/real/$n", 0) }
+        }
+        for n in 0..10_000 { let _ = body(pages, "/random/$n", 0) }
+        let kept: u64 = 0
+        for n in 0u64..50 {
+            if body(pages, "/real/$n", 0) == "/real/$n ${n + 1}" { kept += 1 }
+        }
+        assert kept >= 45 // Admission works with estimates. Dropping the least recent page keeps none.
+    }
+}
+
 test "a service listens on PORT, and beyond this machine only with --public" {
     provide { std.sys.Env.Test } {
         let local = server_config(8080)?
