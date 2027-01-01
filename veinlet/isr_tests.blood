@@ -11,7 +11,7 @@ priv layer Counting(down: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
 }
 
 priv fn body(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages } {
-    std.text.from_utf8_lossy(page(pages, path, now_ns).body.as_bytes())
+    std.text.from_utf8_lossy(page(pages, path, now_ns, { _ => false }).body.as_bytes())
 }
 
 // Without a refresher the visitor who finds an old page renders it, which makes each step exact.
@@ -25,7 +25,22 @@ test "a page is kept while it is fresh, and each path has its own" {
         assert body(pages, "/a", 99) == "/a 1"
         assert body(pages, "/b", 99) == "/b 2"
         assert body(pages, "/a", 100) == "/a 3"
-        assert page(pages, "/gone", 100).status == 404
+        assert page(pages, "/gone", 100, { _ => false }).status == 404
+    }
+}
+
+test "a visitor who holds the current copy gets a 304 without a body" {
+    let pages = open(IsrConfig { fresh_ns: 100 })?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        let same = page(pages, "/a", 0, { _ => true })
+        assert same.status == 304 && same.body.as_bytes().is_empty()
+        assert same.headers.contains("ETag: \"") && same.headers.contains("Cache-Control: no-cache")
+        assert page(pages, "/a", 0, { _ => false }).headers == same.headers
+        assert page(pages, "/a", 100, { _ => false }).headers != same.headers
+        assert page(pages, "/gone", 0, { _ => true }).status == 404
     }
 }
 
@@ -38,9 +53,9 @@ test "a failure keeps the good copy, and is not repeated before retry_ns" {
         assert body(pages, "/a", 0) == "/a 1"
         down.with { d => d.store(1, .SeqCst) }
         assert body(pages, "/a", 1_000_000) == "/a 1"
-        assert page(pages, "/new", 1_000_000).status == 503
+        assert page(pages, "/new", 1_000_000, { _ => false }).status == 503
         assert body(pages, "/a", 1_000_049) == "/a 1"
-        assert page(pages, "/new", 1_000_049).status == 503
+        assert page(pages, "/new", 1_000_049, { _ => false }).status == 503
         down.with { d => d.store(0, .SeqCst) }
         assert body(pages, "/a", 1_000_050) == "/a 4"
     }
