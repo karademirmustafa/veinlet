@@ -61,20 +61,23 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
                 let add = add_address(s)
                 let _ = s.save.run(mut c, add.request_json(address))
             }
+            focus_wrong_field(s, mut c)
         },
         .Listed(reply) => { let _ = s.addresses.receive(reply) },
         .Saved(reply) => {
             let add = add_address(s)
             if s.save.receive(add, move reply) {
-                clear_saved(mut s)
+                clear_saved(mut s, mut c)
                 s.addresses.refresh(mut c)
+            } else if s.invalid is .None {
+                focus_wrong_field(s, mut c)
             }
         },
     }
 }
 
 /// Keeps an address that was typed while the previous one was being saved.
-priv fn clear_saved(mut s: State) {
+priv fn clear_saved(mut s: State, mut c: web.Cmds<Msg>) {
     let same = match s.save.value() {
         .Some(a) => a.street == s.street && a.city == s.city,
         .None => false,
@@ -82,19 +85,37 @@ priv fn clear_saved(mut s: State) {
     if same {
         s.street = ""
         s.city = ""
+        s.invalid = .None
+        c.focus(field_id("street"))
     }
+}
+
+priv fn field_id(name: str) -> web.Id { web.Id.root().child("new").child(name) }
+
+priv fn problem_id() -> web.Id { web.Id.root().child("problem") }
+
+priv fn focus_wrong_field(s: State, mut c: web.Cmds<Msg>) {
+    let name = wrong_field(s)
+    if !name.is_empty() { c.focus(field_id(name)) }
 }
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
     v.form("new", "", { move _ => .Save }) { v =>
-        v.field("street", "Street", s.street, placeholder: "Street") { move t => .Street(t) }
-        v.field("city", "City", s.city, placeholder: "City") { move t => .City(t) }
+        v.label { v =>
+            v.text("Street ")
+            v.field("street", "Street", s.street, field_options(s, "street")) { move t => .Street(t) }
+        }
+        v.label { v =>
+            v.text("City ")
+            v.field("city", "City", s.city, field_options(s, "city")) { move t => .City(t) }
+        }
         v.submit(if s.save.is_running() { "Saving" } else { "Add address" })
     }
     if problem(s) is .Some(text) {
-        v.p(role: "alert") { v => v.text(text) }
+        v.p(role: "alert", id: problem_id().dom_id()) { v => v.text(text) }
     }
-    if s.addresses.is_loading() { v.p { v => v.text("Loading...") } }
+    // Always there, because screen readers only announce changes inside an element they know.
+    v.p(role: "status") { v => v.text(status(s)) }
     if s.addresses.value() is .Some(addresses) {
         v.ul { v =>
             v.each(addresses[..], { a => "${a.id}" }) { a, v =>
@@ -105,15 +126,47 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 }
 
 priv fn problem(s: State) -> Option<str> {
-    if s.invalid is .Some(why) { return .Some(explain(why)) }
-    match s.save.error() {
-        .Some(.Domain(_, why)) => .Some(explain(why)),
-        .Some(_) => .Some("That did not save. Try again."),
-        .None => {
-            if s.addresses.state() is .Failed { .. } { return .Some("The list did not load. Try again later.") }
-            .None
-        },
+    if refused(s) is .Some(why) { return .Some(explain(why)) }
+    if save_error(s) is .Some(_) { return .Some("That did not save. Try again.") }
+    if !s.addresses.is_waiting() && s.addresses.state() is .Failed { .. } { return .Some("The list did not load. Try again later.") }
+    .None
+}
+
+priv fn status(s: State) -> str {
+    if s.save.is_running() { return "Saving..." }
+    if s.addresses.is_loading() { return "Loading..." }
+    if s.invalid is .Some(_) || save_error(s) is .Some(_) { return "" }
+    match s.save.value() {
+        .Some(a) => "Saved ${a.street}, ${a.city}.",
+        .None => "",
     }
+}
+
+/// The old error stays in `save` during the next try. Taking it off the page lets a screen reader
+/// announce the same error again.
+priv fn save_error(s: State) -> Option<view web.RpcError<address_contract.AddressError>> from { s } {
+    if s.save.is_running() { .None } else { s.save.error() }
+}
+
+/// Why the page or the API refused the address.
+priv fn refused(s: State) -> Option<address_contract.AddressError> {
+    if s.invalid is .Some(why) { return .Some(why.clone()) }
+    match save_error(s) {
+        .Some(.Domain(_, why)) => .Some(why.clone()),
+        _ => .None,
+    }
+}
+
+priv fn wrong_field(s: State) -> str {
+    match refused(s) {
+        .Some(.Missing { field } | .TooLong { field, .. }) => field.clone(),
+        _ => "",
+    }
+}
+
+priv fn field_options(s: State, name: str) -> web.FieldOptions {
+    if wrong_field(s) != name { return web.FieldOptions {} }
+    web.FieldOptions { error: "yes", hint: problem_id() }
 }
 
 priv fn explain(why: address_contract.AddressError) -> str {
@@ -176,9 +229,40 @@ test "a saved address leaves the form, but newer text stays" {
     reply(mut t, 201, saved)
     assert t.state().street == "" && t.state().city == ""
     reply(mut t, 500, "")
-    assert t.render_html().contains("The list did not load.")
+    t.send(.Street("3 New St"))
+    t.send(.City("Ankara"))
+    t.send(.Save)
+    reply(mut t, 201, saved)
+    assert !t.render_html().contains("The list did not load.")
+    reply(mut t, 500, "")
+    assert t.render_html().contains("The list did not load.") && t.render_html().contains("Saved 1 Main St, Ankara.")
     submit(mut t)
     t.send(.Street("2 Side St"))
     reply(mut t, 201, saved)
     assert t.state().street == "2 Side St"
+}
+
+test "results of an earlier try are gone while the next one runs" {
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 500, "")
+    assert t.render_html().contains("That did not save.")
+    t.send(.Save)
+    assert !t.render_html().contains("That did not save.") && t.render_html().contains("Saving...")
+    reply(mut t, 201, "{\"id\":1,\"street\":\"1 Main St\",\"city\":\"Ankara\"}")
+    assert t.render_html().contains("Saved 1 Main St, Ankara.")
+    reply(mut t, 200, "[]")
+    t.send(.Save)
+    submit(mut t)
+    assert !t.render_html().contains("Saved")
+}
+
+test "a saved address also takes back a complaint about the form" {
+    let t = loaded()?
+    submit(mut t)
+    t.send(.City(""))
+    t.send(.Save)
+    t.send(.City("Ankara"))
+    reply(mut t, 201, "{\"id\":1,\"street\":\"1 Main St\",\"city\":\"Ankara\"}")
+    assert !t.render_html().contains("Enter a")
 }

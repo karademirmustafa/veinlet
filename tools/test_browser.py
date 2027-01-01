@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from verify import ROOT, WASM, free_port, start
+from verify import ROOT, WASM, expect, free_port, start
 
 NAMES = ["google-chrome", "chromium", "chromium-browser",
          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
@@ -84,9 +84,47 @@ class Chrome:
                 raise SystemExit(f"{text!r} did not appear. The page shows: {seen!r}. Errors: {self.errors}")
             time.sleep(0.02)
 
+    def press(self, name, code, text=""):
+        for kind in ("keyDown", "keyUp"):
+            self.send("Input.dispatchKeyEvent", type=kind, key=name, windowsVirtualKeyCode=code,
+                      text=text if kind == "keyDown" else "")
+
+    def focused_field(self):
+        """Name, whether it is marked as wrong, and the explanation, as a screen reader gets them."""
+        for node in self.send("Accessibility.getFullAXTree")["nodes"]:
+            seen = {p["name"]: p["value"].get("value") for p in node.get("properties", [])}
+            if node.get("role", {}).get("value") == "textbox" and seen.get("focused"):
+                return node["name"]["value"], seen["invalid"], node.get("description", {}).get("value", "")
+
     def save(self, street, city):
         self.run(FILL % (json.dumps(street), json.dumps(city)))
         self.run(SUBMIT)
+
+
+def check_keyboard(chrome, origin):
+    """Save an address without a mouse, and check what a screen reader is told."""
+    def enter(text):
+        chrome.send("Input.insertText", text=text)
+
+    def submit():
+        chrome.press("Enter", 13, "\r")
+
+    chrome.open(origin)
+    chrome.wait_for("1 Main St, Ankara")
+    expect("visible labels", chrome.run("[...document.querySelectorAll('label')].map(e => e.innerText.trim()).join()"), "Street,City")
+    expect("live status before a change", chrome.run("document.querySelector('[role=status]')?.textContent"), "")
+    chrome.press("Tab", 9)
+    expect("first field", chrome.focused_field(), ("Street", "false", ""))
+    enter("2 Side St")
+    submit()
+    chrome.wait_for("Enter a city.")
+    expect("alert", chrome.run("document.querySelector('[role=alert]')?.textContent"), "Enter a city.")
+    expect("field to correct", chrome.focused_field(), ("City", "true", "Enter a city."))
+    enter("Izmir")
+    submit()
+    chrome.wait_for("Saved 2 Side St, Izmir.")
+    expect("status", chrome.run("document.querySelector('[role=status]').textContent"), "Saved 2 Side St, Izmir.")
+    expect("field for the next address", chrome.focused_field(), ("Street", "false", ""))
 
 
 def find_chrome():
@@ -130,6 +168,7 @@ def main(compiler):
                 raise SystemExit("the error stayed after the address was saved")
             chrome.save("1 Main St", "Ankara")
             chrome.wait_for("This address is already saved.")
+            check_keyboard(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
         finally:
