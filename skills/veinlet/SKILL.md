@@ -1,0 +1,59 @@
+---
+name: veinlet
+description: Build or change a web page in the Blood language with Veinlet, on top of blood-web. Use when a project depends on `veinlet`, or when the user wants a page in Blood that is rendered on the server, runs in the browser as WebAssembly, is generated at build time, or is kept and renewed (ISR), for any HTTP backend. Not for the backend itself.
+---
+
+# Veinlet
+
+Veinlet serves web pages written in Blood. The page and the backend are separate programs that share only paths, types and errors. It is at the feasibility stage: names can change, and only Blood 0.0.30 is supported.
+
+## Before you write code
+
+1. `blood -V` must work. If it does not, ask the user to install [Blood](https://github.com/anomalyco/blood). Do not pipe an installer into a shell yourself. In a project that pins another version, run `blood toolchain install 0.0.30` once.
+2. The browser part needs `wasm-ld`: `clang lld` on Ubuntu, `llvm lld` from Homebrew on macOS.
+3. Do not guess Blood syntax. Run `blood guide` once, and search `blood guide http` for routes instead of reading it whole.
+4. Read signatures from the version the project uses, not from memory: `blood map --sig 'veinlet.*'`, `blood map --sig 'web.View.*'` or `blood show veinlet.serve`.
+
+## Start a project
+
+Copy the [template](template) next to this file. It has a page with an island, a kept page and a test.
+
+```sh
+cp -r <this skill>/template my-site
+cd my-site
+blood pkg lock
+blood test
+blood build site.main -o server
+blood build site.bw_call -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
+./server
+```
+
+Open <http://localhost:8080>. Commit `package.lock`. The server reads `target/page.wasm` when it starts, so build both files and restart after a change. `PORT` changes the port. Only this machine can connect unless you pass `--public`.
+
+## Choose how a page is rendered
+
+| The content | Use | Example |
+|---|---|---|
+| Differs per visitor or request | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
+| Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `counter.blood` in the template |
+| Is the same for everyone but changes | A kept page: a `veinlet.Pages` layer and a route with the `.Worker {}` plan | `Kept` in the template |
+| Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
+
+## Call a backend
+
+Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/main/examples/addresses). Its `page.blood` loads and saves from the browser, and `directory.blood` fetches on the server with a timeout.
+
+- Put the path, the types and the validation in a package that both sides use and that depends on nothing.
+- When the backend has another origin, the page's `Content-Security-Policy` must name it in `connect-src`, and the backend must allow the page's origin. `home` in `server.blood` shows the first, `api/server.blood` the second.
+- In version 1 of a contract only add optional fields and new errors, and deploy the backend first.
+
+## Avoid these mistakes
+
+- A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
+- Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
+- Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
+- Do not fetch from a slow backend inside `handle` on a route without the `.Worker {}` plan: it holds up the other pages.
+
+## Finish
+
+Run `blood check`, `blood lint` and `blood test`, build both files, start the server and request each changed page. Test an island with `web.TestApp`, as in `counter.blood`. For a container, adapt the `page` stages of the [Dockerfile](https://github.com/karademirmustafa/veinlet/blob/main/Dockerfile). `blood pkg update` moves to the newest Veinlet: read what changed first.

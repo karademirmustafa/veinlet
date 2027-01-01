@@ -27,6 +27,7 @@ jobs:
         run: brew install --quiet llvm lld
       - run: python3 tools/verify.py .blood-toolchain/blood
       - run: python3 tools/test_dev.py .blood-toolchain/blood
+      - run: python3 tools/test_skill.py .blood-toolchain/blood
   images:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
