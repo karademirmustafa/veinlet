@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"]
-WASM_BYTES, WASM_LIMIT = 175_467, 180_000  # Update both when a larger download is worth it.
+WASM_BYTES, WASM_LIMIT = 177_263, 180_000  # Update both when a larger download is worth it.
 MAIN_ST = {"street": "1 Main St", "city": "Ankara"}
 ADDED = {"id": 1, **MAIN_ST}
 
@@ -127,6 +127,34 @@ def check_slow_api(port, api_port):
         expect("directory without a copy", waiting.result()[0], 503)
 
 
+def answer(api, body):
+    """One reply of a pretended API."""
+    connection = api.accept()[0]
+    connection.recv(4096)
+    connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+    connection.close()
+
+
+def check_home(port, api_port):
+    """The list is in the first HTML, and a silent API delays the form only briefly."""
+    def home():
+        began = time.monotonic()
+        page = request(port, "GET", "/")[2]
+        expect("form", (b"<form" in page, page.endswith(b"</html>")), (True, True))
+        return page, time.monotonic() - began
+
+    with socket.create_server(("127.0.0.1", api_port)) as api, ThreadPoolExecutor(30) as pool:
+        api.settimeout(5)
+        visit = pool.submit(home)
+        answer(api, json.dumps([{**ADDED, "street": "<b>"}]).encode())
+        expect("list", b"<li>&lt;b&gt;, Ankara</li>" in visit.result()[0], True)
+        # More than can wait at a time, so the others get the form at once.
+        visits = [v.result() for v in [pool.submit(home) for _ in range(30)]]
+        expect("list without the API", any(b"<li>" in page for page, _ in visits), False)
+        expect("longest wait under a second", max(wait for _, wait in visits) < 1, True)
+        expect("some did not wait", min(wait for _, wait in visits) < 0.3, True)
+
+
 def check_stream(port, api_port):
     """The heading arrives while the API is silent, and the rest when it answers or fails."""
     def begin(method="GET"):
@@ -135,12 +163,6 @@ def check_stream(port, api_port):
         response = client.getresponse()
         expect("streamed page", (response.status, response.headers.get_content_type()), (200, "text/html"))
         return client, response
-
-    def answer(api, body):
-        connection = api.accept()[0]
-        connection.recv(4096)
-        connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
-        connection.close()
 
     def rest(response):
         data = response.read()
@@ -333,6 +355,7 @@ def main(compiler):
             check_page(page_port, api_url, wasm.read_bytes())
             check_update(page_port, Path(tmp))
             check_slow_api(page_port, api_port)
+            check_home(page_port, api_port)
             check_stream(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:

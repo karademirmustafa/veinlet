@@ -248,7 +248,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
                 copier.join_ok()
                 refresher.join_ok()
             }
-            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, Streaming(flights, isr.streams > 0) } {
+            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, Streaming(flights, isr.streams) } {
                 bound.run_on_signals(signals)?
             }
         }

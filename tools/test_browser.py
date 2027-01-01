@@ -84,6 +84,18 @@ class Chrome:
                 raise SystemExit(f"{text!r} did not appear. The page shows: {seen!r}. Errors: {self.errors}")
             time.sleep(0.02)
 
+    def visit(self, url):
+        self.open(url)
+        self.wait_to_react()
+
+    def wait_to_react(self):
+        """The server's HTML looks the same before the form runs."""
+        deadline = time.monotonic() + 10
+        while not self.run("!!document.querySelector('[data-bw-hydrated]')"):
+            if time.monotonic() > deadline:
+                raise SystemExit(f"The form does not react. Errors: {self.errors}")
+            time.sleep(0.02)
+
     def press(self, name, code, text=""):
         for kind in ("keyDown", "keyUp"):
             self.send("Input.dispatchKeyEvent", type=kind, key=name, windowsVirtualKeyCode=code,
@@ -109,8 +121,10 @@ def check_keyboard(chrome, origin):
     def submit():
         chrome.press("Enter", 13, "\r")
 
-    chrome.open(origin)
+    chrome.visit(origin)
     chrome.wait_for("1 Main St, Ankara")
+    expect("requests for a list that the page had", chrome.run(
+        "performance.getEntriesByType('resource').filter(e => e.name.endsWith('/v1/addresses')).length"), 0)
     expect("visible labels", chrome.run("[...document.querySelectorAll('label')].map(e => e.innerText.trim()).join()"), "Street,City")
     expect("live status before a change", chrome.run("document.querySelector('[role=status]')?.textContent"), "")
     chrome.press("Tab", 9)
@@ -157,7 +171,7 @@ def main(compiler):
         try:
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
-            chrome.open(origin)
+            chrome.visit(origin)
             chrome.wait_for("The list did not load.")
             chrome.save("1 Main St", "Ankara")
             chrome.wait_for("That did not save. Try again.")

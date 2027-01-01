@@ -32,7 +32,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/contract` | Path, types, errors and validation shared by both sides. Depends on nothing. |
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
 | `examples/addresses/page` | The island and its tests |
-| `examples/addresses/server` | The page service: delivers the island and renders the directory and city count pages |
+| `examples/addresses/server` | The page service: delivers the island and renders the pages that need the API's data |
 | `examples/static` | Static generation with blood-web's site builder |
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
 | `.githooks/` | Fast checks before each commit |

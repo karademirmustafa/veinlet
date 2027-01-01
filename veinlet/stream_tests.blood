@@ -14,7 +14,9 @@ priv fn long_rest() -> Vec<u8> {
     std.bytes.Bytes.into_vec(move rest)
 }
 
-priv fn begun(f: Flights, id: u64, path: str) -> bool { take_off(f, id, path, std.bytes.of_str("first ")[..]) }
+priv fn begun(f: Flights, id: u64, path: str, otherwise: Option<Vec<u8>> = .None) -> bool {
+    take_off(f, id, path, Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), otherwise: otherwise.clone() }, 1)
+}
 
 test "the first part leaves before the rest exists, and a long rest leaves in pieces" {
     let flights = flights_new()
@@ -46,5 +48,22 @@ test "a visitor beyond the queue is refused and leaves nothing behind" {
         for id in 0..MAX_QUEUED { assert begun(f, id, "/slow") }
         assert !begun(f, MAX_QUEUED, "/slow")
         assert f.open.with({ o => o.len() }) == MAX_QUEUED
+    }
+}
+
+test "a page that is useful without its data does not wait for a turn" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    flights.with { f =>
+        let other = Option.Some(std.bytes.of_str("other"))
+        assert begun(f, 1, "/slow", other) && begun(f, 2, "/slow", other)
+        let out = std.bytes.Bytes.new()
+        assert next_part(f, 1, mut out) is .Wait
+        out.clear()
+        assert next_part(f, 2, mut out) is .Done && std.text.from_utf8_lossy(out.view_of()) == "first other"
+        land(f, 1)
+        f.jobs.close()
+        provide { Slow } { finish_pages(f, { => () }) }
+        assert !begun(f, 3, "/slow", other) // A thread is free again, and only the closed queue refuses.
     }
 }

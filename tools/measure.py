@@ -1,4 +1,4 @@
-"""Measure what a visitor downloads on a slow connection, and how long the form takes to react."""
+"""Measure what a visitor downloads on a slow connection, and when the list shows and the form reacts."""
 import json
 import os
 import shutil
@@ -8,19 +8,18 @@ import sys
 import tempfile
 
 from test_browser import SUBMIT, Chrome, build, find_chrome
-from verify import free_port, start
+from verify import MAIN_ST, expect, free_port, request, start
 
 RUNS = 5
 # 150 ms added to each request and 1.6 Mbit/s. Lighthouse applies its limits in another way, so do not compare.
 NETWORK = {"offline": False, "latency": 150, "downloadThroughput": 1_638_400 / 8, "uploadThroughput": 750_000 / 8}
-# The server's HTML never says "Loading...". The form adds it once it runs.
-WATCH = """new MutationObserver((_, me) => {
-  if (!document.body?.innerText.includes('Loading...')) return;
-  me.disconnect();
-  window.reacted = performance.now();
-}).observe(document, { subtree: true, childList: true, characterData: true })"""
+WATCH = """new MutationObserver(() => {
+  if (document.querySelector('li')) window.listed ??= performance.now();
+  if (document.querySelector('[data-bw-hydrated]')) window.reacted ??= performance.now();
+}).observe(document, { subtree: true, childList: true, attributes: true })"""
 RESULT = """JSON.stringify({
-  ms: Math.round(window.reacted),
+  list_ms: Math.round(window.listed),
+  form_ms: Math.round(window.reacted),
   files: Object.fromEntries([...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
     .filter(e => e.name.startsWith(location.origin) && !e.name.endsWith('/favicon.ico'))
     .map(e => [new URL(e.name).pathname, e.transferSize])),
@@ -34,7 +33,8 @@ def visit(chrome, url):
     chrome.send("Page.enable")
     chrome.send("Page.addScriptToEvaluateOnNewDocument", source=WATCH)
     chrome.send("Page.navigate", url=url)
-    chrome.wait_for("Loading...")
+    chrome.wait_for("1 Main St, Ankara")
+    chrome.wait_to_react()
     chrome.run(SUBMIT)
     chrome.wait_for("Enter a street.")
     return json.loads(chrome.run(RESULT))
@@ -43,8 +43,9 @@ def visit(chrome, url):
 def summary(visits):
     if any(v["files"] != visits[0]["files"] for v in visits):
         raise SystemExit(f"The visits downloaded different files: {visits}")
-    times = [v["ms"] for v in visits]
-    return {"ms": statistics.median(times), "fastest": min(times), "slowest": max(times), "bytes": visits[0]["files"]}
+    times = {name: [v[name] for v in visits] for name in ("list_ms", "form_ms")}
+    return {**{name: {"median": statistics.median(t), "fastest": min(t), "slowest": max(t)} for name, t in times.items()},
+            "bytes": visits[0]["files"]}
 
 
 def main(compiler):
@@ -59,6 +60,7 @@ def main(compiler):
         running = [start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")]
         try:
             running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
+            expect("add", request(api_port, "POST", "/v1/addresses", MAIN_ST)[0], 201)
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
             first, again = [], []

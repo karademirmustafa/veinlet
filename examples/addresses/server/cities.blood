@@ -2,8 +2,6 @@
 /// API answers.
 namespace address_server
 
-priv const CITIES: str = "/cities"
-
 priv fn cities_head() -> web.Head { web.Head { title: "Cities" } }
 
 priv fn cities_begin() -> veinlet.Start {

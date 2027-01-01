@@ -1,0 +1,44 @@
+/// `/` has the form and the list. The server puts the list into the first HTML, and the browser loads
+/// it only when the server could not.
+namespace address_server
+
+/// The form waits for the list at most this long.
+priv const LIST_MS: u64 = 500
+
+priv fn home_head() -> web.Head {
+    web.Head {
+        title: "Addresses",
+        more: [web.Head.Tag.script(web.runtime.boot_url())],
+    }
+}
+
+priv fn home_begin(links: Links) -> veinlet.Start {
+    // The framework's policy only lets the page call its own server.
+    let csp = web.http.csp_for(.Island).replace("connect-src 'self'", "connect-src 'self' ${links.api_url}")
+    let first = web.page_head(home_head())
+    first.append_move(web.render_chunk { v => v.h1 { v => v.text("Addresses") } })
+    veinlet.Start {
+        head: web.http.stream_head(.Island, web.http.StreamOptions { csp }),
+        first,
+        otherwise: .Some(home_rest(links, "")),
+    }
+}
+
+priv fn home_finish(links: Links) -> Vec<u8> needs { http.Client, std.sys.Stdio } {
+    let addresses = fetch(links.api_internal_url, LIST_MS) catch {
+        e => {
+            log_failure(e)
+            return home_rest(links, "")
+        },
+    }
+    home_rest(links, std.json.encode(addresses))
+}
+
+priv fn home_rest(links: Links, addresses: str) -> Vec<u8> {
+    let props = address_page.Props { api_url: links.api_url.clone(), addresses: addresses.clone() }
+    let rest = web.render_chunk { v =>
+        v.main { v => v.mount(address_page.app().with(props.clone()), src: links.wasm_url) }
+    }
+    rest.append_move(web.page_tail(home_head()))
+    rest
+}
