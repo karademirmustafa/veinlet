@@ -109,10 +109,12 @@ test "only a page that was just served from a copy counts as known" {
 }
 
 test "the workers leave room for the kept pages and the refresher" {
-    assert first_workers(0, 1)? == 1 && first_workers(0, 4)? == 2 && first_workers(0, 48)? == 4
+    assert first_workers(0, 3)? == 1 && first_workers(0, 4)? == 2 && first_workers(0, 48)? == 4
     assert first_workers(46, 48)? == 46
     let too_many: Option<u64> = try first_workers(47, 48)
     assert too_many is .None
+    let no_room: Option<u64> = try first_workers(0, 2)
+    assert no_room is .None
 }
 
 test "a service listens on PORT, and beyond this machine only with --public" {
