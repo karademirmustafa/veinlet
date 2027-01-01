@@ -1,0 +1,13 @@
+namespace veinlet
+
+test "the address changes with the bytes, and disk changes do not reach an address" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("a.wasm", "one")?
+        let one = Asset.read("a.wasm", "page.wasm", "application/wasm")?
+        std.sys.write_text("a.wasm", "two")?
+        let two = Asset.read("a.wasm", "page.wasm", "application/wasm")?
+        assert one.url == "/assets/page.7692c3ad3540bb80.wasm"
+        assert two.url != one.url
+        assert one.bytes == std.bytes.of_str("one")
+    }
+}

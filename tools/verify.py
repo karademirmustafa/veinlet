@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -59,14 +60,38 @@ def stop(server):
     expect("clean stop", server.wait(timeout=10), 0)
 
 
+def island(page):
+    link, = re.findall(r'data-bw-src="([^"]+)"', page.decode())
+    return link
+
+
+def check_update(port, folder):
+    """A page service of the next version runs side by side with this one."""
+    wasm = (folder / "target/page.wasm").read_bytes() + b"\0\2\1x"  # An empty custom section named "x".
+    (folder / "next/target").mkdir(parents=True)
+    shutil.copy(folder / "page", folder / "next")
+    (folder / "next/target/page.wasm").write_bytes(wasm)
+    next_port = free_port()
+    newer = start(folder / "next/page", next_port)
+    try:
+        old, new = (island(request(p, "GET", "/")[2]) for p in (port, next_port))
+        expect("new file", request(next_port, "GET", new)[2] == wasm, True)
+        for p, link in ((port, new), (next_port, old)):
+            status, headers, _ = request(p, "GET", link)
+            expect("file of the other version", (status, headers["Cache-Control"]), (404, "no-store"))
+        stop(newer)
+    finally:
+        newer.kill()
+
+
 def check_page(port, api_url, wasm):
     status, headers, page = request(port, "GET", "/")
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
     expect("page may call the API", f"connect-src 'self' {api_url};" in headers["Content-Security-Policy"], True)
     # Follow the page's own links, so a broken one fails here and not in a browser.
-    island, = re.findall(r'data-bw-src="([^"]+)"', page.decode())
-    status, headers, data = request(port, "GET", island)
+    status, headers, data = request(port, "GET", island(page))
     expect("wasm", (status, headers.get_content_type(), data == wasm), (200, "application/wasm", True))
+    expect("wasm is kept", "immutable" in headers["Cache-Control"], True)
     script, = re.findall(r'<script[^>]* src="([^"]+)"', page.decode())
     status, headers, _ = request(port, "GET", script)
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
@@ -149,6 +174,7 @@ def main(compiler):
         page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/", DIRECTORY_FRESH_SECONDS="1")
         try:
             check_page(page_port, api_url, wasm.read_bytes())
+            check_update(page_port, Path(tmp))
             check_slow_api(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:

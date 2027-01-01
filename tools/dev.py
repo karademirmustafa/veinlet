@@ -58,7 +58,7 @@ def restart(name, running):
 def update(compiler, services, running):
     """Return an error, or None when every service runs its new version."""
     files = {name: args for s in services for name, args in FILES[s].items()}
-    # Files stay in target/next until every job passes, because the running page serves target/page.wasm.
+    # Files stay in target/next until every job passes, so a failed job leaves the last good ones in place.
     jobs = [["test", "veinlet", *(f"examples/addresses/{name}" for name in ("contract", *services))],
             *(["build", *args, "-o", f"target/next/{name}"] for name, args in files.items())]
 

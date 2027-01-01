@@ -27,6 +27,10 @@ To add such a page:
 
 Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Kept pages share a few workers, so many first visits to one slow page can delay them. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.
 
+## Update a page
+
+`veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again.
+
 ## The example
 
 An address list in `examples/addresses`:
@@ -101,7 +105,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 ## Known gaps
 
 - The start-up code is the same in both services: port, address, health check and clean stop.
-- During a page update, a browser can get the HTML of one version and the WebAssembly of the other. File names that contain a hash would prevent that.
+- During a page update, a browser can ask a copy of the new version for the WebAssembly file of the old one. It gets a 404, never the wrong file, and the form does not start until the page is reloaded. Keeping the files of both versions on a CDN avoids that.
 - The page needs its own line to let the browser call another origin. blood-web assumes one server for both.
 
 ## Contribute
