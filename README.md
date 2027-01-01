@@ -27,6 +27,14 @@ To add such a page:
 
 Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Visitors who wait for a first render share a few workers, so many of them can delay other first visits, but not a page that was already served from its copy, normally from its third visit on. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.
 
+To show a change before the page is due, the backend can ask for a new copy with a POST to the page's path. Set `renew_key` in `IsrConfig`, `RENEW_KEY` in the example, and give the path a `.Post` route with the `.Worker {}` plan as well:
+
+```sh
+curl -X POST -H "Authorization: Bearer $RENEW_KEY" http://localhost:8080/directory
+```
+
+The answer comes after the render: 204 when the new copy is in place, 502 when the render failed and the old copy stays, 401 without the right key. It renews one path in one running copy of the service, so a backend asks every copy for every path that shows the change, or leaves the rest to `fresh_ns`. Send the requests one after another, because they use the same workers as first visits. Without a key nobody can renew a page.
+
 At most `max_pages` are kept. Pages that are visited often stay when somebody requests thousands of random paths. Each of those paths still costs one render, so limit the rate in front of the service if the render is expensive.
 
 A page with status 200 carries an ETag made from its HTML. Browsers and CDNs may keep it, but ask each time and get a short 304 while it is the same. The ETag depends on the content alone, so copies of the service that rendered the same HTML agree on it. Veinlet does not let a CDN answer without asking: the CDN's copy would be old on top of the age of the kept copy, and nothing could replace it early.
@@ -92,6 +100,7 @@ docker run -p 8080:8080 -e API_URL=http://localhost:8081 \
 | `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it, with `http` or `https`. `API_URL` if not set. |
 | `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory page is rendered again. 60 if not set. |
+| `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 

@@ -88,6 +88,63 @@ priv fn known_after(known: Known, pages: cache.Loading<str, Kept, Kept>, path: s
     known_has(known, std.bytes.of_str(path)[..])
 }
 
+test "a renewal replaces a fresh copy, and a failed one leaves it" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        assert body(pages, "/a", 0) == "/a 1"
+        assert renew(pages, "/a", { => 1 })
+        assert body(pages, "/a", 1) == "/a 2"
+        down.with { d => d.store(1, .SeqCst) }
+        assert !renew(pages, "/a", { => 2 })
+        assert body(pages, "/a", 2) == "/a 2"
+    }
+}
+
+test "a render that began before a renewal does not replace it" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        let first = pages.get("/a", 0, { p =>
+            let old = load(p)
+            assert renew(pages, p, { => 1 })
+            move old
+        })?
+        if move first is .Ok(copy) { std.sync.Shared.release(move copy) }
+        assert body(pages, "/a", 1) == "/a 2"
+    }
+}
+
+test "a visitor's failed render during a renewal does not replace the new copy" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        let first = true
+        assert renew(pages, "/a", { =>
+            if first {
+                first = false
+                down.with { d => d.store(1, .SeqCst) }
+                assert page(pages, "/a", 0, { _ => false }).status == 503
+                down.with { d => d.store(0, .SeqCst) }
+            }
+            0
+        })
+        assert body(pages, "/a", 0) == "/a 1"
+    }
+}
+
+test "only the configured key may renew" {
+    assert may_renew("secret", .Some("secret"))
+    assert !may_renew("secret", .Some("other")) && !may_renew("secret", .None)
+    assert !may_renew("", .Some("")) && !may_renew("", .None)
+}
+
 test "only a page that was just served from a copy counts as known" {
     let pages = open(IsrConfig { fresh_ns: 100, retry_ns: 1 })?
     defer pages.release()

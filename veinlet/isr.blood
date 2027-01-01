@@ -3,7 +3,6 @@
 /// the background. A failed render never replaces a good copy.
 namespace veinlet
 
-@derive(Copy)
 pub struct IsrConfig {
     pub fresh_ns: u64 = 60_000_000_000
     /// How long a failed render is not repeated, so a backend that is down is not flooded. For a page
@@ -14,6 +13,9 @@ pub struct IsrConfig {
     /// Visitors who can wait for a first render at the same time, or 0 for up to 4. Pages
     /// that were already served from their copy have a worker of their own.
     pub workers: u64 = 0
+    /// Whoever sends this as a bearer token may renew a page with a POST to its path. Nobody may
+    /// while it is empty.
+    pub renew_key: str = ""
 }
 
 /// `max_pages` is 0, a number is too large, or this process may run too few threads.
@@ -98,9 +100,35 @@ priv fn visit(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has
     }
 }
 
-priv layer Isr(pages: cache.Loading<str, Kept, Kept>, known: std.sync.Shared<Known>): http.WorkerHandler needs { Pages, std.sys.Clock } {
+/// Renders a page now and replaces its copy, or returns false and leaves the copy when that fails.
+priv fn renew(pages: cache.Loading<str, Kept, Kept>, path: str, now: () -> u64) -> bool needs { Pages } {
+    let .Ok(page) = load(path) else { return false }
+    for _ in 0u64..3 {
+        // This also drops a render that began before the change and has not ended yet.
+        pages.invalidate(path.clone())
+        let stored = pages.get(path.clone(), now(), { _ => .Ok(page.clone()) }) catch { _ => return false }
+        // An error belongs to a visitor who came in between and started a render of their own.
+        let .Ok(copy) = move stored else { continue }
+        std.sync.Shared.release(move copy)
+        return true
+    }
+    false
+}
+
+priv fn may_renew(key: str, token: Option<str>) -> bool {
+    !key.is_empty() && token is .Some(t) && std.crypto.ct_eq(std.bytes.of_str(t), std.bytes.of_str(key))
+}
+
+priv layer Isr(pages: cache.Loading<str, Kept, Kept>, known: std.sync.Shared<Known>, renew_key: str): http.WorkerHandler needs { Pages, std.sys.Clock } {
+    // One at a time, so an older renewal never replaces a newer one.
+    let turn: std.sync.Mutex<()> = std.sync.Mutex.new(())
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
+        if req.method() == .Post {
+            if !may_renew(renew_key, req.bearer()) { return .Reply(http.Response.status(401).with_header("WWW-Authenticate", "Bearer")) }
+            let renewed = turn.with { _ => renew(pages, path, { => std.sys.Clock.now() }) }
+            return .Reply(http.Response.status(if renewed { 204 } else { 502 }))
+        }
         let v = visit(pages, path, std.sys.Clock.now(), { etag =>
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
         })
@@ -143,7 +171,7 @@ priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.
         provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.release_reactor(reactor_id) }
     }
     fn try_submit(reactor_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move body: http.CompletedBody) -> std.Result<(), (http.Overloaded, http.Request)> {
-        let pool = if known.with({ k => known_has(k, req.path()) }) { kept.share() } else { first.share() }
+        let pool = if req.method() != .Post && known.with({ k => known_has(k, req.path()) }) { kept.share() } else { first.share() }
         defer pool.release()
         provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
     }
@@ -190,7 +218,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
-    provide { http.SseHub.None, Isr(pages, known) } {
+    provide { http.SseHub.None, Isr(pages, known, isr.renew_key) } {
         scope {
             let renderers = fork { pool.run() }
             let copier = fork { kept.run() }
