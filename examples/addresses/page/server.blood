@@ -4,6 +4,7 @@ priv const HOME: u32 = 0
 priv const ASSET: u32 = 1
 priv const WASM: u32 = 2
 priv const HEALTH: u32 = 3
+priv const DIRECTORY: u32 = 4
 
 pub layer Site(api_url: str): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -11,6 +12,7 @@ pub layer Site(api_url: str): http.App needs { std.sys.Fs } {
         b.add(.Get, "/assets/{name}", ASSET)?
         b.add(.Get, "/page.wasm", WASM)?
         b.add(.Get, "/healthz", HEALTH)?
+        b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -43,17 +45,22 @@ priv fn home(api_url: str) -> http.Response {
 /// An origin has no path, and "http://host/" would never equal one.
 priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.clone() }
 
-pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict } {
-    provide { std.sys.Host } {
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Disabled } {
         let port = std.num.parse_u16(std.os.env("PORT") ?? "8080")?
         let api_url = without_slash(std.os.env("API_URL") ?? "http://localhost:8081")
+        // In containers, "localhost" means another machine to this server than to the browser.
+        let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
+        let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
         let addr = if std.os.args().contains("--public") { http.ANY_ADDR } else { http.LOOPBACK }
-        provide { Site(api_url) } {
-            let listener = http.listen_on(addr, port)?
-            defer { std.sys.Net.close(move listener) ?? () }
-            let signals = std.sys.Signals.open([.Int, .Term])?
-            defer signals.close() ?? ()
-            http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => .Continue })?
+        let signals = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        // The API's address comes from this service's own settings, never from a visitor.
+        let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
+        provide { http.ClientFetch(client) } {
+            provide { Site(api_url), Directory(api_internal_url) } {
+                veinlet.serve(http.ServerConfig { addr, port }, veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000 }, signals)?
+            }
         }
     }
 }

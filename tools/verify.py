@@ -72,6 +72,33 @@ def check_page(port, api_url, wasm):
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
 
 
+def check_slow_api(port, api_port):
+    """A page that waits for the API must not hold up the others."""
+    with ThreadPoolExecutor() as pool:
+        with socket.create_server(("127.0.0.1", api_port)):
+            waiting = pool.submit(request, port, "GET", "/directory")
+            time.sleep(0.2)
+            expect("health while waiting", request(port, "GET", "/healthz")[0], 200)
+            expect("still waiting", waiting.done(), False)
+        # The closed socket ends the wait.
+        expect("API gone", waiting.result()[0], 503)
+
+
+def check_directory(port, api):
+    """Regenerates after the API changed, then keeps the last copy without the API."""
+    deadline = time.monotonic() + 5
+    while b"1 Main St, Ankara" not in request(port, "GET", "/directory")[2]:
+        if time.monotonic() > deadline:
+            raise SystemExit("directory was not rendered again")
+        time.sleep(0.1)
+    stop(api)
+    time.sleep(1.1)
+    for _ in range(2):
+        status, _, page = request(port, "GET", "/directory")
+        expect("directory without the API", (status, b"1 Main St, Ankara" in page), (200, True))
+        time.sleep(0.1)
+
+
 def check_api(port, origin):
     def api(method, body=None):
         status, headers, data = request(port, method, "/v1/addresses", body, Origin=origin)
@@ -109,16 +136,18 @@ def main(compiler):
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
-        page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/")
+        page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/", DIRECTORY_FRESH_SECONDS="1")
         try:
             check_page(page_port, api_url, wasm.read_bytes())
-            stop(page)
+            check_slow_api(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:
+                expect("directory before the next try", request(page_port, "GET", "/directory")[0], 503)
                 check_api(api_port, origin)
-                stop(api)
+                check_directory(page_port, api)
             finally:
                 api.kill()
+            stop(page)
         finally:
             page.kill()
         print(json.dumps({"passed": True, "wasm_bytes": wasm.stat().st_size}))

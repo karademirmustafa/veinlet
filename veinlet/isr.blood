@@ -1,0 +1,100 @@
+/// Incremental regeneration (ISR): a page is rendered on its first visit and kept. Once it is older
+/// than `fresh_ns`, the next visitor still gets the kept copy at once while a new one is rendered in
+/// the background. A failed render never replaces a good copy.
+namespace veinlet
+
+@derive(Copy)
+pub struct IsrConfig {
+    pub fresh_ns: u64 = 60_000_000_000
+    /// How long a failed render is not repeated, so a backend that is down is not flooded.
+    pub retry_ns: u64 = 1_000_000_000
+    /// The least recently visited page is dropped first.
+    pub max_pages: u64 = 1_000
+}
+
+/// `max_pages` is 0 or too large for the cache.
+pub struct InvalidConfig {}
+
+/// Renders the pages whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy, so a page
+/// depends on its path alone: no query, cookies or other personal data. May block.
+pub shareable service Pages {
+    /// A status of 500 or more means failure. The last good copy stays.
+    fn render(path: str) -> http.Response
+}
+
+pub struct Kept {
+    status: u16
+    content_type: str
+    headers: str
+    body: Vec<u8>
+}
+
+priv fn Kept.from_response(r: http.Response) -> Kept {
+    Kept { status: r.status, content_type: r.content_type.clone(), headers: r.headers.clone(), body: r.body.as_bytes().to_vec() }
+}
+
+priv fn Kept.response(k: Kept) -> http.Response {
+    http.Response { status: k.status, content_type: k.content_type.clone(), headers: k.headers.clone(), body: .Bytes(k.body.clone()) }
+}
+
+priv fn load(path: str) -> std.Result<Kept, Kept> needs { Pages } {
+    // The browser asks again each time, because only this server knows when a copy is replaced.
+    let page = Kept.from_response(Pages.render(path).with_header("Cache-Control", "no-cache"))
+    if page.status >= 500 { .Err(page) } else { .Ok(page) }
+}
+
+pub fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { InvalidConfig } {
+    cache.Loading.new(cache.Loading.Config {
+        max_entries: config.max_pages,
+        ttl_ns: config.fresh_ns,
+        stale_ns: std.u64.MAX,
+        retry_ns: config.retry_ns,
+    }) catch { _ => fail InvalidConfig {} }
+}
+
+pub fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> http.Response needs { Pages } {
+    let found = pages.get(path.clone(), now_ns, { p => load(p) }) catch { _ => return http.Response.status(503) }
+    match move found {
+        .Ok(kept) => {
+            defer std.sync.Shared.release(move kept)
+            kept.with { k => k.response() }
+        },
+        .Err(failed) => failed.response(),
+    }
+}
+
+priv layer Isr(pages: cache.Loading<str, Kept, Kept>): http.WorkerHandler needs { Pages, std.sys.Clock } {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
+        .Reply(page(pages, path, std.sys.Clock.now()))
+    }
+}
+
+/// Serves `http.App` until a signal arrives. Pages render on worker threads, so a slow backend never
+/// holds up the other routes.
+pub fn serve(move server: http.ServerConfig, isr: IsrConfig, signals: std.sys.SignalWatcher)
+    needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.tasks.Tasks }
+    fails { std.sys.IoError, http.RouteConflict, InvalidConfig }
+{
+    let pages = open(isr)?
+    defer pages.release()
+    let pool = http.WorkerPool.new(http.WorkerConfig {}) catch { _ => fail InvalidConfig {} }
+    defer pool.release()
+    let (bound, handle) = http.BoundServer.bind(move server)?
+    defer handle.release()
+    provide { http.SseHub.None, Isr(pages) } {
+        scope {
+            let workers = fork { pool.run() }
+            let refresher = fork { pages.run_refresher({ => std.sys.Clock.now() }, { p => load(p) }) }
+            defer {
+                pool.close()
+                pages.close()
+                workers.join_ok()
+                refresher.join_ok()
+            }
+            provide { http.WorkerLane.FromPool(pool), http.PipeLane.None, http.Ticker.None, http.Exchange.FromApp } {
+                bound.run_on_signals(signals)?
+            }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+/// A page that is the same for everyone, so it is kept and rendered again in the background.
+namespace address_page
+
+pub layer Directory(api_url: str): veinlet.Pages needs { http.Client } {
+    fn render(_path: str) -> http.Response {
+        let addresses = fetch(api_url) catch { _ => return http.Response.text(503, "The list is not available. Try again later.") }
+        web.http.page(web.Head { title: "Directory" }, .Static) { v =>
+            v.main { v =>
+                v.h1 { v => v.text("Directory") }
+                v.ul { v =>
+                    v.each(addresses[..], { a => "${a.id}" }) { a, v =>
+                        v.li { v => v.text("${a.street}, ${a.city}") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn fetch(api_url: str) -> Vec<address_contract.Address> needs { http.Client } fails { http.ClientError } {
+    let timeout = http.ClientTimeout { connect_ms: 1_000, headers_ms: 5_000, total_ms: 5_000 }
+    let reply = http.Client.get("${api_url}${address_contract.PATH}", http.RequestOptions { timeout: .Some(timeout) })?
+    reply.filter_status_ok()?.json<Vec<address_contract.Address>>()?
+}

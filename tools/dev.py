@@ -20,7 +20,7 @@ FILES = {
 
 def snapshot():
     seen = {}
-    for path in ROOT.glob("examples/addresses/*/[!.]*.blood"):
+    for path in [*ROOT.glob("veinlet/[!.]*.blood"), *ROOT.glob("examples/addresses/*/[!.]*.blood")]:
         try:
             seen[path] = path.stat().st_mtime_ns
         except FileNotFoundError:  # An editor is replacing it.
@@ -29,7 +29,7 @@ def snapshot():
 
 
 def affected(paths):
-    folders = {p.parent.name for p in paths}
+    folders = {"page" if p.parent.name == "veinlet" else p.parent.name for p in paths}
     return set(FILES) if "contract" in folders else folders & set(FILES)
 
 
@@ -59,7 +59,7 @@ def update(compiler, services, running):
     """Return an error, or None when every service runs its new version."""
     files = {name: args for s in services for name, args in FILES[s].items()}
     # Files stay in target/next until every job passes, because the running page serves target/page.wasm.
-    jobs = [["test", *(f"examples/addresses/{name}" for name in ("contract", *services))],
+    jobs = [["test", "veinlet", *(f"examples/addresses/{name}" for name in ("contract", *services))],
             *(["build", *args, "-o", f"target/next/{name}"] for name, args in files.items())]
 
     def run(job):
