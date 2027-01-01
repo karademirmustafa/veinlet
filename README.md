@@ -88,10 +88,18 @@ Paths are relative to `examples/addresses`.
 | To change | Edit | The compiler or a test then points at |
 |---|---|---|
 | A rule or an error | `contract/contract.blood` | Every `match` that misses the new error |
+| The path | `contract/contract.blood` | The tests that spell out the address |
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
 | The directory | `page/directory.blood` | `tools/verify.py` |
+
+Nothing is generated from the contract, because both sides already use its path and types directly. Blood can derive routes and a client with `@derive(http.Api)`. We tried it on this contract with Blood 0.0.30 and left it out for two reasons:
+
+- Its error reply holds only the status. The form would lose the reason, such as which field is missing.
+- The contract would depend on `http` and need access to the network and files. Today it needs nothing.
+
+Consider it for an API whose errors need no details, or when a new Blood version sends them.
 
 Old and new versions run side by side during a deployment. Only add optional fields and new errors to version 1 of the contract, and deploy the API first. An older page ignores a new field and shows a general message for an error it does not know. Both cases have a test. Anything else needs a version 2 path.
 
