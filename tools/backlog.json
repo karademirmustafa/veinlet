@@ -32,7 +32,7 @@
 ["VL-031","Serve static pages from a container and a static host","The output of the static example is served with the right cache and security headers in both places."],
 ["VL-032","Log requests and renders in one format","Each request and each background render has one line with path, status, duration and cause of failure, without personal data."],
 ["VL-033","Expose counters for kept pages","An operator can see hits, renders, failures and dropped pages, and the numbers match a scripted run."],
-["VL-034","Test a rolling update of both services","Old and new versions run together while requests continue. No request fails and no saved address is lost."],
+["VL-034","Test a rolling update of the page service","An old and a new page run together while requests continue, with an API that is one version ahead. No request fails."],
 ["VL-035","Keep a form usable without WebAssembly","Decide from a prototype whether the address form should also work as a plain HTML form, and record the cost."],
 ["VL-036","Translate the example's texts","The page shows its texts in two languages, sets the lang attribute, and keeps one regenerated copy per language."],
 ["VL-037","Check links and commands in the documentation","CI finds a broken link or a command in the README that no longer works."],

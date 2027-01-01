@@ -17,9 +17,12 @@ def plan(items):
     """Return the number of open issues, the tasks to add and the number of unused tasks."""
     issues = [item for item in items if "pull_request" not in item]
     count = sum(item["state"] == "open" for item in issues)
-    used = {key for item in issues
-            for key in re.findall(r"^\[(VL-\d+)\]|<!-- queue:(VL-\d+) -->", f"{item['title']}\n{item.get('body') or ''}", re.M)
-            for key in key if key}
+    # Anyone can open an issue, so only ours can use up a task.
+    ours = [item for item in issues if item["user"]["login"] == "github-actions[bot]"
+            or item["author_association"] in ("OWNER", "MEMBER", "COLLABORATOR")]
+    used = {key for item in ours
+            for key in re.findall(r"\A\[VL-\d+\]|<!-- queue:VL-\d+ -->", f"{item['title']}\n{item.get('body') or ''}")
+            for key in re.findall(r"VL-\d+", key)}
     free = [row for row in ROWS if row[0] not in used]
     return count, free[:max(0, TARGET - count)], len(free)
 
@@ -71,13 +74,18 @@ def self_test():
     keys = [row[0] for row in ROWS]
     assert len(keys) == len(set(keys)) >= TARGET
     assert all(re.fullmatch(r"VL-\d{3}", key) and title.strip() and outcome.strip() for key, title, outcome in ROWS)
-    issues = [{"state": "open", "title": f"[{key}] {title}"} for key, title, _ in ROWS[:TARGET]]
+    def issue(title, text="", state="open", by="OWNER", **extra):
+        return {"state": state, "title": title, "body": text, "user": {"login": "x"}, "author_association": by, **extra}
+
+    issues = [issue(f"[{key}] {title}") for key, title, _ in ROWS[:TARGET]]
     assert plan([])[1] == ROWS[:TARGET]
     assert plan(issues)[1] == []
-    issues[0] = {"state": "closed", "title": "Renamed", "body": body(*ROWS[0][::2])}
+    issues[0] = issue("Renamed", body(*ROWS[0][::2]), "closed")
     assert plan(issues)[1] == [ROWS[TARGET]]  # A closed task never returns, even after a new title.
-    assert plan(issues + [{"state": "open", "title": "A report"}])[1] == []
-    assert plan(issues + [{"state": "open", "title": "A change", "pull_request": {}}])[1] == [ROWS[TARGET]]
+    assert plan(issues + [issue("A report")])[1] == []
+    assert plan(issues + [issue("A change", pull_request={})])[1] == [ROWS[TARGET]]
+    assert plan([issue("A report", f"[{ROWS[0][0]}] is related")])[1][0] == ROWS[0]
+    assert plan([issue("A report", body(*ROWS[0][::2]), by="NONE")])[:2] == (1, ROWS[:TARGET - 1])
     print("Backlog checks passed")
 
 
