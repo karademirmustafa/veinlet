@@ -111,7 +111,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
@@ -130,7 +130,7 @@ The services run on the same machine as Chrome, and its processor is faster than
 
 ## Known gaps
 
-- Files are sent uncompressed. gzip would shrink the WebAssembly file from 173 KB to 72 KB.
+- The WebAssembly file is sent uncompressed. gzip would shrink it from 173 KB to 72 KB.
 - During a page update, a browser can ask a copy of the new version for the WebAssembly file of the old one. It gets a 404, never the wrong file, and the form does not start until the page is reloaded. Keeping the files of both versions on a CDN avoids that.
 - The page needs its own line to let the browser call another origin. blood-web assumes one server for both.
 

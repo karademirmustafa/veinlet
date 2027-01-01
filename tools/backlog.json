@@ -38,5 +38,5 @@
 ["VL-037","Check links and commands in the documentation","CI finds a broken link or a command in the README that no longer works."],
 ["VL-038","Follow the contribution guide from a clean machine","Complete one small change on Linux and macOS using only the guide, and fix every step that was unclear."],
 ["VL-039","Confirm the project name before the first release","Check Veinlet again for conflicts in registries, repositories and trademarks, and let the maintainer decide."],
-["VL-040","Send compressed files to the browser","The page service sends the WebAssembly file and the scripts compressed to browsers that accept it, and tools/measure.py shows the gain."]
+["VL-040","Send the WebAssembly file compressed","veinlet.Asset sends its file compressed to browsers that accept it, and tools/measure.py shows the gain."]
 ]
