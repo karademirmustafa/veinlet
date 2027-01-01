@@ -26,6 +26,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/contract` | Path, types, errors and validation shared by both sides. Depends on nothing. |
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
 | `examples/addresses/page` | The island, the directory page, their tests and the server that delivers them |
+| `examples/static` | Static generation with blood-web's site builder |
 | `tools/` | Pinned toolchain, development loop and checks |
 | `docs/REVIEW.md` | Review rubric |
 
