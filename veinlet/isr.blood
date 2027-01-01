@@ -11,8 +11,8 @@ pub struct IsrConfig {
     pub retry_ns: u64 = 10_000_000_000
     /// Pages that are visited often stay, so a flood of random paths pushes out few of them.
     pub max_pages: u64 = 1_000
-    /// Visits answered at the same time, or 0 for the default of Blood's `http` package. Visitors
-    /// who wait for the first render of a slow page can use up all of them.
+    /// Visitors who can wait for a first render at the same time, or 0 for the default of Blood's
+    /// `http` package. Pages that are already kept have a worker of their own.
     pub workers: u64 = 0
 }
 
@@ -85,12 +85,51 @@ priv fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has:
     }
 }
 
-priv layer Isr(pages: cache.Loading<str, Kept, Kept>): http.WorkerHandler needs { Pages, std.sys.Clock } {
+priv layer Isr(pages: cache.Loading<str, Kept, Kept>, known: std.sync.Shared<Known>): http.WorkerHandler needs { Pages, std.sys.Clock } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
-        .Reply(page(pages, path, std.sys.Clock.now(), { etag =>
+        let reply = page(pages, path, std.sys.Clock.now(), { etag =>
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
-        }))
+        })
+        if reply.status is 200 | 304 { known.with { k => k.add(path) } }
+        .Reply(reply)
+    }
+}
+
+/// Paths whose page was kept with status 200. One may have been dropped since. Its render then holds up
+/// the kept pages once, so this only has to be right most of the time.
+priv struct Known { paths: std.sync.Mutex<cache.Lru<str, bool>> }
+
+priv fn Known.has(k: Known, raw: [u8]) -> bool {
+    let path = std.bytes.to_str(raw) catch { _ => return false }
+    k.paths.with { p => p.promote(path) }
+}
+
+priv fn Known.add(k: Known, path: str) { k.paths.with { p => let _ = p.put(path.clone(), true) } }
+
+/// Gives kept pages a worker of their own, so visitors who wait for a first render do not delay them.
+priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.Shared<Known>): http.WorkerLane needs { http.SseHub } {
+    fn is_active() -> bool { true }
+    fn is_closed() -> bool { provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.is_closed() } }
+    fn max_response_bytes() -> u64 { provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.max_response_bytes() } }
+    fn in_flight() -> u64 { first.in_flight() + kept.in_flight() }
+    fn claim_reactor(reactor_id: u64, move wake: http.OffloadWake) -> bool {
+        let second = wake.share()
+        let claimed = provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.claim_reactor(reactor_id, move wake) }
+        provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.claim_reactor(reactor_id, move second) } && claimed
+    }
+    fn release_reactor(reactor_id: u64) {
+        provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.release_reactor(reactor_id) }
+        provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.release_reactor(reactor_id) }
+    }
+    fn try_submit(reactor_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move body: http.CompletedBody) -> std.Result<(), (http.Overloaded, http.Request)> {
+        let pool = if known.with({ k => k.has(req.path()) }) { kept.share() } else { first.share() }
+        defer pool.release()
+        provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
+    }
+    fn drain_into(reactor_id: u64, mut out: Vec<http.OffloadResult<http.Outcome>>) -> u64 {
+        let n = provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.drain_into(reactor_id, mut out) }
+        n + provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.drain_into(reactor_id, mut out) }
     }
 }
 
@@ -113,19 +152,28 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     defer pages.release()
     let pool = http.WorkerPool.new(http.WorkerConfig { workers: isr.workers }) catch { _ => fail InvalidConfig {} }
     defer pool.release()
+    // One is enough, because a kept page only has to be copied.
+    let kept = http.WorkerPool.new(http.WorkerConfig { workers: 1 }) catch { _ => fail InvalidConfig {} }
+    defer kept.release()
+    let paths = cache.Lru.new<str, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
+    let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths) })
+    defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
-    provide { http.SseHub.None, Isr(pages) } {
+    provide { http.SseHub.None, Isr(pages, known) } {
         scope {
             let workers = fork { pool.run() }
+            let copier = fork { kept.run() }
             let refresher = fork { pages.run_refresher({ => std.sys.Clock.now() }, { p => load(p) }) }
             defer {
                 pool.close()
+                kept.close()
                 pages.close()
                 workers.join_ok()
+                copier.join_ok()
                 refresher.join_ok()
             }
-            provide { http.WorkerLane.FromPool(pool), http.PipeLane.None, http.Ticker.None, http.Exchange.FromApp } {
+            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, http.Exchange.FromApp } {
                 bound.run_on_signals(signals)?
             }
         }
