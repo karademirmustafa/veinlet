@@ -74,12 +74,21 @@ priv layer Isr(pages: cache.Loading<str, Kept, Kept>): http.WorkerHandler needs 
     }
 }
 
-/// Serves `http.App` until a signal arrives. Pages render on worker threads, so a slow backend does
+/// The address to listen on: `PORT`, or `default_port` without it. Only this machine can connect
+/// unless the program runs with `--public`, as it does in a container.
+pub fn server_config(default_port: u16) -> http.ServerConfig needs { std.sys.Env } fails { std.Malformed, std.Overflow } {
+    let port = std.num.parse_u16(std.os.env("PORT") ?? "${default_port}")?
+    http.ServerConfig { addr: if std.os.args().contains("--public") { http.ANY_ADDR } else { http.LOOPBACK }, port }
+}
+
+/// Serves `http.App` until SIGINT or SIGTERM arrives. Pages render on worker threads, so a slow backend does
 /// not hold up routes without the `.Worker` plan.
-pub fn serve(move server: http.ServerConfig, isr: IsrConfig, signals: std.sys.SignalWatcher)
+pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.tasks.Tasks }
     fails { std.sys.IoError, http.RouteConflict, InvalidConfig }
 {
+    let signals = std.sys.Signals.open([.Int, .Term])?
+    defer signals.close() ?? ()
     let pages = open(isr)?
     defer pages.release()
     let pool = http.WorkerPool.new(http.WorkerConfig { workers: isr.workers }) catch { _ => fail InvalidConfig {} }
