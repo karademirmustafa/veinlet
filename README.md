@@ -111,7 +111,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed.
+`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed.
 
 ## Known gaps
 
