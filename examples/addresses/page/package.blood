@@ -7,7 +7,7 @@ Package {
     ffi: Ffi { symbols: ["bw_call"] }
     deps: [
         Dep { name: "address_contract" }
-        Dep { name: "veinlet", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "veinlet", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep {
             name: "web"
             source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "3d09b9d3a2099c84f9745422fa05c2d1a091cdfa", path: "pkg/web" }

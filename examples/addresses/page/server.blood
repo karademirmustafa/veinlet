@@ -47,21 +47,17 @@ priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.
 
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Disabled } {
-        let port = std.num.parse_u16(std.os.env("PORT") ?? "8080")?
         let api_url = without_slash(std.os.env("API_URL") ?? "http://localhost:8081")
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
-        let addr = if std.os.args().contains("--public") { http.ANY_ADDR } else { http.LOOPBACK }
-        let signals = std.sys.Signals.open([.Int, .Term])?
-        defer signals.close() ?? ()
         // The API's address comes from this service's own settings, never from a visitor.
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { http.ClientFetch(client) } {
             provide { Site(api_url, wasm), Directory(api_internal_url) } {
                 let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000 }
-                veinlet.serve(http.ServerConfig { addr, port }, isr, signals)?
+                veinlet.serve(veinlet.server_config(8080)?, isr)?
             }
         }
     }

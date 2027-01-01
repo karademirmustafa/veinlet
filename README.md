@@ -23,7 +23,7 @@ To add such a page:
 
 1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails.
 2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?`
-3. Start the server with `veinlet.serve`.
+3. Start the server with `veinlet.serve(veinlet.server_config(8080)?)`. It reads `PORT` and `--public`, and stops cleanly on SIGINT and SIGTERM.
 
 Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Kept pages share a few workers, so many first visits to one slow page can delay them. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.
 
@@ -40,6 +40,8 @@ An address list in `examples/addresses`:
 | `contract` | Path, types, errors and the validation rule | Nothing |
 | `api` | An ordinary `http.App` and the SQL | `contract` |
 | `page` | The form, the list, the directory and the server that delivers them | `contract`, `veinlet`, blood-web |
+
+The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a package for web pages.
 
 The browser calls the API directly, so the form's page never waits for it and keeps working when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
 
@@ -104,7 +106,6 @@ python3 tools/test_dev.py .blood-toolchain/blood
 
 ## Known gaps
 
-- The start-up code is the same in both services: port, address, health check and clean stop.
 - During a page update, a browser can ask a copy of the new version for the WebAssembly file of the old one. It gets a 404, never the wrong file, and the form does not start until the page is reloaded. Keeping the files of both versions on a CDN avoids that.
 - The page needs its own line to let the browser call another origin. blood-web assumes one server for both.
 
