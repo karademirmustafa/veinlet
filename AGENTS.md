@@ -16,6 +16,7 @@ python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/
 python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills/ or veinlet
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
+python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files
 python3 tools/backlog.py --self-test                    # after a change to the task list
 git log --format=%B origin/main..HEAD | python3 tools/check.py --message

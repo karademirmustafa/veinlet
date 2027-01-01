@@ -163,6 +163,24 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers and leave out the API's reply.
 
+### Under load
+
+```sh
+python3 tools/load.py .blood-toolchain/blood oha
+```
+
+It sends requests to a release build of the page service with [oha](https://github.com/hatoo/oha) on Linux: first as many as possible, then 2,000 per second to measure the waiting time without a queue. Result on 2027-01-02 with Blood 0.0.30 and oha 1.17.0 on a 4-core Linux x86_64 machine (Intel Xeon at 2.60 GHz, a virtual machine), 32 connections, median of 3 runs of 3 s and their range:
+
+| Answer | Requests per second | 99% answered within, at 2,000 per second |
+|---|---|---|
+| `/`, rendered for each request | 34,000 (32,700 to 34,800) | 0.53 ms (0.49 to 0.53) |
+| `/directory` with 100 addresses, kept | 50,300 (50,200 to 51,800) | 0.75 ms (0.68 to 0.80) |
+| The WebAssembly file, 69 KB compressed | 30,600 (30,500 to 33,900) | 0.53 ms (0.52 to 0.53) |
+
+The service used 6.3 MB of memory after the start and 6.9 MB at most over all three, with one kept page.
+
+The rows are different pages, so they do not show how much time keeping a page saves: `/` is a small form and does not call the API. oha and the service share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
+
 ## Known gaps
 
 - During a page update, a browser can ask a copy of the new version for the WebAssembly file of the old one. It gets a 404, never the wrong file, and the form does not start until the page is reloaded. Keeping the files of both versions on a CDN avoids that.
