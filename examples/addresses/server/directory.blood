@@ -1,6 +1,6 @@
 /// Pages that are the same for everyone, so they are kept and rendered again in the background:
 /// `/directory` lists every address and `/directory/{city}` those of one city.
-namespace address_page
+namespace address_server
 
 pub layer Directory(api_url: str): veinlet.Pages needs { http.Client, std.sys.Stdio } {
     fn render(path: str) -> http.Response {
@@ -36,6 +36,6 @@ priv fn fetch(api_url: str) -> Vec<address_contract.Address> needs { http.Client
 }
 
 priv fn unavailable(e: http.ClientError) -> http.Response needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("address_page: ${e.describe()}")
+    std.sys.Stdio.eprintln("address_server: ${e.describe()}")
     http.Response.text(503, "The list is not available. Try again later.")
 }

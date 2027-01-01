@@ -7,12 +7,14 @@ import re
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,6 +127,49 @@ def check_slow_api(port, api_port):
         expect("directory without a copy", waiting.result()[0], 503)
 
 
+class SecureApi(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps([ADDED]).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def check_https(folder):
+    """The page service reads from an https API only if its certificate is trusted and names the host."""
+    cert, key, config = folder / "cert.pem", folder / "key.pem", folder / "openssl.cnf"
+    # Own settings, because macOS and Linux add different extensions by default.
+    config.write_text("[req]\ndistinguished_name=name\nx509_extensions=ext\nprompt=no\n[name]\nCN=localhost\n"
+                      "[ext]\nsubjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", config,
+                    "-keyout", key, "-out", cert], check=True, stdout=sys.stderr, timeout=30)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert, key)
+    with ThreadingHTTPServer(("127.0.0.1", 0), SecureApi) as api, ThreadPoolExecutor() as pool:
+        api.socket = tls.wrap_socket(api.socket, server_side=True)
+        pool.submit(api.serve_forever)
+        try:
+            for name, host, trust, wanted in [
+                ("trusted certificate", "localhost", {"SSL_CERT_FILE": str(cert)}, 200),
+                ("unknown certificate", "localhost", {}, 503),
+                ("certificate of another host", "127.0.0.1", {"SSL_CERT_FILE": str(cert)}, 503),
+            ]:
+                port = free_port()
+                page = start(f"{folder}/page", port, API_INTERNAL_URL=f"https://{host}:{api.server_port}", **trust)
+                try:
+                    status, _, body = request(port, "GET", "/directory")
+                    expect(name, (status, b"Ankara" in body), (wanted, wanted == 200))
+                    stop(page)
+                finally:
+                    page.kill()
+        finally:
+            api.shutdown()
+
+
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
     def wait_for(text, path="/directory"):
@@ -202,10 +247,11 @@ def main(compiler):
         wasm.parent.mkdir()
         list(ThreadPoolExecutor().map(lambda args: run("build", *args), [
             ("address_page.bw_call", "-o", str(wasm), *WASM),
-            ("address_page.main", "--dev", "-o", f"{tmp}/page"),
+            ("address_server.main", "--dev", "-o", f"{tmp}/page"),
             ("address_api.main", "--dev", "-o", f"{tmp}/api"),
         ]))
         check_size(wasm.stat().st_size)
+        check_https(Path(tmp))
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.

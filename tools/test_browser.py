@@ -101,7 +101,7 @@ def build(compiler, folder, *mode):
     list(ThreadPoolExecutor().map(
         lambda args: subprocess.run([compiler, "build", *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300),
         [("address_page.bw_call", "-o", f"{folder}/target/page.wasm", *WASM),
-         ("address_page.main", *mode, "-o", f"{folder}/page"),
+         ("address_server.main", *mode, "-o", f"{folder}/page"),
          ("address_api.main", *mode, "-o", f"{folder}/api")]))
 
 
