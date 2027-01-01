@@ -43,7 +43,8 @@ An address list in `examples/addresses`:
 |---|---|---|
 | `contract` | Path, types, errors and the validation rule | Nothing |
 | `api` | An ordinary `http.App` and the SQL | `contract` |
-| `page` | The form, the list, the directory and the server that delivers them | `contract`, `veinlet`, blood-web |
+| `page` | The form and the list, which run in the browser | `contract`, blood-web |
+| `server` | The directory pages and the service that delivers everything to the browser | `contract`, `page`, `veinlet`, blood-web, `tls.awslc` |
 
 The API starts itself with Blood's `http` package and does not use `veinlet`. It repeats a few lines on purpose: it stands for any backend, and a backend must not need a package for web pages.
 
@@ -51,7 +52,7 @@ The browser calls the API directly, so the form's page never waits for it and ke
 
 ## Run it
 
-You need Git, Python 3.9 or newer and `wasm-ld`: `sudo apt install clang lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
+You need Git, curl, Python 3.9 or newer and `wasm-ld`: `sudo apt install clang curl lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
 
 ```sh
 python3 tools/toolchain.py install .blood-toolchain
@@ -104,7 +105,7 @@ Over `https`, the page service checks the API's certificate and its host name, a
 | `tls.Unaudited` | 3.2 MB | All, in Blood alone | Tests. Blood says not to use it in production. |
 | `tls.awslc` | 5.6 MB | Linux, macOS and Android on arm64, Linux, macOS and Windows on x64, iOS | What this example uses |
 
-`tls.awslc` links the C library AWS-LC, so its package needs `allow_ffi: true`, the first build downloads that library from `anoma.ly`, and the package cannot be built for the browser. That is why the island and the page service are two packages.
+`tls.awslc` links the C library AWS-LC, so its package needs `allow_ffi: true`, the first build downloads that library from `anoma.ly` with `curl`, and the package cannot be built for the browser. That is why the island and the page service are two packages.
 
 ## Change it
 
@@ -136,7 +137,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 

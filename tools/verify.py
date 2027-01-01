@@ -141,10 +141,12 @@ class SecureApi(BaseHTTPRequestHandler):
 
 def check_https(folder):
     """The page service reads from an https API only if its certificate is trusted and names the host."""
-    cert, key = folder / "cert.pem", folder / "key.pem"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
-                    "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE",
-                    "-keyout", key, "-out", cert], check=True, capture_output=True, timeout=30)
+    cert, key, config = folder / "cert.pem", folder / "key.pem", folder / "openssl.cnf"
+    # Own settings, because macOS and Linux add different extensions by default.
+    config.write_text("[req]\ndistinguished_name=name\nx509_extensions=ext\nprompt=no\n[name]\nCN=localhost\n"
+                      "[ext]\nsubjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", config,
+                    "-keyout", key, "-out", cert], check=True, stdout=sys.stderr, timeout=30)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(cert, key)
     with ThreadingHTTPServer(("127.0.0.1", 0), SecureApi) as api, ThreadPoolExecutor() as pool:

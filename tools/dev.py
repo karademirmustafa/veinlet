@@ -12,6 +12,11 @@ from verify import request
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--dev"]
 PORTS = {"page": 8080, "api": 8081}
+CONTRACT = "examples/addresses/contract"
+PACKAGES = {
+    "api": ["examples/addresses/api"],
+    "page": ["veinlet", "examples/addresses/page", "examples/addresses/server"],
+}
 FILES = {
     "api": {"api": ["address_api.main", "--dev"]},
     "page": {"page": ["address_server.main", "--dev"], "page.wasm": ["address_page.bw_call", *WASM]},
@@ -29,8 +34,8 @@ def snapshot():
 
 
 def affected(paths):
-    folders = {"page" if p.parent.name in ("veinlet", "server") else p.parent.name for p in paths}
-    return set(FILES) if "contract" in folders else folders & set(FILES)
+    changed = {p.parent.relative_to(ROOT).as_posix() for p in paths}
+    return {name for name, packages in PACKAGES.items() if changed & {CONTRACT, *packages}}
 
 
 def healthy(name):
@@ -59,7 +64,7 @@ def update(compiler, services, running):
     """Return an error, or None when every service runs its new version."""
     files = {name: args for s in services for name, args in FILES[s].items()}
     # Files stay in target/next until every job passes, so a failed job leaves the last good ones in place.
-    jobs = [["test", "veinlet", *(f"examples/addresses/{name}" for name in ("contract", *services))],
+    jobs = [["test", CONTRACT, *(package for s in services for package in PACKAGES[s])],
             *(["build", *args, "-o", f"target/next/{name}"] for name, args in files.items())]
 
     def run(job):

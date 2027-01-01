@@ -45,7 +45,7 @@ Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/mai
 
 - Put the path, the types and the validation in a package that both sides use and that depends on nothing.
 - When the backend has another origin, the page's `Content-Security-Policy` must name it in `connect-src`, and the backend must allow the page's origin. `home` in `server/server.blood` shows the first, `api/server.blood` the second.
-- A backend behind `https` needs `tls.awslc`, which cannot be built for the browser. Put the server and the island in two packages, as the example does.
+- When the page's server itself calls a backend over `https`, it needs `tls.awslc`, which cannot be built for the browser. Put the server and the island in two packages then, as the example does.
 - In version 1 of a contract only add optional fields and new errors, and deploy the backend first.
 
 ## Avoid these mistakes

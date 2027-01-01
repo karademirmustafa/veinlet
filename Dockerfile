@@ -2,7 +2,7 @@
 #   docker build --target api -t address-api .
 #   docker build --target page -t address-page .
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS toolchain
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang git lld python3
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git lld python3
 WORKDIR /src
 COPY tools/toolchain.py tools/toolchain.json tools/
 RUN python3 tools/toolchain.py install /opt/blood

@@ -43,6 +43,9 @@ def main(compiler):
             edit(page, "        .Duplicate =>", "        .Closed => \"Closed.\",\n        .Duplicate =>")
             wait("api and page: tested and running")
             expect("new rule in the API", add(8081, "Atlantis"), 422)
+            edit(copy / "examples/addresses/server/server.blood", 'text(200, "ok")', 'text(200, "fine")')
+            wait("page: tested and running")
+            expect("new page service", request(8080, "GET", "/healthz")[2], b"fine")
         finally:
             dev.send_signal(signal.SIGTERM)
             dev.wait(timeout=15)
