@@ -1,0 +1,103 @@
+/// Streamed pages: the browser gets the first part at once, and the rest when its data is there.
+namespace veinlet
+
+/// Larger than any burst a few waiting visitors make, so beyond it the backend is the problem.
+priv const MAX_QUEUED: u64 = 64
+/// Blood closes a connection with more than 256 KiB waiting.
+priv const MAX_CHUNK: u64 = 32_768
+
+pub struct Start {
+    pub head: http.ResponseHead
+    pub first: Vec<u8>
+}
+
+priv struct Flight {
+    body: std.bytes.Bytes
+    finished: bool = false
+}
+
+priv struct Job { id: u64, path: str }
+
+priv struct Flights {
+    open: std.sync.Mutex<Map<u64, Flight>>
+    jobs: std.sync.Channel<Job>
+}
+
+priv fn flights_new() -> std.sync.Shared<Flights> {
+    std.sync.Shared.new(Flights { open: std.sync.Mutex.new(Map.new<u64, Flight>()), jobs: std.sync.Channel.new<Job>(MAX_QUEUED) })
+}
+
+priv fn flights_release(move flights: std.sync.Shared<Flights>) {
+    flights.release_with { move f =>
+        let Flights { open, jobs } = move f
+        let _ = std.sync.Mutex.into_inner(move open)
+        jobs.release()
+    }
+}
+
+/// False when too many visitors wait already.
+priv fn take_off(f: Flights, id: u64, path: str, first: [u8]) -> bool {
+    f.open.with { o => let _ = o.put(id, Flight { body: std.bytes.Bytes.from_vec(first.to_vec()) }) }
+    if f.jobs.try_send(Job { id, path: path.clone() }) is .Ok(()) { return true }
+    land(f, id)
+    false
+}
+
+priv fn land(f: Flights, id: u64) {
+    f.open.with { o => let _ = o.remove(id) }
+}
+
+/// What the visitor can have now. `.Wait` also sends it right away.
+priv fn next_part(f: Flights, id: u64, mut out: std.bytes.Bytes) -> http.PullStep {
+    f.open.with { o =>
+        let .Some(flight) = o.remove(id) else { return .Abort }
+        let body = flight.body.view_of()
+        let n = std.num.min(body.len(), MAX_CHUNK)
+        out.push_bytes(body[..n])
+        let rest = std.bytes.Bytes.from_vec(body[n..].to_vec())
+        let step: http.PullStep = if !rest.is_empty() { .More } else if flight.finished { .Done } else { .Wait }
+        let _ = o.put(id, Flight { body: rest, finished: flight.finished })
+        step
+    }
+}
+
+/// Runs until the queue closes. A visitor who left before their turn costs the backend nothing.
+priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages } {
+    loop {
+        let job = f.jobs.recv() catch { _ => return }
+        if !f.open.with({ o => o.contains(job.id) }) { continue }
+        let rest = Pages.finish(job.path)
+        f.open.with { o =>
+            if o.remove(job.id) is .Some(flight) {
+                flight.body.push_bytes(rest[..])
+                let _ = o.put(job.id, Flight { body: flight.body, finished: true })
+            }
+        }
+        wake()
+    }
+}
+
+/// `http.Exchange.FromApp` plus the streamed pages.
+priv layer Streaming(flights: std.sync.Shared<Flights>, active: bool): http.Exchange needs { http.App, Pages } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if active && (req.method() == .Get || req.method() == .Head) && (try std.bytes.to_str(req.path())) is .Ok(path) {
+            if Pages.begin(path) is .Some(start) {
+                if !flights.with({ f => take_off(f, meta.request_id, path, start.first[..]) }) {
+                    return .Reply(http.Response.status(503).with_header("Retry-After", "1"))
+                }
+                return .Pull { head: move start.head, flight: http.FlightId.new(meta.request_id) }
+            }
+        }
+        .Reply(http.App.handle(mut req))
+    }
+
+    fn pull(_meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        flights.with { f => next_part(f, flight.raw(), mut out) }
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        if active { flights.with { f => land(f, meta.request_id) } }
+    }
+}

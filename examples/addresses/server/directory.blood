@@ -20,7 +20,12 @@ pub layer Directory(api_url: str): veinlet.Pages needs { http.Client, std.sys.St
             }
         }
     }
+
+    fn begin(path: str) -> Option<veinlet.Start> { if path == CITIES { .Some(cities_begin()) } else { .None } }
+    fn finish(_path: str) -> Vec<u8> { cities_finish(api_url) }
 }
+
+priv const NOT_AVAILABLE: str = "The list is not available. Try again later."
 
 priv fn city_of(path: str) -> Option<str> {
     let encoded = std.text.strip_prefix(path, "/directory/") ?? return .None
@@ -36,6 +41,8 @@ priv fn fetch(api_url: str) -> Vec<address_contract.Address> needs { http.Client
 }
 
 priv fn unavailable(e: http.ClientError) -> http.Response needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("address_server: ${e.describe()}")
-    http.Response.text(503, "The list is not available. Try again later.")
+    log_failure(e)
+    http.Response.text(503, NOT_AVAILABLE.clone())
 }
+
+priv fn log_failure(e: http.ClientError) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("address_server: ${e.describe()}") }

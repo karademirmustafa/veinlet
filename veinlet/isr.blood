@@ -13,6 +13,9 @@ pub struct IsrConfig {
     /// Visitors who can wait for a first render at the same time, or 0 for up to 4. Pages
     /// that were already served from their copy have a worker of their own.
     pub workers: u64 = 0
+    /// Streamed pages that can wait for their data at the same time. `Pages.begin` is not asked while
+    /// it is 0.
+    pub streams: u64 = 0
     /// Whoever sends this as a bearer token may renew a page with a POST to its path. Nobody may
     /// while it is empty.
     pub renew_key: str = ""
@@ -21,11 +24,17 @@ pub struct IsrConfig {
 /// `max_pages` is 0, a number is too large, or this process may run too few threads.
 pub struct InvalidConfig {}
 
-/// Renders the pages whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy, so a page
-/// depends on its path alone: no query, cookies or other personal data. May block.
+/// A page depends on its path alone: no query, cookies or other personal data.
 pub shareable service Pages {
-    /// A status of 500 or more means failure. The last good copy stays.
+    /// Renders a page whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy. A status of
+    /// 500 or more means failure, and the last good copy stays. May block.
     fn render(path: str) -> http.Response
+    /// The first part of a page that is streamed to each visitor, or `.None` for any other path. Asked
+    /// before `http.App`, so it needs no route. Must not block, because every visitor waits for it.
+    fn begin(_path: str) -> Option<Start> { .None }
+    /// The rest of a page after `begin`, also when its data is missing: the visitor already has the
+    /// first part and its status. May block, so give every wait a time limit.
+    fn finish(_path: str) -> Vec<u8> { [] }
 }
 
 priv struct Kept {
@@ -181,11 +190,11 @@ priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.
     }
 }
 
-/// `most` is what Blood allows for one pool. It does not add up pools, so the worker for kept pages and
-/// the refresher are taken off here.
-priv fn first_workers(wanted: u64, most: u64) -> u64 fails { InvalidConfig } {
-    if most < 3 { fail InvalidConfig {} }
-    let free = most - 2
+/// `most` is what Blood allows for one pool. It does not add up pools, so the worker for kept pages,
+/// the refresher and the streams are taken off here.
+priv fn first_workers(wanted: u64, streams: u64, most: u64) -> u64 fails { InvalidConfig } {
+    if most < 3 || streams > most - 3 { fail InvalidConfig {} }
+    let free = most - 2 - streams
     if wanted > free { fail InvalidConfig {} }
     if wanted > 0 { wanted } else { std.num.min(free, 4) }
 }
@@ -207,7 +216,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     defer signals.close() ?? ()
     let pages = open(isr)?
     defer pages.release()
-    let workers = first_workers(isr.workers, http.WorkerPool.max_workers())?
+    let workers = first_workers(isr.workers, isr.streams, http.WorkerPool.max_workers())?
     let pool = http.WorkerPool.new(http.WorkerConfig { workers }) catch { _ => fail InvalidConfig {} }
     defer pool.release()
     // One is enough, because a kept page only has to be copied.
@@ -216,6 +225,8 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     let paths = cache.Lru.new<str, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
     let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths) })
     defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
+    let flights = flights_new()
+    defer flights_release(move flights)
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
     provide { http.SseHub.None, Isr(pages, known, isr.renew_key) } {
@@ -223,7 +234,13 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
             let renderers = fork { pool.run() }
             let copier = fork { kept.run() }
             let refresher = fork { pages.run_refresher({ => std.sys.Clock.now() }, { p => load(p) }) }
+            let streams = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+            for _ in 0..isr.streams {
+                streams.push_linear(fork { flights.with { f => finish_pages(f, { => handle.wake() }) } })
+            }
             defer {
+                flights.with { f => f.jobs.close() }
+                for s in move streams { s.join_ok() }
                 pool.close()
                 kept.close()
                 pages.close()
@@ -231,7 +248,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
                 copier.join_ok()
                 refresher.join_ok()
             }
-            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, http.Exchange.FromApp } {
+            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, Streaming(flights, isr.streams > 0) } {
                 bound.run_on_signals(signals)?
             }
         }
