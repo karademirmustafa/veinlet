@@ -9,7 +9,7 @@ Veinlet serves web pages written in Blood. The page and the backend are separate
 
 ## Before you write code
 
-1. `blood -V` must work. If it does not, ask the user to install [Blood](https://github.com/anomalyco/blood). Do not pipe an installer into a shell yourself. In a project that pins another version, run `blood toolchain install 0.0.30` once.
+1. `blood -V` must work. If it does not, ask the user to install [Blood](https://github.com/anomalyco/blood). Do not pipe an installer into a shell yourself. If it prints another version than 0.0.30, run `blood toolchain install 0.0.30` once.
 2. The browser part needs `wasm-ld`: `clang lld` on Ubuntu, `llvm lld` from Homebrew on macOS.
 3. Do not guess Blood syntax. Run `blood guide` once, and search `blood guide http` for routes instead of reading it whole.
 4. Read signatures from the version the project uses, not from memory: `blood map --sig 'veinlet.*'`, `blood map --sig 'web.View.*'` or `blood show veinlet.serve`.
@@ -36,7 +36,7 @@ Open <http://localhost:8080>. Commit `package.lock`. The server reads `target/pa
 |---|---|---|
 | Differs per visitor or request | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
 | Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `counter.blood` in the template |
-| Is the same for everyone but changes | A kept page: a `veinlet.Pages` layer and a route with the `.Worker {}` plan | `Kept` in the template |
+| Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
 
 ## Call a backend
@@ -52,7 +52,8 @@ Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/mai
 - A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
-- Do not fetch from a slow backend inside `handle` on a route without the `.Worker {}` plan: it holds up the other pages.
+- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Load a visitor's own data from an island, and use a kept page for data that everyone may see.
+- The `.Worker {}` plan always means a kept page. Such a route never reaches `handle`.
 
 ## Finish
 

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from verify import ROOT, WASM, expect, free_port, island, request, start, stop
@@ -49,6 +50,7 @@ def main(compiler):
             expect("island", request(port, "GET", island(page))[0], 200)
             kept = request(port, "GET", "/kept")
             expect("kept page", kept[0], 200)
+            time.sleep(1.1)  # The page shows the second in which it was rendered.
             expect("same copy", request(port, "GET", "/kept")[2], kept[2])
             stop(server)
         finally:
