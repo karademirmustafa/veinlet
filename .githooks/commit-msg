@@ -1,0 +1,3 @@
+#!/bin/sh
+# `git commit -v` leaves the diff below a scissors line until this hook is done.
+sed '/^. -* >8 -*$/,$d' "$1" | python3 tools/check.py --message
