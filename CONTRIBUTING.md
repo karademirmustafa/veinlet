@@ -16,6 +16,8 @@ Veinlet is at the feasibility stage. Bug reports, reproducible measurements, doc
 | Fix a typo or broken link | Open a pull request directly |
 | Report a vulnerability | Follow the [security policy](SECURITY.md), not a public issue |
 
+Titles such as `[VL-002]` come from the [task list](tools/backlog.json). Keep that prefix, because the queue uses it to recognize the task. 27 issues stay open: when one closes, the next task from the list is added. Reports count too and are never closed to reach that number.
+
 ## Set up a clean checkout
 
 You need the tools listed in [Run it](README.md#run-it). Fork the repository and clone your fork. From its root run:
