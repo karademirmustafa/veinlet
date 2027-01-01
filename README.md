@@ -58,6 +58,16 @@ Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and rest
 
 On a 4-core Linux container, the changed service answered again about 2 s after a page or API change and 5 s after a contract change, tests included.
 
+## Use it with a coding agent
+
+The [Veinlet skill](skills/veinlet/SKILL.md) teaches an agent to start a site, choose how a page is rendered and avoid common mistakes. It follows the open [Agent Skills](https://agentskills.io) format, which Codex, Claude Code, Gemini CLI, Cursor, GitHub Copilot and others read:
+
+```sh
+npx skills add karademirmustafa/veinlet
+```
+
+That command needs Node.js 22.20 or newer. Without it, copy `skills/veinlet` into `.agents/skills/` of your project, or into `.claude/skills/` for Claude Code.
+
 ## Deploy it
 
 Each service is one image:

@@ -13,6 +13,7 @@ git config core.hooksPath .githooks   # once per clone: check every commit
 python3 tools/toolchain.py install .blood-toolchain   # once: the pinned compiler
 python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real requests
 python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py
+python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills/ or veinlet
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
 python3 tools/check.py --self-test                    # after a change to agent files
@@ -31,6 +32,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
 | `examples/addresses/page` | The island, the directory page, their tests and the server that delivers them |
 | `examples/static` | Static generation with blood-web's site builder |
+| `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
 | `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |
 | `docs/REVIEW.md` | Review rubric |
