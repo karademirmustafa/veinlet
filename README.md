@@ -16,6 +16,8 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 | Static generation (SSG) | In blood-web's site builder. `blood run static_site.main` writes `examples/static` to `target/site`. |
 | Incremental regeneration (ISR) | Missing in blood-web, so the `veinlet` package adds it. See [below](#regenerate-a-page). |
 
+[Choose how a page is rendered](docs/RENDERING.md) compares them with the same address list.
+
 ## Regenerate a page
 
 The example's `/directory` page, and one page per city such as `/directory/Ankara`, are kept as finished HTML. Once the copy is older than a minute, the next visitor still gets it at once, and a new one is rendered in the background. If the API is down, the last good copy stays. A page without a copy answers 503.
@@ -180,7 +182,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 When the browser loaded the list itself, it showed after 1.11 s on a first visit and 0.36 s on the next.
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run of 3 visits, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
 ### Under load
 
