@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -126,11 +127,11 @@ def check_slow_api(port, api_port):
 
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
-    def wait_for(text):
+    def wait_for(text, path="/directory"):
         deadline = time.monotonic() + 8
-        while text not in request(port, "GET", "/directory")[2]:
+        while text not in request(port, "GET", path)[2]:
             if time.monotonic() > deadline:
-                raise SystemExit(f"directory does not show {text}")
+                raise SystemExit(f"{path} does not show {text}")
             time.sleep(0.1)
 
     wait_for(b"1 Main St, Ankara")
@@ -143,9 +144,14 @@ def check_directory(port, api, api_port, page):
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Izmir"})[0], 201)
     wait_for(b"1 Main St, Izmir")
     expect("new copy", request(port, "GET", "/directory", **known)[0], 200)
-    for city, wanted in (("Izmir", (200, False, True)), ("%49zmir", (200, False, True)), ("Atlantis", (404, False, False))):
+    for city in ("Izmir", "%49zmir"):
         status, _, body = request(port, "GET", f"/directory/{city}")
-        expect(f"directory of {city}", (status, b"Ankara" in body, b"1 Main St, Izmir" in body), wanted)
+        expect(f"directory of {city}", (status, b"<title>Izmir</title>" in body, b"Ankara" in body), (200, True, False))
+    strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
+    expect("unknown city", request(port, "GET", strange)[0], 404)
+    expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "İzmir <b>&"})[0], 201)
+    wait_for("<title>İzmir &lt;b&gt;&amp;</title>".encode(), strange)
+    expect("markup in a city", b"<b>" in request(port, "GET", strange)[2], False)
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging:

@@ -21,8 +21,8 @@ The example's `/directory` page, and one page per city such as `/directory/Ankar
 
 To add such a page:
 
-1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist.
-2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?`. Each path is a page of its own.
+1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page.
+2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?`. Each path is a page of its own. Blood's router refuses a value that contains a slash or ends in a dot or a space.
 3. Start the server with `veinlet.serve(veinlet.server_config(8080)?)`. It reads `PORT` and `--public`, and stops cleanly on SIGINT and SIGTERM.
 
 Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Kept pages share a few workers, so many first visits to one slow page can delay them. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.

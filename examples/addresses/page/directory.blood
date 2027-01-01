@@ -8,9 +8,10 @@ pub layer Directory(api_url: str): veinlet.Pages needs { http.Client, std.sys.St
         let city = city_of(path)
         let addresses = if city is .Some(c) { all.filter({ a => a.city == c }) } else { all }
         if city is .Some(_) && addresses.is_empty() { return http.Response.status(404) }
-        web.http.page(web.Head { title: "Directory" }, .Static) { v =>
+        let title = city ?? "Directory"
+        web.http.page(web.Head { title: title.clone() }, .Static) { v =>
             v.main { v =>
-                v.h1 { v => v.text(city ?? "Directory") }
+                v.h1 { v => v.text(title) }
                 v.ul { v =>
                     v.each(addresses[..], { a => "${a.id}" }) { a, v =>
                         v.li { v => v.text("${a.street}, ${a.city}") }
