@@ -72,6 +72,43 @@ def check_page(port, api_url, wasm):
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
 
 
+def check_slow_api(port, api_port):
+    """A page that waits for the API must not hold up the others."""
+    with ThreadPoolExecutor() as pool:
+        with socket.create_server(("127.0.0.1", api_port)):
+            waiting = pool.submit(request, port, "GET", "/directory")
+            time.sleep(0.2)
+            expect("health while waiting", request(port, "GET", "/healthz")[0], 200)
+            expect("still waiting", waiting.done(), False)
+        # The closed socket ends the wait.
+        expect("directory without a copy", waiting.result()[0], 503)
+
+
+def check_directory(port, api, api_port, page):
+    """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
+    def wait_for(text):
+        deadline = time.monotonic() + 8
+        while text not in request(port, "GET", "/directory")[2]:
+            if time.monotonic() > deadline:
+                raise SystemExit(f"directory does not show {text}")
+            time.sleep(0.1)
+
+    wait_for(b"1 Main St, Ankara")
+    expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Izmir"})[0], 201)
+    wait_for(b"1 Main St, Izmir")
+    stop(api)
+    time.sleep(1.1)
+    with socket.create_server(("127.0.0.1", api_port)) as hanging:
+        for _ in range(2):
+            began = time.monotonic()
+            status, _, body = request(port, "GET", "/directory")
+            expect("directory without the API", (status, b"1 Main St, Ankara" in body), (200, True))
+            expect("no wait for the API", time.monotonic() - began < 1, True)
+        hanging.settimeout(5)
+        with hanging.accept()[0]:  # The background render is waiting for its answer.
+            stop(page)
+
+
 def check_api(port, origin):
     def api(method, body=None):
         status, headers, data = request(port, method, "/v1/addresses", body, Origin=origin)
@@ -109,14 +146,14 @@ def main(compiler):
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
-        page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/")
+        page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/", DIRECTORY_FRESH_SECONDS="1")
         try:
             check_page(page_port, api_url, wasm.read_bytes())
-            stop(page)
+            check_slow_api(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:
                 check_api(api_port, origin)
-                stop(api)
+                check_directory(page_port, api, api_port, page)
             finally:
                 api.kill()
         finally:

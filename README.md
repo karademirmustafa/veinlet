@@ -13,7 +13,19 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 | Server rendering (SSR), also streamed | In blood-web. The example renders its form this way. |
 | Browser rendering (CSR) | In blood-web, as WebAssembly islands. The example loads its list this way. |
 | Static generation (SSG) | In blood-web's site builder. No example here yet. |
-| Incremental regeneration (ISR) | Missing in blood-web. Planned here next. |
+| Incremental regeneration (ISR) | Missing in blood-web, so the `veinlet` package adds it. See [below](#regenerate-a-page). |
+
+## Regenerate a page
+
+The example's `/directory` page is kept as finished HTML. Once the copy is older than a minute, the next visitor still gets it at once, and a new one is rendered in the background. If the API is down, the last good copy stays. A page without a copy answers 503.
+
+To add such a page:
+
+1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails.
+2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?`
+3. Start the server with `veinlet.serve`.
+
+Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Kept pages share a few workers, so many first visits to one slow page can delay them. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.
 
 ## The example
 
@@ -23,9 +35,9 @@ An address list in `examples/addresses`:
 |---|---|---|
 | `contract` | Path, types, errors and the validation rule | Nothing |
 | `api` | An ordinary `http.App` and the SQL | `contract` |
-| `page` | The form, the list and the server that delivers them | `contract`, blood-web |
+| `page` | The form, the list, the directory and the server that delivers them | `contract`, `veinlet`, blood-web |
 
-The browser calls the API directly, so the page's server never waits for it and keeps running when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
+The browser calls the API directly, so the form's page never waits for it and keeps working when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
 
 ## Run it
 
@@ -48,17 +60,20 @@ Each service is one image:
 docker build --target api -t address-api .
 docker build --target page -t address-page .
 docker run -p 8081:8080 -e WEB_ORIGIN=http://localhost:8080 -v addresses:/app/data address-api
-docker run -p 8080:8080 -e API_URL=http://localhost:8081 address-page
+docker run -p 8080:8080 -e API_URL=http://localhost:8081 \
+  -e API_INTERNAL_URL=http://host.docker.internal:8081 --add-host host.docker.internal:host-gateway address-page
 ```
 
 | Variable | Service | Meaning |
 |---|---|---|
 | `PORT` | Both | Port to listen on. 8080 in an image. Without one, the page uses 8080 and the API 8081. |
 | `API_URL` | Page | Origin of the API as the browser sees it |
+| `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it. `http` only. `API_URL` if not set. |
+| `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory page is rendered again. 60 if not set. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 
-Both answer `GET /healthz` and stop cleanly on SIGTERM. The page keeps no state, so it can run in any number of copies. The example API can not yet: SQLite is a single file. A shared database such as PostgreSQL has to replace it first.
+Both answer `GET /healthz` and stop cleanly on SIGTERM. The page service stores nothing that it cannot render again, so it can run in any number of copies. The example API can not yet: SQLite is a single file. A shared database such as PostgreSQL has to replace it first.
 
 ## Change it
 
@@ -69,7 +84,8 @@ Paths are relative to `examples/addresses`.
 | A rule or an error | `contract/contract.blood` | Every `match` that misses the new error |
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
-| What is shown | `page/page.blood` | The tests in the same file |
+| The form or the list | `page/page.blood` | The tests in the same file |
+| The directory | `page/directory.blood` | `tools/verify.py` |
 
 Old and new versions run side by side during a deployment. Only add optional fields and new errors to version 1 of the contract, and deploy the API first. An older page ignores a new field and shows a general message for an error it does not know. Both cases have a test. Anything else needs a version 2 path.
 
@@ -80,7 +96,7 @@ python3 tools/verify.py .blood-toolchain/blood
 python3 tools/test_dev.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It starts the page without the API and the API without the page. `test_dev.py` checks `dev.py` in the same way. Neither drives a browser or measures speed.
+`verify.py` runs the tests, builds both services and sends real requests. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. `test_dev.py` checks `dev.py` in the same way. Neither drives a browser or measures speed.
 
 ## Known gaps
 

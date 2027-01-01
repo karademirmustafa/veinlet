@@ -23,9 +23,10 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 
 | Path | Contents |
 |---|---|
+| `veinlet` | What blood-web lacks: pages that are kept and regenerated |
 | `examples/addresses/contract` | Path, types, errors and validation shared by both sides. Depends on nothing. |
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
-| `examples/addresses/page` | The island, its tests and the server that delivers it |
+| `examples/addresses/page` | The island, the directory page, their tests and the server that delivers them |
 | `tools/` | Pinned toolchain, development loop and checks |
 | `docs/REVIEW.md` | Review rubric |
 

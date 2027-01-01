@@ -10,6 +10,7 @@ ENV PATH=/opt/blood:$PATH
 # The image may run on another CPU than the one that built it.
 ENV BLOOD_CPU=generic
 COPY workspace.blood package.lock ./
+COPY veinlet veinlet
 COPY examples examples
 
 FROM toolchain AS build-api

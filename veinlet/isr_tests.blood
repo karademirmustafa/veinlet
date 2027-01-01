@@ -1,0 +1,47 @@
+namespace veinlet
+
+/// Answers 200 with a growing number, or 503 while `down` is 1.
+priv layer Counting(down: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
+    let renders: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn render(path: str) -> http.Response {
+        let n = renders.fetch_add(1, .SeqCst) + 1
+        if down.with({ d => d.load(.SeqCst) }) == 1 { return http.Response.text(503, "down") }
+        http.Response.text(if path == "/gone" { 404 } else { 200 }, "$path $n")
+    }
+}
+
+priv fn body(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages } {
+    std.text.from_utf8_lossy(page(pages, path, now_ns).body.as_bytes())
+}
+
+// Without a refresher the visitor who finds an old page renders it, which makes each step exact.
+test "a page is kept while it is fresh, and each path has its own" {
+    let pages = open(IsrConfig { fresh_ns: 100 })?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        assert body(pages, "/a", 0) == "/a 1"
+        assert body(pages, "/a", 99) == "/a 1"
+        assert body(pages, "/b", 99) == "/b 2"
+        assert body(pages, "/a", 100) == "/a 3"
+        assert page(pages, "/gone", 100).status == 404
+    }
+}
+
+test "a failure keeps the good copy, and is not repeated before retry_ns" {
+    let pages = open(IsrConfig { fresh_ns: 100, retry_ns: 50 })?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    provide { Counting(down) } {
+        assert body(pages, "/a", 0) == "/a 1"
+        down.with { d => d.store(1, .SeqCst) }
+        assert body(pages, "/a", 1_000_000) == "/a 1"
+        assert page(pages, "/new", 1_000_000).status == 503
+        assert body(pages, "/a", 1_000_049) == "/a 1"
+        assert page(pages, "/new", 1_000_049).status == 503
+        down.with { d => d.store(0, .SeqCst) }
+        assert body(pages, "/a", 1_000_050) == "/a 4"
+    }
+}
