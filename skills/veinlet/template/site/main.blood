@@ -1,0 +1,61 @@
+/// `/` is rendered for each visit. `/kept` is rendered once, kept, and renewed in the background.
+namespace site
+
+priv const HOME: u32 = 0
+priv const ASSET: u32 = 1
+priv const HEALTH: u32 = 2
+priv const KEPT: u32 = 3
+
+pub layer Site(wasm: veinlet.Asset): http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", HOME)?
+        b.add(.Get, "/assets/{name}", ASSET)?
+        b.add(.Get, "/healthz", HEALTH)?
+        b.add_with_plan(.Get, "/kept", KEPT, .Worker {})?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(r) { return r }
+        match req.route_id {
+            ASSET => wasm.answer(req) ?? web.http.serve_runtime_prefix(req) ?? gone(),
+            HEALTH => http.Response.text(200, "ok"),
+            _ => home(wasm.url),
+        }
+    }
+}
+
+/// During an update, another copy of this service may have the file, so nobody may keep this answer.
+priv fn gone() -> http.Response { http.Response.status(404).with_header("Cache-Control", "no-store") }
+
+priv fn home(wasm_url: str) -> http.Response {
+    let head = web.Head { title: "Home", more: [web.Head.Tag.script(web.runtime.boot_url())] }
+    web.http.page(head, .Island) { v =>
+        v.main { v =>
+            v.h1 { v => v.text("Home") }
+            v.mount(counter().with(Props { start: 0 }), src: wasm_url)
+        }
+    }
+}
+
+/// Renders every route with the `.Worker` plan. Everyone gets the same copy, so use nothing but the path. A status of 500 or more keeps the last good copy.
+pub layer Kept: veinlet.Pages needs { std.sys.Clock } {
+    fn render(path: str) -> http.Response {
+        if path != "/kept" { return http.Response.status(404) }
+        let seconds = std.time.wall_ns() / 1_000_000_000
+        web.http.page(web.Head { title: "Kept" }, .Static) { v =>
+            v.main { v =>
+                v.h1 { v => v.text("Kept") }
+                v.p { v => v.text("Rendered ${seconds} seconds after 1970") }
+            }
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
+        provide { Site(wasm), Kept } {
+            veinlet.serve(veinlet.server_config(8080)?)?
+        }
+    }
+}
