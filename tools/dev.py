@@ -14,7 +14,7 @@ WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--dev"]
 PORTS = {"page": 8080, "api": 8081}
 FILES = {
     "api": {"api": ["address_api.main", "--dev"]},
-    "page": {"page": ["address_page.main", "--dev"], "page.wasm": ["address_page.bw_call", *WASM]},
+    "page": {"page": ["address_server.main", "--dev"], "page.wasm": ["address_page.bw_call", *WASM]},
 }
 
 
@@ -29,7 +29,7 @@ def snapshot():
 
 
 def affected(paths):
-    folders = {"page" if p.parent.name == "veinlet" else p.parent.name for p in paths}
+    folders = {"page" if p.parent.name in ("veinlet", "server") else p.parent.name for p in paths}
     return set(FILES) if "contract" in folders else folders & set(FILES)
 
 

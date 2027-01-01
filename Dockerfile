@@ -17,7 +17,7 @@ FROM toolchain AS build-api
 RUN mkdir -p /out/data && blood build address_api.main -o /out/server
 
 FROM toolchain AS build-page
-RUN blood build address_page.main -o /out/server
+RUN blood build address_server.main -o /out/server
 RUN blood build address_page.bw_call -o /out/target/page.wasm \
       --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
 

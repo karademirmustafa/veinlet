@@ -1,6 +1,6 @@
 Workspace {
     toolchain: "0.0.30"
-    members: ["veinlet", "examples/addresses/contract", "examples/addresses/api", "examples/addresses/page", "examples/static"]
+    members: ["veinlet", "examples/addresses/contract", "examples/addresses/api", "examples/addresses/page", "examples/addresses/server", "examples/static"]
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }

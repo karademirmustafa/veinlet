@@ -21,7 +21,7 @@ The example's `/directory` page, and one page per city such as `/directory/Ankar
 
 To add such a page:
 
-1. Render it in a `veinlet.Pages` layer, as in `page/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page.
+1. Render it in a `veinlet.Pages` layer, as in `server/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page.
 2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?`. Each path is a page of its own. Blood's router refuses a value that contains a slash or ends in a dot or a space.
 3. Start the server with `veinlet.serve(veinlet.server_config(8080)?)`. It reads `PORT` and `--public`, and stops cleanly on SIGINT and SIGTERM.
 
@@ -88,12 +88,23 @@ docker run -p 8080:8080 -e API_URL=http://localhost:8081 \
 |---|---|---|
 | `PORT` | Both | Port to listen on. 8080 in an image. Without one, the page uses 8080 and the API 8081. |
 | `API_URL` | Page | Origin of the API as the browser sees it |
-| `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it. `http` only. `API_URL` if not set. |
+| `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it, with `http` or `https`. `API_URL` if not set. |
+| `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory page is rendered again. 60 if not set. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 
 Both answer `GET /healthz` and stop cleanly on SIGTERM. The page service stores nothing that it cannot render again, so it can run in any number of copies. The example API can not yet: SQLite is a single file. A shared database such as PostgreSQL has to replace it first.
+
+Over `https`, the page service checks the API's certificate and its host name, and the API must support TLS 1.3. If a check fails, the log gives the reason and the visitor gets a 503. Blood 0.0.30 offers three layers for this. Sizes are of the page service on Linux x86_64:
+
+| Layer | Binary | Platforms | Use |
+|---|---|---|---|
+| `tls.Disabled` | 2.3 MB | All | The API is only reached over `http` |
+| `tls.Unaudited` | 3.2 MB | All, in Blood alone | Tests. Blood says not to use it in production. |
+| `tls.awslc` | 5.6 MB | Linux, macOS and Android on arm64, Linux, macOS and Windows on x64, iOS | What this example uses |
+
+`tls.awslc` links the C library AWS-LC, so its package needs `allow_ffi: true`, the first build downloads that library from `anoma.ly`, and the package cannot be built for the browser. That is why the island and the page service are two packages.
 
 ## Change it
 
@@ -106,7 +117,7 @@ Paths are relative to `examples/addresses`.
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
-| The directory and the city pages | `page/directory.blood` | `tools/verify.py` |
+| The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 
 Nothing is generated from the contract, because both sides already use its path and types directly. Blood can derive routes and a client with `@derive(http.Api)`. We tried it on this contract with Blood 0.0.30 and left it out for two reasons:
 
