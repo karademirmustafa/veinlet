@@ -13,6 +13,7 @@ python3 tools/toolchain.py install .blood-toolchain   # once: the pinned compile
 python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real requests
 python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py
 python3 tools/check.py --self-test                    # after a change to agent files
+python3 tools/queue.py --self-test                    # after a change to the task list
 git log --format=%B origin/main..HEAD | python3 tools/check.py --message
 ```
 
@@ -37,6 +38,10 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 - Check what blood-web and Blood's own packages already do before adding an abstraction. Do not copy their code.
 - Keep code lean. Comment only on reasons the code cannot show.
 - Keep code, documentation and GitHub records in English.
+
+## Work queue
+
+Work on an open issue that nobody is assigned to, one per PR, and link it. When fewer than 8 tasks are unused, add real ones to `tools/backlog.json` in a reviewed PR. Never invent tasks to fill the list, reuse a key, or close a valid report to reach 27.
 
 ## Commit and review
 
