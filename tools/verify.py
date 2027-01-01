@@ -86,11 +86,16 @@ def check_slow_api(port, api_port):
 
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
-    deadline = time.monotonic() + 5
-    while b"1 Main St, Ankara" not in request(port, "GET", "/directory")[2]:
-        if time.monotonic() > deadline:
-            raise SystemExit("directory was not rendered again")
-        time.sleep(0.1)
+    def wait_for(text):
+        deadline = time.monotonic() + 8
+        while text not in request(port, "GET", "/directory")[2]:
+            if time.monotonic() > deadline:
+                raise SystemExit(f"directory does not show {text}")
+            time.sleep(0.1)
+
+    wait_for(b"1 Main St, Ankara")
+    expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Izmir"})[0], 201)
+    wait_for(b"1 Main St, Izmir")
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging:
