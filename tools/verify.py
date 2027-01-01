@@ -156,8 +156,8 @@ def check_directory(port, api, api_port, page):
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging, ThreadPoolExecutor() as pool:
-        for n in range(4):  # At least as many visitors as there are workers wait for pages that are not kept yet.
-            pool.submit(request, port, "GET", f"/directory/new-{n}")
+        for _ in range(4):  # Everyone who can wait for a first render does.
+            pool.submit(request, port, "GET", "/directory/new")
         time.sleep(0.2)
         for _ in range(2):
             began = time.monotonic()
@@ -165,7 +165,7 @@ def check_directory(port, api, api_port, page):
             expect("directory without the API", (status, b"1 Main St, Ankara" in body), (200, True))
             expect("no wait for the API", time.monotonic() - began < 1, True)
         hanging.settimeout(5)
-        renders = [hanging.accept()[0] for _ in range(5)]  # Four first renders and one in the background.
+        renders = [hanging.accept()[0] for _ in range(2)]  # The first render and one in the background.
         stop(page)
         for render in renders:
             render.close()

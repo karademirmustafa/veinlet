@@ -10,6 +10,10 @@ priv layer Counting(down: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
     }
 }
 
+priv fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> http.Response needs { Pages } {
+    visit(pages, path, now_ns, has).reply
+}
+
 priv fn body(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages } {
     std.text.from_utf8_lossy(page(pages, path, now_ns, { _ => false }).body.as_bytes())
 }
@@ -77,6 +81,38 @@ test "random paths push out few of the pages that are visited often" {
         }
         assert kept >= 45 // Admission works with estimates. Dropping the least recent page keeps none.
     }
+}
+
+priv fn known_after(known: Known, pages: cache.Loading<str, Kept, Kept>, path: str) -> bool needs { Pages } {
+    known_update(known, path, visit(pages, path, 0, { _ => false }))
+    known_has(known, std.bytes.of_str(path)[..])
+}
+
+test "only a page that was just served from a copy counts as known" {
+    let pages = open(IsrConfig { fresh_ns: 100, retry_ns: 1 })?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<str, bool>(10)?) }
+    defer { let _ = std.sync.Mutex.into_inner(move known.paths) }
+    provide { Counting(down) } {
+        assert !known_after(known, pages, "/a")
+        assert known_after(known, pages, "/a")
+        pages.invalidate("/a") // As if other pages had pushed it out.
+        assert !known_after(known, pages, "/a")
+        assert known_after(known, pages, "/a")
+        pages.invalidate("/a")
+        down.with { d => d.store(1, .SeqCst) }
+        assert !known_after(known, pages, "/a")
+        assert !known_after(known, pages, "/a")
+    }
+}
+
+test "the workers leave room for the kept pages and the refresher" {
+    assert first_workers(0, 1)? == 1 && first_workers(0, 4)? == 2 && first_workers(0, 48)? == 4
+    assert first_workers(46, 48)? == 46
+    let too_many: Option<u64> = try first_workers(47, 48)
+    assert too_many is .None
 }
 
 test "a service listens on PORT, and beyond this machine only with --public" {
