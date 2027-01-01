@@ -150,6 +150,16 @@ Lock {
       deps: ["cbor", "crypto", "web"]
     }
     LockedDep {
+      name: "web.build"
+      url: "https://github.com/anomalyco/blood-web.git"
+      version: "0.1.0"
+      commit: "3d09b9d3a2099c84f9745422fa05c2d1a091cdfa"
+      hash: "blake3:31a82a2b06d45fd183b69749d4c71c69ef2576a9e37181e624c512446e8814e3"
+      path: "pkg/web/build"
+      deps: ["web", "web.runtime"]
+      caps: [.Fs, .Stdio]
+    }
+    LockedDep {
       name: "web.http"
       url: "https://github.com/anomalyco/blood-web.git"
       version: "0.1.0"

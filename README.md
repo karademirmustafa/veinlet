@@ -12,7 +12,7 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 |---|---|
 | Server rendering (SSR), also streamed | In blood-web. The example renders its form this way. |
 | Browser rendering (CSR) | In blood-web, as WebAssembly islands. The example loads its list this way. |
-| Static generation (SSG) | In blood-web's site builder. No example here yet. |
+| Static generation (SSG) | In blood-web's site builder. `blood run static_site.main` writes `examples/static` to `target/site`. |
 | Incremental regeneration (ISR) | Missing in blood-web, so the `veinlet` package adds it. See [below](#regenerate-a-page). |
 
 ## Regenerate a page

@@ -1,0 +1,28 @@
+/// Pages that are finished when they are built. Any web host can serve the folder.
+namespace static_site
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.eprintln(build("target/site")?)
+    }
+}
+
+priv fn build(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let site = web.build.Site.new(folder)
+    site.add_page("/", web.Head { title: "Addresses" }) { v =>
+        v.main { v =>
+            v.h1 { v => v.text("Addresses") }
+            v.p { v => v.text("This page was rendered once, at build time.") }
+        }
+    }
+    site.build()?.format_table()
+}
+
+test "the page is finished HTML without a script" {
+    provide { std.sys.MemFs } {
+        build("site")?
+        let page = std.sys.Fs.read_text("site/index.html")?
+        assert page.contains("<h1>Addresses</h1>")
+        assert !page.contains("<script")
+    }
+}
