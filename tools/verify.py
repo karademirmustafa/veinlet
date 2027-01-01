@@ -138,6 +138,8 @@ def check_directory(port, api, api_port, page):
     known = {"If-None-Match": etag}
     status, headers, body = request(port, "GET", "/directory", **known)
     expect("same copy", (status, headers["ETag"], headers["Cache-Control"], body), (304, etag, "no-cache", b""))
+    for method, tags in (("HEAD", etag), ("GET", "*"), ("GET", f'"other", W/{etag}')):
+        expect(f"{method} {tags}", request(port, method, "/directory", **{"If-None-Match": tags})[0], 304)
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Izmir"})[0], 201)
     wait_for(b"1 Main St, Izmir")
     expect("new copy", request(port, "GET", "/directory", **known)[0], 200)
