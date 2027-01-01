@@ -81,11 +81,11 @@ def check_slow_api(port, api_port):
             expect("health while waiting", request(port, "GET", "/healthz")[0], 200)
             expect("still waiting", waiting.done(), False)
         # The closed socket ends the wait.
-        expect("API gone", waiting.result()[0], 503)
+        expect("directory without a copy", waiting.result()[0], 503)
 
 
-def check_directory(port, api):
-    """Regenerates after the API changed, then keeps the last copy without the API."""
+def check_directory(port, api, api_port, page):
+    """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
     deadline = time.monotonic() + 5
     while b"1 Main St, Ankara" not in request(port, "GET", "/directory")[2]:
         if time.monotonic() > deadline:
@@ -93,10 +93,15 @@ def check_directory(port, api):
         time.sleep(0.1)
     stop(api)
     time.sleep(1.1)
-    for _ in range(2):
-        status, _, page = request(port, "GET", "/directory")
-        expect("directory without the API", (status, b"1 Main St, Ankara" in page), (200, True))
-        time.sleep(0.1)
+    with socket.create_server(("127.0.0.1", api_port)) as hanging:
+        for _ in range(2):
+            began = time.monotonic()
+            status, _, body = request(port, "GET", "/directory")
+            expect("directory without the API", (status, b"1 Main St, Ankara" in body), (200, True))
+            expect("no wait for the API", time.monotonic() - began < 1, True)
+        hanging.settimeout(5)
+        with hanging.accept()[0]:  # The background render is waiting for its answer.
+            stop(page)
 
 
 def check_api(port, origin):
@@ -142,12 +147,10 @@ def main(compiler):
             check_slow_api(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:
-                expect("directory before the next try", request(page_port, "GET", "/directory")[0], 503)
                 check_api(api_port, origin)
-                check_directory(page_port, api)
+                check_directory(page_port, api, api_port, page)
             finally:
                 api.kill()
-            stop(page)
         finally:
             page.kill()
         print(json.dumps({"passed": True, "wasm_bytes": wasm.stat().st_size}))

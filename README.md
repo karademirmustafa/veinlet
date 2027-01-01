@@ -17,7 +17,7 @@ Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood
 
 ## Regenerate a page
 
-The example's `/directory` page is kept as finished HTML. Once the copy is older than a minute, the next visitor still gets it at once, and a new one is rendered in the background. If the API is down, the last good copy stays.
+The example's `/directory` page is kept as finished HTML. Once the copy is older than a minute, the next visitor still gets it at once, and a new one is rendered in the background. If the API is down, the last good copy stays. A page without a copy answers 503.
 
 To add such a page:
 
@@ -25,7 +25,7 @@ To add such a page:
 2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?`
 3. Start the server with `veinlet.serve`.
 
-Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread that does not hold up other pages. Each running copy of the page service keeps its own pages in memory and starts empty.
+Every visitor gets the same copy, so the page must depend on its path alone. Query, cookies and other personal data are not passed to it. The first visit waits for the render, on a worker thread. A slow render does not hold up routes without that plan. Kept pages share a few workers, so many first visits to one slow page can delay them. Give each render a short timeout, and keep `retry_ns` longer than it. Each running copy of the page service keeps its own pages in memory and starts empty.
 
 ## The example
 

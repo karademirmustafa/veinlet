@@ -6,13 +6,17 @@ namespace veinlet
 @derive(Copy)
 pub struct IsrConfig {
     pub fresh_ns: u64 = 60_000_000_000
-    /// How long a failed render is not repeated, so a backend that is down is not flooded.
-    pub retry_ns: u64 = 1_000_000_000
+    /// How long a failed render is not repeated, so a backend that is down is not flooded. For a page
+    /// without a good copy it counts from the start of the render, so keep it longer than a render.
+    pub retry_ns: u64 = 10_000_000_000
     /// The least recently visited page is dropped first.
     pub max_pages: u64 = 1_000
+    /// Visits answered at the same time, or 0 for the default of Blood's `http` package. Visitors
+    /// who wait for the first render of a slow page can use up all of them.
+    pub workers: u64 = 0
 }
 
-/// `max_pages` is 0 or too large for the cache.
+/// `max_pages` is 0, or a number is too large for this machine.
 pub struct InvalidConfig {}
 
 /// Renders the pages whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy, so a page
@@ -22,7 +26,7 @@ pub shareable service Pages {
     fn render(path: str) -> http.Response
 }
 
-pub struct Kept {
+priv struct Kept {
     status: u16
     content_type: str
     headers: str
@@ -43,7 +47,7 @@ priv fn load(path: str) -> std.Result<Kept, Kept> needs { Pages } {
     if page.status >= 500 { .Err(page) } else { .Ok(page) }
 }
 
-pub fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { InvalidConfig } {
+priv fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { InvalidConfig } {
     cache.Loading.new(cache.Loading.Config {
         max_entries: config.max_pages,
         ttl_ns: config.fresh_ns,
@@ -52,7 +56,7 @@ pub fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { Invalid
     }) catch { _ => fail InvalidConfig {} }
 }
 
-pub fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> http.Response needs { Pages } {
+priv fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> http.Response needs { Pages } {
     let found = pages.get(path.clone(), now_ns, { p => load(p) }) catch { _ => return http.Response.status(503) }
     match move found {
         .Ok(kept) => {
@@ -70,15 +74,15 @@ priv layer Isr(pages: cache.Loading<str, Kept, Kept>): http.WorkerHandler needs 
     }
 }
 
-/// Serves `http.App` until a signal arrives. Pages render on worker threads, so a slow backend never
-/// holds up the other routes.
+/// Serves `http.App` until a signal arrives. Pages render on worker threads, so a slow backend does
+/// not hold up routes without the `.Worker` plan.
 pub fn serve(move server: http.ServerConfig, isr: IsrConfig, signals: std.sys.SignalWatcher)
     needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.tasks.Tasks }
     fails { std.sys.IoError, http.RouteConflict, InvalidConfig }
 {
     let pages = open(isr)?
     defer pages.release()
-    let pool = http.WorkerPool.new(http.WorkerConfig {}) catch { _ => fail InvalidConfig {} }
+    let pool = http.WorkerPool.new(http.WorkerConfig { workers: isr.workers }) catch { _ => fail InvalidConfig {} }
     defer pool.release()
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
