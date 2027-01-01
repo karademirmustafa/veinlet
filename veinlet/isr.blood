@@ -9,7 +9,7 @@ pub struct IsrConfig {
     /// How long a failed render is not repeated, so a backend that is down is not flooded. For a page
     /// without a good copy it counts from the start of the render, so keep it longer than a render.
     pub retry_ns: u64 = 10_000_000_000
-    /// The least recently visited page is dropped first.
+    /// Pages that are visited often stay, so a flood of random paths pushes out few of them.
     pub max_pages: u64 = 1_000
     /// Visits answered at the same time, or 0 for the default of Blood's `http` package. Visitors
     /// who wait for the first render of a slow page can use up all of them.
@@ -66,6 +66,7 @@ priv fn load(path: str) -> std.Result<Kept, Kept> needs { Pages } {
 priv fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { InvalidConfig } {
     cache.Loading.new(cache.Loading.Config {
         max_entries: config.max_pages,
+        policy: .TinyLfu,
         ttl_ns: config.fresh_ns,
         stale_ns: std.u64.MAX,
         retry_ns: config.retry_ns,

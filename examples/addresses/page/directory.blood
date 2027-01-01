@@ -1,12 +1,17 @@
-/// A page that is the same for everyone, so it is kept and rendered again in the background.
+/// Pages that are the same for everyone, so they are kept and rendered again in the background:
+/// `/directory` lists every address and `/directory/{city}` those of one city.
 namespace address_page
 
 pub layer Directory(api_url: str): veinlet.Pages needs { http.Client, std.sys.Stdio } {
-    fn render(_path: str) -> http.Response {
-        let addresses = fetch(api_url) catch { e => return unavailable(e) }
-        web.http.page(web.Head { title: "Directory" }, .Static) { v =>
+    fn render(path: str) -> http.Response {
+        let all = fetch(api_url) catch { e => return unavailable(e) }
+        let city = city_of(path)
+        let addresses = if city is .Some(c) { all.filter({ a => a.city == c }) } else { all }
+        if city is .Some(_) && addresses.is_empty() { return http.Response.status(404) }
+        let title = city ?? "Directory"
+        web.http.page(web.Head { title: title.clone() }, .Static) { v =>
             v.main { v =>
-                v.h1 { v => v.text("Directory") }
+                v.h1 { v => v.text(title) }
                 v.ul { v =>
                     v.each(addresses[..], { a => "${a.id}" }) { a, v =>
                         v.li { v => v.text("${a.street}, ${a.city}") }
@@ -15,6 +20,13 @@ pub layer Directory(api_url: str): veinlet.Pages needs { http.Client, std.sys.St
             }
         }
     }
+}
+
+priv fn city_of(path: str) -> Option<str> {
+    let encoded = std.text.strip_prefix(path, "/directory/") ?? return .None
+    let city = ""
+    std.enc.push_percent_decode_lossy(mut city, encoded)
+    .Some(city)
 }
 
 priv fn fetch(api_url: str) -> Vec<address_contract.Address> needs { http.Client } fails { http.ClientError } {
