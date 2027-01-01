@@ -200,15 +200,20 @@ def check_directory(port, api, api_port, page):
     expect("markup in a city", b"<b>" in request(port, "GET", strange)[2], False)
     stop(api)
     time.sleep(1.1)
-    with socket.create_server(("127.0.0.1", api_port)) as hanging:
+    with socket.create_server(("127.0.0.1", api_port)) as hanging, ThreadPoolExecutor() as pool:
+        for _ in range(4):  # Everyone who can wait for a first render does.
+            pool.submit(request, port, "GET", "/directory/new")
+        time.sleep(0.2)
         for _ in range(2):
             began = time.monotonic()
             status, _, body = request(port, "GET", "/directory")
             expect("directory without the API", (status, b"1 Main St, Ankara" in body), (200, True))
             expect("no wait for the API", time.monotonic() - began < 1, True)
         hanging.settimeout(5)
-        with hanging.accept()[0]:  # The background render is waiting for its answer.
-            stop(page)
+        renders = [hanging.accept()[0] for _ in range(2)]  # The first render and one in the background.
+        stop(page)
+        for render in renders:
+            render.close()
 
 
 def check_api(port, origin):

@@ -11,12 +11,12 @@ pub struct IsrConfig {
     pub retry_ns: u64 = 10_000_000_000
     /// Pages that are visited often stay, so a flood of random paths pushes out few of them.
     pub max_pages: u64 = 1_000
-    /// Visits answered at the same time, or 0 for the default of Blood's `http` package. Visitors
-    /// who wait for the first render of a slow page can use up all of them.
+    /// Visitors who can wait for a first render at the same time, or 0 for up to 4. Pages
+    /// that were already served from their copy have a worker of their own.
     pub workers: u64 = 0
 }
 
-/// `max_pages` is 0, or a number is too large for this machine.
+/// `max_pages` is 0, a number is too large, or this process may run too few threads.
 pub struct InvalidConfig {}
 
 /// Renders the pages whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy, so a page
@@ -73,25 +73,93 @@ priv fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { Invali
     }) catch { _ => fail InvalidConfig {} }
 }
 
+priv struct Visit {
+    reply: http.Response
+    /// Whether this visitor's own worker rendered the page.
+    rendered: bool
+    /// False when the page has no copy to serve.
+    kept: bool
+}
+
 /// `has` tells whether the visitor already holds the copy with this ETag.
-priv fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> http.Response needs { Pages } {
-    let found = pages.get(path.clone(), now_ns, { p => load(p) }) catch { _ => return http.Response.status(503) }
+priv fn visit(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> Visit needs { Pages } {
+    let rendered = false
+    let found = pages.get(path.clone(), now_ns, { p =>
+        rendered = true
+        load(p)
+    }) catch { _ => return Visit { reply: http.Response.status(503), rendered, kept: false } }
     match move found {
-        .Ok(kept) => {
-            defer std.sync.Shared.release(move kept)
-            kept.with { k => if !k.etag.is_empty() && has(k.etag) { k.unchanged() } else { k.response() } }
+        .Ok(copy) => {
+            defer std.sync.Shared.release(move copy)
+            let reply = copy.with { k => if !k.etag.is_empty() && has(k.etag) { k.unchanged() } else { k.response() } }
+            Visit { reply, rendered, kept: true }
         },
-        .Err(failed) => failed.response(),
+        .Err(failed) => Visit { reply: failed.response(), rendered, kept: false },
     }
 }
 
-priv layer Isr(pages: cache.Loading<str, Kept, Kept>): http.WorkerHandler needs { Pages, std.sys.Clock } {
+priv layer Isr(pages: cache.Loading<str, Kept, Kept>, known: std.sync.Shared<Known>): http.WorkerHandler needs { Pages, std.sys.Clock } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
-        .Reply(page(pages, path, std.sys.Clock.now(), { etag =>
+        let v = visit(pages, path, std.sys.Clock.now(), { etag =>
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
-        }))
+        })
+        known.with { k => known_update(k, path, v) }
+        .Reply(move v.reply)
     }
+}
+
+/// Paths whose last visit was served from a copy. The cache may have dropped one since, and its next
+/// render then holds up the kept pages. That render takes the path off the list, so it happens once.
+priv struct Known { paths: std.sync.Mutex<cache.Lru<str, bool>> }
+
+priv fn known_has(k: Known, raw: [u8]) -> bool {
+    let path = std.bytes.to_str(raw) catch { _ => return false }
+    k.paths.with { p => p.promote(path) }
+}
+
+priv fn known_update(k: Known, path: str, v: Visit) {
+    k.paths.with { p =>
+        if v.kept && !v.rendered { let _ = p.put(path.clone(), true) } else { let _ = p.remove(path) }
+    }
+}
+
+/// Gives kept pages a worker of their own, so visitors who wait for a first render do not delay them.
+priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.Shared<Known>): http.WorkerLane needs { http.SseHub } {
+    fn is_active() -> bool { true }
+    fn is_closed() -> bool {
+        provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.is_closed() }
+            || provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.is_closed() }
+    }
+    fn max_response_bytes() -> u64 { provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.max_response_bytes() } }
+    fn in_flight() -> u64 { first.in_flight() + kept.in_flight() }
+    fn claim_reactor(reactor_id: u64, move wake: http.OffloadWake) -> bool {
+        let second = wake.share()
+        let claimed = provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.claim_reactor(reactor_id, move wake) }
+        provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.claim_reactor(reactor_id, move second) } && claimed
+    }
+    fn release_reactor(reactor_id: u64) {
+        provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.release_reactor(reactor_id) }
+        provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.release_reactor(reactor_id) }
+    }
+    fn try_submit(reactor_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move body: http.CompletedBody) -> std.Result<(), (http.Overloaded, http.Request)> {
+        let pool = if known.with({ k => known_has(k, req.path()) }) { kept.share() } else { first.share() }
+        defer pool.release()
+        provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
+    }
+    fn drain_into(reactor_id: u64, mut out: Vec<http.OffloadResult<http.Outcome>>) -> u64 {
+        let n = provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.drain_into(reactor_id, mut out) }
+        n + provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.drain_into(reactor_id, mut out) }
+    }
+}
+
+/// `most` is what Blood allows for one pool. It does not add up pools, so the worker for kept pages and
+/// the refresher are taken off here.
+priv fn first_workers(wanted: u64, most: u64) -> u64 fails { InvalidConfig } {
+    if most < 3 { fail InvalidConfig {} }
+    let free = most - 2
+    if wanted > free { fail InvalidConfig {} }
+    if wanted > 0 { wanted } else { std.num.min(free, 4) }
 }
 
 /// The address to listen on: `PORT`, or `default_port` without it. Only this machine can connect
@@ -111,21 +179,31 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     defer signals.close() ?? ()
     let pages = open(isr)?
     defer pages.release()
-    let pool = http.WorkerPool.new(http.WorkerConfig { workers: isr.workers }) catch { _ => fail InvalidConfig {} }
+    let workers = first_workers(isr.workers, http.WorkerPool.max_workers())?
+    let pool = http.WorkerPool.new(http.WorkerConfig { workers }) catch { _ => fail InvalidConfig {} }
     defer pool.release()
+    // One is enough, because a kept page only has to be copied.
+    let kept = http.WorkerPool.new(http.WorkerConfig { workers: 1 }) catch { _ => fail InvalidConfig {} }
+    defer kept.release()
+    let paths = cache.Lru.new<str, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
+    let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths) })
+    defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
-    provide { http.SseHub.None, Isr(pages) } {
+    provide { http.SseHub.None, Isr(pages, known) } {
         scope {
-            let workers = fork { pool.run() }
+            let renderers = fork { pool.run() }
+            let copier = fork { kept.run() }
             let refresher = fork { pages.run_refresher({ => std.sys.Clock.now() }, { p => load(p) }) }
             defer {
                 pool.close()
+                kept.close()
                 pages.close()
-                workers.join_ok()
+                renderers.join_ok()
+                copier.join_ok()
                 refresher.join_ok()
             }
-            provide { http.WorkerLane.FromPool(pool), http.PipeLane.None, http.Ticker.None, http.Exchange.FromApp } {
+            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, http.Exchange.FromApp } {
                 bound.run_on_signals(signals)?
             }
         }
