@@ -105,6 +105,8 @@ def check_page(port, api_url, wasm):
         status, headers, data = request(port, "GET", island(page), **{"Accept-Encoding": accepted})
         expect("wasm encoding", (status, headers["Content-Encoding"], headers["Vary"]), (200, encoding, "Accept-Encoding"))
         expect("wasm bytes", (gzip.decompress(data) if encoding else data) == wasm, True)
+        _, head, _ = request(port, "HEAD", island(page), **{"Accept-Encoding": accepted})
+        expect("HEAD", (head["Content-Encoding"], head["Content-Length"]), (encoding, str(len(data))))
     script, = re.findall(r'<script[^>]* src="([^"]+)"', page.decode())
     status, headers, _ = request(port, "GET", script)
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
