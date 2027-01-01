@@ -65,7 +65,7 @@ def check_size(size):
     change = f"page.wasm is {size} bytes, {size - WASM_BYTES:+} against the recorded {WASM_BYTES}"
     print(change, file=sys.stderr)
     if size > WASM_LIMIT:
-        raise SystemExit(f"{change}. The limit is {WASM_LIMIT}.")
+        raise SystemExit(f"page.wasm is over the limit of {WASM_LIMIT} bytes")
 
 
 def island(page):
