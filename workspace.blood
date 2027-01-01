@@ -1,9 +1,8 @@
 Workspace {
     toolchain: "0.0.30"
-    members: ["examples/addresses/contract", "examples/addresses/api", "examples/addresses/page"]
+    members: ["veinlet", "examples/addresses/contract", "examples/addresses/api", "examples/addresses/page"]
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
-        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
         Grant { via: ["sql.sqlite", "bsqlite"], source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
     ]
