@@ -3,7 +3,7 @@
 #   docker build --target page -t address-page .
 #   docker build --target site -t address-site .
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS toolchain
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git lld python3
+RUN apt-get update && apt-get install -y --no-install-recommends brotli ca-certificates clang curl git lld python3
 WORKDIR /src
 COPY tools/toolchain.py tools/toolchain.json tools/
 RUN python3 tools/toolchain.py install /opt/blood
@@ -32,7 +32,8 @@ FROM packages AS build-island
 COPY examples/addresses/page examples/addresses/page
 # `generic` is about the server. It would make this file 43% larger.
 RUN env -u BLOOD_CPU blood build address_page.bw_call -o /out/page.wasm \
-      --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
+      --emit cdylib --target wasm32-unknown-unknown --opt z --lto full \
+    && brotli /out/page.wasm
 
 FROM packages AS build-page
 COPY veinlet veinlet

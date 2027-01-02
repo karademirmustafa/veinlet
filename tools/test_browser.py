@@ -206,12 +206,15 @@ def find_chrome():
 
 
 def build(compiler, folder, *mode):
+    """Like the image, except that `brotli` may be missing."""
     Path(folder, "target").mkdir()
     list(ThreadPoolExecutor().map(
         lambda args: subprocess.run([compiler, "build", *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300),
         [("address_page.bw_call", "-o", f"{folder}/target/page.wasm", *WASM),
          ("address_server.main", *mode, "-o", f"{folder}/page"),
          ("address_api.main", *mode, "-o", f"{folder}/api")]))
+    if shutil.which("brotli"):
+        subprocess.run(["brotli", f"{folder}/target/page.wasm"], check=True)
 
 
 def main(compiler):
