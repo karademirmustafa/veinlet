@@ -24,32 +24,33 @@ test "/NAME shows its heading" {
 '''
 
 
-def added(text, name, ident):
-    """`site/main.blood` with the route of the new page."""
-    numbers = [int(n) for n in re.findall(r"^priv const \w+: u32 = (\d+)$", text, re.M)]
-    for pattern, line in (
-            (r"(?:^priv const \w+: u32 = \d+\n)+", f"priv const {ident.upper()}: u32 = {max(numbers, default=-1) + 1}\n"),
-            (r"(?:^        b\.add.*\n)+", f'        b.add_with_plan(.Get, "/{name}", {ident.upper()}, .Worker {{}})?\n'),
-            (r"^        match path \{\n(?:            \".*\n)*", f'            "/{name}" => {ident}_page(),\n')):
-        places = list(re.finditer(pattern, text, re.M))
-        if len(places) != 1:
-            raise SystemExit(f"site/main.blood no longer looks like the template, so nothing was changed. Add this line by hand:\n{line}")
-        text = text[:places[0].end()] + line + text[places[0].end():]
-    return text
-
-
 def main(name):
     if not re.fullmatch(r"[a-z][a-z0-9]*(-[a-z0-9]+)*", name):
         raise SystemExit("A name has small letters, digits and single hyphens, and starts with a letter.")
     ident = name.replace("-", "_")
-    main_file, page = SITE / "main.blood", SITE / f"{ident}.blood"
+    # With only the name, a page called `tests` would count as a file of tests, which a build leaves out.
+    main_file, page = SITE / "main.blood", SITE / f"{ident}_page.blood"
     text = main_file.read_text(encoding="utf-8")
-    if page.exists() or f'"/{name}"' in text or f"const {ident.upper()}:" in text:
-        raise SystemExit(f"{name} exists already.")
-    text = added(text, name, ident)
+    if page.exists() or f'"/{name}"' in text:
+        raise SystemExit(f"/{name} exists already.")
+    routes = [int(n) for n in re.findall(r"^priv const \w+: u32 = (\d+)$", text, re.M)]
+    constant = f"{ident.upper()}_PAGE"
+    missing = []
+    # Each line follows a complete line, so it cannot end up inside something that was edited.
+    for place, after, line in (
+            ("after the other routes' numbers", r"(?:^priv const \w+: u32 = \d+\n)+", f"priv const {constant}: u32 = {max(routes, default=-1) + 1}"),
+            ("in `routes`", r"^    fn routes\(.*\{\n", f'        b.add_with_plan(.Get, "/{name}", {constant}, .Worker {{}})?'),
+            ("in `match path` of `render`", r"^        match path \{\n", f'            "/{name}" => {ident}_page(),')):
+        places = list(re.finditer(after, text, re.M))
+        missing.append(f"{place}:\n{line}")
+        if len(places) == 1:
+            text = text[:places[0].end()] + line + "\n" + text[places[0].end():]
+            missing.pop()
     content = PAGE.replace("NAME", name).replace("IDENT", ident).replace("TITLE", name.replace("-", " ").capitalize())
     page.write_text(content, encoding="utf-8")
     main_file.write_text(text, encoding="utf-8")
+    if missing:
+        raise SystemExit("\n".join([f"site/{page.name} is ready, but site/main.blood has changed too much. Add to it", *missing]))
     print(f"/{name} is in site/{page.name}. Run sh check.sh.")
 
 

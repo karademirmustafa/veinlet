@@ -27,7 +27,7 @@ Open <http://localhost:8080>. The project has two packages. `contract` holds the
 
 `watch.py` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev` and needs Python 3.9. Run `sh check.sh` when you are done: it also checks the style, builds the optimized `target/server` and requests its pages. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
 
-`python3 add_page.py opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route and its line in `render`. It changes nothing when `site/main.blood` no longer looks like the template, and prints the line to add. Then fill in the page and run `sh check.sh`.
+`python3 add_page.py opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route and its line in `render`. When `site/main.blood` has changed too much, it prints the lines that you have to add. Then fill in the page and run `sh check.sh`.
 
 Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` for each pull request and each push to `main`. `BLOOD` names another compiler than `blood`. `PORT` changes the port of the server and of `watch.py`, which also uses the two ports after it. `CHECK_PORT` changes the one that `check.sh` uses. Only this machine can connect unless you pass `--public` to the server.
 
