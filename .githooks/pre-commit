@@ -4,3 +4,4 @@ set -e
 git diff --cached --check
 python3 tools/check.py --self-test
 python3 tools/backlog.py --self-test
+python3 tools/test_docs.py
