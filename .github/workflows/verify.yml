@@ -82,6 +82,16 @@ jobs:
           sed -i 's/branch: "main"/rev: "${{ github.sha }}"/' skills/veinlet/template/site/package.blood
           BLOOD=.blood-toolchain/blood sh skills/veinlet/new.sh my-site
           grep -q ${{ github.sha }} my-site/package.lock
+      - name: Run the project's own workflow, with nothing installed or fetched before
+        run: |
+          rm -rf ~/.cache/blood my-site/target
+          sudo apt-get remove -y brotli lld
+          cp my-site/package.lock before.lock
+          python3 -c 'import yaml; print(*(s["run"] for s in yaml.safe_load(open("my-site/.github/workflows/check.yml"))["jobs"]["check"]["steps"] if "run" in s), sep="\n")' > steps.sh
+          cd my-site
+          time bash -eo pipefail ../steps.sh
+          cmp ../before.lock package.lock
+          test -e target/page.wasm.br
       - run: docker build -t my-site my-site
       - run: |
           docker run -d -p 8080:8080 -e API_URL=https://api.example.com my-site

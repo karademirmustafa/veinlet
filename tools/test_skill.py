@@ -119,6 +119,9 @@ def main(compiler):
     docker = (SKILL / "template/Dockerfile").read_text()
     expect("compiler in the image", [f"{pin['source']}blood-{version}-linux-" in docker, *(pin["sha256"][f"linux-{cpu}"] in docker for cpu in ("x86_64", "arm64"))], [True] * 3)
     expect("base images", re.findall(r"^FROM (\S+@\S+)", docker, re.M), re.findall(r"^FROM ((?:ubuntu|gcr)\S+)", (ROOT / "Dockerfile").read_text(), re.M))
+    workflow = (SKILL / "template/.github/workflows/check.yml").read_text()
+    expect("compiler in the workflow", (f"{pin['source']}blood-{version}-linux-x86_64" in workflow, pin["sha256"]["linux-x86_64"] in workflow), (True, True))
+    expect("checkout action", {*re.findall(r"actions/checkout@\w+", workflow)}, {*re.findall(r"actions/checkout@\w+", (ROOT / ".github/workflows/verify.yml").read_text())})
     revisions = [set(re.findall(r'blood-web\.git", rev: "(\w+)"', path.read_text()))
                  for path in (SKILL / "template/site/package.blood", ROOT / "examples/addresses/page/package.blood")]
     expect("blood-web revision", *revisions)
