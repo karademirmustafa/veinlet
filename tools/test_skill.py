@@ -41,11 +41,13 @@ def main(compiler):
         text = manifest.read_text()
         expect("veinlet sources", text.count("https://github.com/karademirmustafa/veinlet.git"), 1)
         manifest.write_text(text.replace("https://github.com/karademirmustafa/veinlet.git", source.as_uri()))
-        run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=str(compiler), CHECK_PORT=str(free_port()))
+        port = free_port()
+        run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=os.path.relpath(compiler, temporary), CHECK_PORT=str(port))
         again = subprocess.run(["sh", skill / "new.sh", project], stderr=subprocess.DEVNULL)
         expect("existing directory", again.returncode, 2)
-        port = free_port()
-        server = start(project / "server", port)
+        lost = subprocess.run(["sh", skill / "new.sh", f"{project}2"], stderr=subprocess.DEVNULL, env={**os.environ, "BLOOD": "missing"})
+        expect("missing compiler leaves nothing behind", (lost.returncode, Path(f"{project}2").exists()), (1, False))
+        server = start(project / "target/server", port, folder=project, API_URL="http://localhost:8081/")
         try:
             _, headers, page = request(port, "GET", "/")
             policies = headers.get_all("Content-Security-Policy")
@@ -55,6 +57,9 @@ def main(compiler):
             expect("kept page", kept[0], 200)
             time.sleep(1.1)  # The page shows the second in which it was rendered.
             expect("same copy", request(port, "GET", "/kept")[2], kept[2])
+            # Our own server answers, but it is not the one that the script starts.
+            busy = subprocess.run(["sh", project / "check.sh"], env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "CHECK_PORT": str(port)})
+            expect("check on a port in use", busy.returncode, 1)
             stop(server)
         finally:
             server.kill()

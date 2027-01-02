@@ -57,7 +57,9 @@ pub layer Kept: veinlet.Pages needs { std.sys.Clock } {
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
-        provide { Site(wasm, std.os.env("API_URL") ?? "http://localhost:8081"), Kept } {
+        let api_url = std.os.env("API_URL") ?? "http://localhost:8081"
+        // An origin has no path, and "http://host/" would never equal one.
+        provide { Site(wasm, std.text.strip_suffix(api_url, "/") ?? api_url.clone()), Kept } {
             veinlet.serve(veinlet.server_config(8080)?)?
         }
     }

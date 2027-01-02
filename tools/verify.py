@@ -47,8 +47,8 @@ def free_port():
         return probe.getsockname()[1]
 
 
-def start(binary, port, **env):
-    server = subprocess.Popen([binary], cwd=Path(binary).parent, env={**os.environ, "PORT": str(port), **env})
+def start(binary, port, folder=None, **env):
+    server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "PORT": str(port), **env})
     deadline = time.monotonic() + 5
     while True:
         try:

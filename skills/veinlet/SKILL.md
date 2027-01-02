@@ -20,7 +20,7 @@ One command copies the [template](template) next to this file, then checks, test
 
 ```sh
 sh <this skill>/new.sh my-site
-cd my-site && ./server
+cd my-site && ./target/server
 ```
 
 Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. Without a backend the page says that the items did not load. `API_URL` names the backend, `http://localhost:8081` by default. It must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
