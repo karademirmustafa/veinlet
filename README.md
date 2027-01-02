@@ -118,11 +118,11 @@ Each visit asks the API. When only a few values make sense, give each one a kept
 `/tr/directory` and the pages below it are the directory in Turkish. The language is part of the address, so each language has a kept copy of its own, a link leads to the language that its sender saw, and search engines find both. To add one, follow `server/language.blood`:
 
 1. Write both texts where the page uses them: `l.say("Directory", "Dizin")`. There are no keys and no files of texts. When one is missing, or a third language becomes a third parameter, the compiler names each place.
-2. Add a route for each translated page, such as `/tr/directory`, with an ID of its own, and let `language_of(path)` tell the language when it renders.
+2. Add a route for each translated page, such as `/tr/directory`, with an ID of its own, and let `language_of(path)` tell the language when it renders. With a third language, also extend `language_of`, `translated` and `sitemap_of`, which the compiler does not check.
 3. Take the head from `l.head(title)`, which sets `lang` for screen readers and the browser's own translation. `translated` names the page in the other language for search engines, and needs `PUBLIC_URL`.
 4. Link to the other language with `l.path`, and add the pages to the sitemap.
 
-One renewal [by name](#regenerate-a-page) renews the copies in every language. A visitor is not sent to another language on their own, because search engines and people who follow a link should get the page they asked for. The form of `/` and the other pages are in English only: texts of the island would go into the WebAssembly file, which everybody downloads in every language.
+One renewal [by name](#regenerate-a-page) renews the copies in every language. The example has no renewal by path for the Turkish ones. A visitor is not sent to another language on their own, because search engines and people who follow a link should get the page they asked for. The form of `/` and the other pages are in English only: texts of the island would go into the WebAssembly file, which everybody downloads in every language.
 
 ## Use a font of your own
 
@@ -478,7 +478,7 @@ Paths are relative to `examples/addresses`.
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 | The picture of a city and its form | `server/picture.blood`, `api/store.blood` | `tools/verify.py`, `tools/test_browser.py` |
-| The texts in Turkish | `server/language.blood`, and `l.say` in `server/directory.blood` and `server/filter.blood` | The compiler, `tools/verify.py` |
+| The texts in Turkish | `server/language.blood`, and `l.say` in `directory.blood`, `filter.blood`, `navigation.blood` and `pages.blood` | The compiler, `tools/verify.py` |
 | The search and its form | `server/filter.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |

@@ -182,7 +182,7 @@ def check_languages(port):
         expect("English list", texts("/directory"), ("en", "Directory", [("/tr/directory", "tr", "tr")]))
         expect("Turkish list", texts("/tr/directory"), ("tr", "Dizin", [("/directory", "en", "en")]))
         expect("Turkish city", texts("/tr/directory/Ankara"), ("tr", "Ankara", [("/directory/Ankara", "en", "en")]))
-    expect("Turkish search", texts("/tr/search?city=ankara"), ("tr", "ankara adresleri", []))
+    expect("Turkish search", texts("/tr/search?city=%C4%B0zmir+%3Cb%3E%26"), ("tr", "İzmir &lt;b&gt;&amp; adresleri", [("/search?city=%C4%B0zmir%20%3Cb%3E%26", "en", "en")]))
     page = request(port, "GET", "/tr/directory")[2].decode()
     expect("Turkish links", re.findall('<a href="([^"]*)"(?: aria-current="(.*?)")?>(.*?)</a>', re.search("<nav>(.*?)</nav>", page)[1]),
            [("/", "", "Form"), ("/tr/directory", "page", "Dizin"), ("/cities", "", "Şehirler")])
@@ -502,19 +502,20 @@ def check_renewal(folder, api_port):
         ]:
             expect(f"renewal with {name}", request(port, "POST", "/directory", **headers)[0], status)
             expect(f"page after {name}", b"Bursa" in request(port, "GET", "/directory")[2], renewed)
+        expect("first Turkish copies", [request(port, "GET", path)[0] for path in ("/tr/directory", "/tr/directory/Bursa")], [200, 200])
         expect("add another", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "street": "New St 7", "city": "Bursa"})[0], 201)
         key, before = {"Authorization": "Bearer secret"}, log.stat().st_size
         for path, headers, status in (("/renew-pages?shows=addresses", {}, 401), ("/renew-pages", key, 400), ("/renew-pages?shows=addresses&shows=city:Bursa", key, 204)):
             expect(f"renewal by name {path}", request(port, "POST", path, **headers)[0], status)
-        for path in ("/directory", "/directory/Bursa"):
+        for path in ("/directory", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa"):
             _, headers, body = request(port, "GET", path)
             expect(f"{path} after a renewal by name", (b"New St 7" in body, "Veinlet-Shows" in headers), (True, False))
         expect("search", [request(port, "GET", f"/search?city={n}")[0] for n in range(3)], [200] * 3)
         stop(page)
         expect("pages renewed by name", sorted(line["fields"]["path"] for line in map(json.loads, log.read_text()[before:].splitlines()) if line["msg"] == "render"),
-               ["/directory", "/directory/Bursa"])
+               ["/directory", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa"])
         expect("counters without the searches", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
-               [{"hits": 5, "waited": 0, "refused": 0, "renders": 7, "failures": 0, "dropped": 0}])
+               [{"hits": 7, "waited": 0, "refused": 0, "renders": 11, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
 

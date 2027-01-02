@@ -23,7 +23,10 @@ pub fn Language.path(l: Language, path: str) -> str { l.say(path, "/tr$path") }
 
 pub fn Language.head(l: Language, title: str) -> web.Head {
     let page = head(title)
-    if l == .Turkish { page.lang = "tr" }
+    page.lang = match l {
+        .English => "en",
+        .Turkish => "tr",
+    }
     page
 }
 

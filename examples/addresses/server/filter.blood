@@ -20,6 +20,7 @@ priv fn filtered(req: http.Request, links: Links) -> http.Response needs { http.
             search_form(mut v, city, l)
             if addresses.is_empty() { v.p { v => v.text(if city.is_empty() { l.say("No addresses yet.", "Henüz adres yok.") } else { l.say("Nobody has saved one there yet.", "Henüz kimse kaydetmedi.") }) } }
             address_list(mut v, addresses)
+            other_language(mut v, l, "$SEARCH_PATH?city=${std.enc.percent_encode(std.bytes.of_str(city), .Component)}")
         }
     }
     with_rules(page.with_header("Content-Security-Policy", static_csp()).with_header("Cache-Control", "no-store"))
