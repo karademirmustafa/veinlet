@@ -39,7 +39,7 @@ class Chrome:
             pass_fds=(commands, to_us), stderr=subprocess.DEVNULL)
         os.close(commands)
         os.close(to_us)
-        self.last, self.errors, self.session = 0, [], None
+        self.last, self.errors, self.paused, self.session = 0, [], [], None
 
     def open(self, url):
         self.session = None
@@ -61,6 +61,8 @@ class Chrome:
             # blood-web only warns when the browser draws something else than the server sent.
             if answer.get("method") == "Runtime.consoleAPICalled" and answer["params"]["type"] == "warning":
                 self.errors.append(answer["params"]["args"])
+            if answer.get("method") == "Fetch.requestPaused":
+                self.paused.append(answer["params"])
             if answer.get("id") == self.last:
                 if "error" in answer:
                     raise SystemExit(f"{method}: {answer['error']}")
@@ -144,6 +146,28 @@ def check_keyboard(chrome, origin):
     expect("field for the next address", chrome.focused_field(), ("Street", "false", ""))
 
 
+def check_lost_answer(chrome):
+    """The API stores an address, but Chrome drops its answer."""
+    chrome.send("Fetch.enable", patterns=[{"urlPattern": "*/v1/addresses", "requestStage": "Response"}])
+    chrome.save("3 Lost St", "Ankara")
+    while True:
+        chrome.run("0")
+        if chrome.paused:
+            answer = chrome.paused.pop(0)
+            if answer["request"]["method"] != "OPTIONS":
+                break
+            chrome.send("Fetch.continueRequest", requestId=answer["requestId"])
+    expect("answer of the API", (answer["request"]["method"], answer.get("responseStatusCode")), ("POST", 201))
+    chrome.send("Fetch.failRequest", requestId=answer["requestId"], errorReason="ConnectionReset")
+    chrome.send("Fetch.disable")
+    chrome.wait_for("That did not save. Try again.")
+    chrome.run(SUBMIT)
+    chrome.wait_for("Saved 3 Lost St, Ankara.")
+    chrome.wait_for("\n3 Lost St, Ankara")
+    chrome.save("3 Lost St", "Ankara")
+    chrome.wait_for("This address is already saved.")
+
+
 def find_chrome():
     binary = os.environ.get("CHROME") or next(filter(None, map(shutil.which, NAMES)), None)
     if not binary:
@@ -185,6 +209,7 @@ def main(compiler):
                 raise SystemExit("the error stayed after the address was saved")
             chrome.save("1 Main St", "Ankara")
             chrome.wait_for("This address is already saved.")
+            check_lost_answer(chrome)
             check_keyboard(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")

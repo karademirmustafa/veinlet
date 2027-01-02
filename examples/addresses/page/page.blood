@@ -12,8 +12,11 @@ pub struct Props {
 pub struct State {
     pub api_url: str
     pub addresses: web.Query<Vec<address_contract.Address>>
-    pub save: web.Mutation<address_contract.Address, web.RpcError<address_contract.AddressError>>
+    pub save: web.Mutation<address_contract.NewAddress, web.RpcError<address_contract.AddressError>>
     pub invalid: Option<address_contract.AddressError>
+    pub sent: address_contract.NewAddress
+    /// Nobody knows whether the API stored `sent`, because the last try got no answer.
+    pub lost: bool
     pub street: str
     pub city: str
 }
@@ -37,6 +40,8 @@ pub fn init(move p: Props) -> State {
         addresses: move addresses,
         save: web.Mutation.idle(),
         invalid: .None,
+        sent: address_contract.NewAddress { street: "", city: "" },
+        lost: false,
         street: "",
         city: "",
     }
@@ -69,14 +74,17 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             s.invalid = address_contract.check(address)
             if s.invalid is .None {
                 let add = add_address(s)
-                let _ = s.save.run(mut c, add.request_json(address))
+                let again = s.lost && is_typed(s, s.sent)
+                if s.save.run(mut c, add.request_json(address)) is .Some(_) {
+                    s.lost = again
+                    s.sent = move address
+                }
             }
             focus_wrong_field(s, mut c)
         },
         .Listed(reply) => { let _ = s.addresses.receive(reply) },
         .Saved(reply) => {
-            let add = add_address(s)
-            if s.save.receive(add, move reply) {
+            if receive_saved(mut s, move reply) {
                 clear_saved(mut s, mut c)
                 s.addresses.refresh(mut c)
             } else if s.invalid is .None {
@@ -86,10 +94,35 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     }
 }
 
+/// After a lost answer, "already saved" means that the address is there, which is all that was asked.
+priv fn receive_saved(mut s: State, move reply: web.Mutation.Reply) -> bool {
+    let add = add_address(s)
+    let sent = s.sent.clone()
+    let lost = s.lost
+    let saved = s.save.receive_with(move reply, { move r =>
+        match add.decode_json(r) {
+            .Ok(a) => .Ok(address_contract.NewAddress { street: a.street.clone(), city: a.city.clone() }),
+            .Err(.Domain(_, .Duplicate)) if lost => .Ok(sent.clone()),
+            .Err(e) => .Err(e),
+        }
+    })  ?? { return false }
+    s.lost = match s.save.error() {
+        .None => false,
+        .Some(e) => match e.status() {
+            // A refusal says nothing about the try before it.
+            .Some(code) if code >= 400 && code < 500 => lost,
+            _ => true,
+        },
+    }
+    saved
+}
+
+priv fn is_typed(s: State, a: address_contract.NewAddress) -> bool { a.street == s.street && a.city == s.city }
+
 /// Keeps an address that was typed while the previous one was being saved.
 priv fn clear_saved(mut s: State, mut c: web.Cmds<Msg>) {
     let same = match s.save.value() {
-        .Some(a) => a.street == s.street && a.city == s.city,
+        .Some(a) => is_typed(s, a),
         .None => false,
     }
     if same {
@@ -230,6 +263,45 @@ test "the API's reason is shown, even one that this page does not know" {
     t.send(.Save)
     reply(mut t, 422, "\"AddedLater\"")
     assert t.render_html().contains("That did not save. Try again.")
+}
+
+test "an address whose answer was lost is saved, but the same one as a new entry is refused" {
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 502, "")
+    t.send(.Save)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("Saved 1 Main St, Ankara.") && t.state().street == ""
+    reply(mut t, 200, "[]")
+    submit(mut t)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("This address is already saved.")
+}
+
+test "a refusal is not a lost answer, and does not settle one" {
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 429, "")
+    t.send(.Save)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("This address is already saved.")
+    t.send(.Save)
+    reply(mut t, 502, "")
+    t.send(.Save)
+    reply(mut t, 429, "")
+    t.send(.Save)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("Saved 1 Main St, Ankara.")
+}
+
+test "a lost answer says nothing about another address" {
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 502, "")
+    t.send(.City("Izmir"))
+    t.send(.Save)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("This address is already saved.")
 }
 
 test "a saved address leaves the form, but newer text stays" {
