@@ -148,7 +148,7 @@ priv fn focus_wrong_field(s: State, mut c: web.Cmds<Msg>) {
 }
 
 pub fn draw(s: State, mut v: web.View<Msg>) {
-    v.form("new", "", { move _ => .Save }) { v =>
+    v.form("new", "/", { move _ => .Save }) { v =>
         v.label { v =>
             v.text("Street ")
             v.field("street", "Street", s.street, field_options(s, "street")) { move t => .Street(t) }
