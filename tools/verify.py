@@ -536,11 +536,12 @@ def check_trace(folder):
     with open(f"{folder}/api.log", "w+") as api_log, open(f"{folder}/page.log", "w+") as page_log:
         api = start(f"{folder}/api", api_port, stderr=api_log, DATABASE_PATH=database)
         page = start(f"{folder}/page", port, stderr=page_log, API_URL=f"http://localhost:{api_port}")
+        visitor = {"traceparent": f"00-{'ab' * 16}-{'cd' * 8}-01"}
         forged = {"traceparent": '00-1"}\t{"msg":"forged"'}
         try:
             with contextlib.closing(sqlite3.connect(database)) as other:
                 other.execute("DROP TABLE addresses")
-            expect("page without a table", b'role="alert"' in request(port, "GET", "/cities")[2], True)
+            expect("page without a table", b'role="alert"' in request(port, "GET", "/cities", **visitor)[2], True)
             expect("save without a table", save_form(port)[0], 503)
             expect("forged ID", request(api_port, "GET", "/v1/addresses", **forged)[0], 500)
             stop(page)
@@ -560,7 +561,8 @@ def check_trace(folder):
         ("Error.Usage", "INSERT INTO addresses (street, city) VALUES (?, ?) RETURNING id"),
         ("Error.Usage", "SELECT id, street, city FROM addresses ORDER BY id")])
     expect("the same IDs in both logs", [line["trace_id"] for line in failed[:2]], [line["trace_id"] for line in asked])
-    expect("new ID instead of a forged one", failed[2]["trace_id"] in [line["trace_id"] for line in asked], False)
+    expect("an ID of a visitor", "ab" * 16 in str(logs), False)
+    expect("new ID instead of a forged one", re.fullmatch("[0-9a-f]{32}", failed[2]["trace_id"]) is not None, True)
     expect("no forged line", "forged" in str(logs[1]), False)
 
 

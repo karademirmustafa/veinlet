@@ -97,7 +97,7 @@ Make each request to a backend through `veinlet.ask`, as in `fetch` in `server/p
 {"kind":"event","trace_id":"cabaf3203725a42af29415a4b95244d2","msg":"database","fields":{"error":"Error.Usage","sql":"SELECT id, street, city FROM addresses ORDER BY id"}}
 ```
 
-Visitors can share one such request, so the line of a visitor has no ID. Find the request by its page and time. The page service ignores an ID that a visitor sends. The API continues any valid one, and takes a new one otherwise.
+Visitors can share one such request, so the line of a visitor has no ID. Find the request by its page and time. The page service ignores an ID that a visitor sends. The API continues any valid one, and takes a new one otherwise. `examples/boot-api` does not log its requests yet. Keep the `veinlet` target at the level `info`: a filter that drops these lines also drops the causes and the ID.
 
 Once a minute, and when the service stops, a line counts what happened to the kept pages since the start. `tick_ms` in `http.ServerConfig` changes the minute and must be above 0. A renewal that meets a visitor of the same page can shift a number by one.
 
