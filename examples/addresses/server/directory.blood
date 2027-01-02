@@ -11,6 +11,7 @@ priv fn directory(path: str, links: Links) -> http.Response needs { http.Client,
     let own_path = if city is .Some(c) { city_path(c) } else { path.clone() }
     let title = city ?? "Directory"
     let page = web.http.page(described(head(title), description, links.public_url, own_path), .Static) { v =>
+        navigation(mut v, path)
         v.main { v =>
             v.h1 { v => v.text(title) }
             v.ul { v =>
@@ -20,7 +21,7 @@ priv fn directory(path: str, links: Links) -> http.Response needs { http.Client,
             }
         }
     }
-    page.with_header("Content-Security-Policy", static_csp())
+    with_rules(page.with_header("Content-Security-Policy", static_csp()))
 }
 
 priv fn city_of(path: str) -> Option<str> {

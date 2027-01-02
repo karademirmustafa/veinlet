@@ -27,7 +27,7 @@ Open <http://localhost:8080>. The project has two packages. `contract` holds the
 
 `watch.py` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev` and needs Python 3.9. Run `sh check.sh` when you are done: it also checks the style, builds the optimized `target/server` and requests its pages. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
 
-`python3 add_page.py opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route and its line in `render`. When `site/main.blood` has changed too much, it prints the lines that you have to add. Then fill in the page and run `sh check.sh`.
+`python3 add_page.py opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route, its line in `render` and its link in the navigation. When `site/main.blood` or `site/layout.blood` has changed too much, it prints the lines that you have to add. `layout.blood` has the navigation and the last line of all pages, so change them there, and put the content of every page inside `layout`. Then fill in the page and run `sh check.sh`.
 
 Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` for each pull request and each push to `main`. `BLOOD` names another compiler than `blood`. `PORT` changes the port of the server and of `watch.py`, which also uses the two ports after it. `CHECK_PORT` changes the one that `check.sh` uses. Only this machine can connect unless you pass `--public` to the server.
 
@@ -60,6 +60,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 ## Avoid these mistakes
 
+- To load the next page while the visitor points at its link, send the header of [navigation.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/navigation.blood) with each page and answer its address with `web.http.speculation_rules_response`. Name there every path that changes something when it is opened.
 - When the address of a page changes, keep the old one working with `veinlet.moved`, asked in `handle` before the 404. [server.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/server.blood) shows it.
 - A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.

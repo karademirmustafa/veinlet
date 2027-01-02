@@ -131,6 +131,9 @@ def check_add_page(project, compiler, port):
     pages = {"opening-hours": "Opening hours", "items": "Items", "tests": "Tests", "match": "Match"}
     main = project / "site/main.blood"
     main.write_text(main.read_text().replace('"/kept" => kept(),', '"/kept" => {\n                kept()\n            },'))
+    layout = project / "site/layout.blood"
+    written = layout.read_text()
+    layout.write_text(written.replace('"Kept"),\n', '"Kept"),\n        ("/match", "This & that"),\n'))
     for name in pages:
         expect(f"add {name}", add(name).returncode, 0)
     files = {path: path.read_bytes() for path in (project / "site").iterdir()}
@@ -138,18 +141,27 @@ def check_add_page(project, compiler, port):
         refused = add(name)
         expect(f"add {name}", (refused.returncode, why in refused.stderr), (1, True))
     expect("nothing changed", {path: path.read_bytes() for path in (project / "site").iterdir()} == files, True)
+    layout.rename(layout.with_suffix(".away"))
+    lost = add("about")
+    expect("without the layout", (lost.returncode, "layout.blood is missing" in lost.stderr, "about" in main.read_text()), (1, True, False))
+    layout.with_suffix(".away").rename(layout)
     main.write_text(main.read_text().replace("match path {", "match (path) {"))
+    layout.write_text(layout.read_text().replace('("/kept", "Kept")', '("/kept", "Kept" )'))
     by_hand = add("about")
-    line = '            "/about" => about_page(),\n'
-    expect("line to add by hand", (by_hand.returncode, line in by_hand.stderr, by_hand.stderr.count("priv const")), (1, True, 0))
+    line, link = '            "/about" => about_page(),\n', '        ("/about", "About"),\n'
+    expect("lines to add by hand", (by_hand.returncode, line in by_hand.stderr, link in by_hand.stderr, by_hand.stderr.count("priv const")), (1, True, True, 0))
+    layout.write_text(layout.read_text().replace('"Kept" ),\n', '"Kept"),\n' + link))
     main.write_text(main.read_text().replace("match (path) {\n", "match path {\n" + line))
-    pages["about"] = "About"
+    pages |= {"about": "About", "kept": "Kept", "": "Home"}
+    linked = {**pages, "match": "This &amp; that"}
     run("sh", "check.sh", cwd=project, BLOOD=str(compiler), CHECK_PORT=str(port))
     server = start(project / "target/server", port, folder=project)
     try:
         for name, title in pages.items():
             status, _, page = request(port, "GET", f"/{name}")
-            expect(name, (status, f"<h1>{title}</h1>".encode() in page), (200, True))
+            expect(name, (status, f"<h1>{title}</h1>".encode() in page, f'href="/{name}" aria-current="page">{linked[name]}</a>'.encode() in page, b"<footer>" in page), (200, True, True, True))
+        home = request(port, "GET", "/")[2]
+        expect("links of the first page", [f'href="/{name}">{title}</a>'.encode() in home for name, title in linked.items() if name], [True] * (len(linked) - 1))
         stop(server)
     finally:
         server.kill()

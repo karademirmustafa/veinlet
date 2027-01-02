@@ -105,6 +105,12 @@ The first entry that fits counts. Browsers remember a move for an hour, and sear
 
 `described` in `server/search.blood` gives a page its description, its one address and what a message with a link to it shows, all through `web.Head`. `PUBLIC_URL` names the origin that visitors use. With it, the service also answers `/robots.txt` and `/sitemap.xml`, which lists the city pages too. The sitemap is a kept page: a visitor after a quiet time gets the last copy while a new one is made, and the last copy stays when the API is down. Cities whose address Blood's router refuses are left out. When you add a page, add it to the list in `sitemap_of`.
 
+## Load the next page early
+
+Every page of the example sends a `Speculation-Rules` header, which leads to the rules of blood-web's `web.http.speculation_rules_response`. Chrome and browsers built on it then load the page behind a link while the visitor points at it, without any script. Others ignore the header. [It saves about 0.1 s](#links). `server/navigation.blood` has the links and the header.
+
+The visitor gets the page as it was when the pointer came. Who passes over "Cities", saves an address and then opens "Cities" can miss their own address there. Give a link `data-no-prefetch` if its page must show what was just changed. A link that changes something when it is opened must be left out: the rules skip `/api/*`, `/auth/*`, `/logout*`, `/admin/*`, `/checkout/*` and links with `rel="nofollow"` or `data-no-prefetch`, and the function takes more paths.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
@@ -224,7 +230,29 @@ sh veinlet/skills/veinlet/new.sh my-site
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route and a test. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route, its link in the navigation that all pages share, and a test. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+
+### Move a project to a newer Veinlet
+
+`blood pkg update` brings the newest package, but `watch.py`, `check.sh`, the `Dockerfile` and the other files of the template are yours. To get their changes too, commit your work and run this in the project:
+
+```sh
+old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
+git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
+git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" HEAD | git apply --3way
+```
+
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left:
+
+```sh
+blood pkg update
+sh check.sh
+rm -rf ../veinlet-new
+```
+
+`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`.
+
+Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
 ### Move a project to a newer Veinlet
 
@@ -342,6 +370,7 @@ Paths are relative to `examples/addresses`.
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
+| The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
@@ -366,7 +395,7 @@ python3 tools/test_backends.py .blood-toolchain/blood
 python3 tools/test_update.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. `test_browser.py` also checks that the page behind a link is there before the click. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
@@ -378,8 +407,8 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.18 s (0.17 to 0.18) | 0.76 s (0.75 to 0.76) | 84 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML |
-| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.20) | 3 KB HTML, the rest comes from the browser's cache |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 85 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML, 1 KB rules for links |
+| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
 
@@ -391,16 +420,29 @@ The services run on the same machine as Chrome, and its processor is faster than
 
 The look of the example is part of its HTML, from `style.blood`. The browser draws the first picture after 0.20 s (0.18 to 0.20). With the same style as a file, it waited for one more answer and drew it after 0.34 s (0.33 to 0.34), in 3 first visits each. Later visits can take such a file from the cache. For a large stylesheet on many pages, a file that `veinlet.Asset` serves is better, because the browser keeps it.
 
+### Links
+
+`measure_links.py` opens the directory over the same kind of connection, points at a link for 0.3 s and clicks. Chrome starts to load the page after 0.2 s. Time from the click, median and range of 5 visits:
+
+| Next page | | First picture after | List shows after |
+|---|---|---|---|
+| `/cities` | Loaded early | 0.08 s (0.08 to 0.09) | 0.07 s (0.07 to 0.07) |
+| | Without the rules | 0.20 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
+| `/` | Loaded early | 0.08 s (0.08 to 0.09) | 0.07 s (0.07 to 0.08) |
+| | Without the rules | 0.19 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
+
+The list counts when it is in the page, just before it is drawn. A link that is pointed at but not clicked cost one request for the page and one from there to the API, and none without the rules. `/directory` is kept, so it would rarely ask the API. The rules are one more small request, which the browser keeps for five minutes. Phones were not measured. Chrome decides there by what is in view, so it may load pages that nobody touches. Each connection has its own limit of speed here, and setting one up is not delayed.
+
 ### On a slow processor
 
 `measure.py` repeats the visits with Chrome's main thread slowed down 6 times, and types 18 letters into the form on each visit. A letter counts from the key press until the next frame is drawn. Result in the same environment, median and range of 5 visits, and of their 90 letters:
 
 | Visit | List shows after | Form reacts after | A letter shows after |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.75 s (0.75 to 0.75) | 11 ms (4 to 17) |
-| First, 6 times slower | 0.22 s (0.22 to 0.23) | 0.83 s (0.82 to 0.83) | 13 ms (9 to 21) |
-| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (4 to 18) |
-| Next, 6 times slower | 0.22 s (0.22 to 0.23) | 0.38 s (0.38 to 0.39) | 13 ms (10 to 20) |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 11 ms (3 to 17) |
+| First, 6 times slower | 0.22 s (0.19 to 0.22) | 0.83 s (0.83 to 0.83) | 13 ms (10 to 21) |
+| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 12 ms (5 to 16) |
+| Next, 6 times slower | 0.22 s (0.21 to 0.23) | 0.39 s (0.38 to 0.39) | 13 ms (10 to 21) |
 
 On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits, still with gzip, went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
 
