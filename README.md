@@ -50,7 +50,15 @@ To show a change before the page is due, the backend can ask for a new copy with
 curl -X POST -H "Authorization: Bearer $RENEW_KEY" http://localhost:8080/directory
 ```
 
-The answer comes after the render: 204 when the new copy is in place, 502 when the render failed and the old copy stays, 401 without the right key. It renews one path in one running copy of the service, so a backend asks every copy for every path that shows the change, or leaves the rest to `fresh_ns`. Send the requests one after another, because they use the same workers as first visits. Without a key nobody can renew a page.
+The answer comes after the render: 204 when the new copy is in place, 502 when the render failed and the old copy stays, 401 without the right key. It renews one path in one running copy of the service, so a backend asks every copy for every path that shows the change, or renews them by name as described below. Send the requests one after another, because they use the same workers as first visits. Without a key nobody can renew a page.
+
+A change often shows on several pages, and a backend should not need to know which. So a page can name what it shows, as in `server/pages.blood`: `veinlet.shows(page, ["city:Ankara"])`. One request then renews every page with one of the names, also one that said 404 so far:
+
+```sh
+curl -X POST -H "Authorization: Bearer $RENEW_KEY" "http://localhost:8080/renew-pages?shows=addresses&shows=city:Ankara"
+```
+
+It needs one `.Post` route for `veinlet.RENEW_PATH` with the `.Worker {}` plan. Visitors get the old copies until the new ones are in place, and never see the names. The pages are rendered one after another and the answer comes after the last, so do not give one name to hundreds of pages. 502 means that a render failed. After three failures in a row the rest keep their old copies, so send the request again later. Veinlet remembers the names of the `max_pages` pages that were rendered or visited last. Any other page follows after `fresh_ns`, and a 204 does not tell you about it. Name a page only at the address you link to, as the example does: `/directory/%41nkara` shows Ankara as well, and somebody could ask for hundreds of such spellings to make each renewal long.
 
 At most `max_pages` are kept. Pages that are visited often stay when somebody requests thousands of random paths. Each of those paths still costs one render, so limit the rate in front of the service if the render is expensive. Paths chosen to slow down the lookup itself have no effect, because their place depends on a random secret of the running service.
 
