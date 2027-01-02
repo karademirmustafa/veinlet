@@ -10,11 +10,15 @@ priv layer Counting(down: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
     }
 }
 
-priv fn page(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> http.Response needs { Pages } {
-    visit(pages, path, now_ns, has).reply
+priv fn secret() -> std.crypto.SipKey { std.crypto.SipKey.from_bytes([1; 16]) }
+
+priv fn of(path: str) -> Key { key(secret(), path) }
+
+priv fn page(pages: cache.Loading<Key, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> http.Response needs { Pages } {
+    visit(pages, of(path), now_ns, has).reply
 }
 
-priv fn body(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages } {
+priv fn body(pages: cache.Loading<Key, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages } {
     std.text.from_utf8_lossy(page(pages, path, now_ns, { _ => false }).body.as_bytes())
 }
 
@@ -83,9 +87,15 @@ test "random paths push out few of the pages that are visited often" {
     }
 }
 
-priv fn known_after(known: Known, pages: cache.Loading<str, Kept, Kept>, path: str) -> bool needs { Pages } {
-    known_update(known, path, visit(pages, path, 0, { _ => false }))
-    known_has(known, std.bytes.of_str(path)[..])
+test "where a path is kept depends on the secret" {
+    let other = key(std.crypto.SipKey.from_bytes([2; 16]), "/a")
+    assert std.Hash.hash(of("/a")) == std.Hash.hash(of("/a"))
+    assert std.Hash.hash(of("/a")) != std.Hash.hash(other)
+}
+
+priv fn known_after(known: Known, pages: cache.Loading<Key, Kept, Kept>, path: str) -> bool needs { Pages } {
+    known_update(known, of(path), visit(pages, of(path), 0, { _ => false }))
+    known_has(known, secret(), std.bytes.of_str(path)[..])
 }
 
 test "a renewal replaces a fresh copy, and a failed one leaves it" {
@@ -95,10 +105,10 @@ test "a renewal replaces a fresh copy, and a failed one leaves it" {
     defer down.release_atomic()
     provide { Counting(down) } {
         assert body(pages, "/a", 0) == "/a 1"
-        assert renew(pages, "/a", { => 1 })
+        assert renew(pages, of("/a"), { => 1 })
         assert body(pages, "/a", 1) == "/a 2"
         down.with { d => d.store(1, .SeqCst) }
-        assert !renew(pages, "/a", { => 2 })
+        assert !renew(pages, of("/a"), { => 2 })
         assert body(pages, "/a", 2) == "/a 2"
     }
 }
@@ -109,9 +119,9 @@ test "a render that began before a renewal does not replace it" {
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
     provide { Counting(down) } {
-        let first = pages.get("/a", 0, { p =>
-            let old = load(p)
-            assert renew(pages, p, { => 1 })
+        let first = pages.get(of("/a"), 0, { k =>
+            let old = load(k.path)
+            assert renew(pages, k, { => 1 })
             move old
         })?
         if move first is .Ok(copy) { std.sync.Shared.release(move copy) }
@@ -126,7 +136,7 @@ test "a visitor's failed render during a renewal does not replace the new copy" 
     defer down.release_atomic()
     provide { Counting(down) } {
         let first = true
-        assert renew(pages, "/a", { =>
+        assert renew(pages, of("/a"), { =>
             if first {
                 first = false
                 down.with { d => d.store(1, .SeqCst) }
@@ -150,15 +160,15 @@ test "only a page that was just served from a copy counts as known" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<str, bool>(10)?) }
+    let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<Key, bool>(10)?) }
     defer { let _ = std.sync.Mutex.into_inner(move known.paths) }
     provide { Counting(down) } {
         assert !known_after(known, pages, "/a")
         assert known_after(known, pages, "/a")
-        pages.invalidate("/a") // As if other pages had pushed it out.
+        pages.invalidate(of("/a")) // As if other pages had pushed it out.
         assert !known_after(known, pages, "/a")
         assert known_after(known, pages, "/a")
-        pages.invalidate("/a")
+        pages.invalidate(of("/a"))
         down.with { d => d.store(1, .SeqCst) }
         assert !known_after(known, pages, "/a")
         assert !known_after(known, pages, "/a")

@@ -38,7 +38,7 @@ curl -X POST -H "Authorization: Bearer $RENEW_KEY" http://localhost:8080/directo
 
 The answer comes after the render: 204 when the new copy is in place, 502 when the render failed and the old copy stays, 401 without the right key. It renews one path in one running copy of the service, so a backend asks every copy for every path that shows the change, or leaves the rest to `fresh_ns`. Send the requests one after another, because they use the same workers as first visits. Without a key nobody can renew a page.
 
-At most `max_pages` are kept. Pages that are visited often stay when somebody requests thousands of random paths. Each of those paths still costs one render, so limit the rate in front of the service if the render is expensive.
+At most `max_pages` are kept. Pages that are visited often stay when somebody requests thousands of random paths. Each of those paths still costs one render, so limit the rate in front of the service if the render is expensive. Paths chosen to slow down the lookup itself have no effect, because their place depends on a random secret of the running service.
 
 A page with status 200 carries an ETag made from its HTML. Browsers and CDNs may keep it, but ask each time and get a short 304 while it is the same. The ETag depends on the content alone, so copies of the service that rendered the same HTML agree on it. Veinlet does not let a CDN answer without asking: the CDN's copy would be old on top of the age of the kept copy, and nothing could replace it early.
 

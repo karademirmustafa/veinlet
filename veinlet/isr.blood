@@ -71,12 +71,23 @@ priv fn Kept.unchanged(k: Kept) -> http.Response {
     http.Response { status: 304, content_type: "", headers: k.headers.clone(), body: .Empty }
 }
 
+/// The cache looks up a page by a hash that anyone can compute. This one depends on a secret, so nobody
+/// can choose paths that all land in the same place and make every lookup slow.
+@derive(Eq)
+priv struct Key { path: str, hash: u64 }
+
+impl std.Hash for Key { fn hash(k: Key) -> u64 { k.hash } }
+
+priv fn key(secret: std.crypto.SipKey, path: str) -> Key {
+    Key { path: path.clone(), hash: secret.hash13(std.bytes.of_str(path)) }
+}
+
 priv fn load(path: str) -> std.Result<Kept, Kept> needs { Pages } {
     let page = Kept.from_response(Pages.render(path))
     if page.status >= 500 { .Err(page) } else { .Ok(page) }
 }
 
-priv fn open(config: IsrConfig) -> cache.Loading<str, Kept, Kept> fails { InvalidConfig } {
+priv fn open(config: IsrConfig) -> cache.Loading<Key, Kept, Kept> fails { InvalidConfig } {
     cache.Loading.new(cache.Loading.Config {
         max_entries: config.max_pages,
         policy: .TinyLfu,
@@ -95,11 +106,11 @@ priv struct Visit {
 }
 
 /// `has` tells whether the visitor already holds the copy with this ETag.
-priv fn visit(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> Visit needs { Pages } {
+priv fn visit(pages: cache.Loading<Key, Kept, Kept>, page: Key, now_ns: u64, has: str -> bool) -> Visit needs { Pages } {
     let rendered = false
-    let found = pages.get(path.clone(), now_ns, { p =>
+    let found = pages.get(page.clone(), now_ns, { k =>
         rendered = true
-        load(p)
+        load(k.path)
     }) catch { _ => return Visit { reply: http.Response.status(503), rendered, kept: false } }
     match move found {
         .Ok(copy) => {
@@ -112,12 +123,12 @@ priv fn visit(pages: cache.Loading<str, Kept, Kept>, path: str, now_ns: u64, has
 }
 
 /// Renders a page now and replaces its copy, or returns false and leaves the copy when that fails.
-priv fn renew(pages: cache.Loading<str, Kept, Kept>, path: str, now: () -> u64) -> bool needs { Pages } {
-    let .Ok(page) = load(path) else { return false }
+priv fn renew(pages: cache.Loading<Key, Kept, Kept>, page: Key, now: () -> u64) -> bool needs { Pages } {
+    let .Ok(fresh) = load(page.path) else { return false }
     for _ in 0u64..3 {
         // This also drops a render that began before the change and has not ended yet.
-        pages.invalidate(path.clone())
-        let stored = pages.get(path.clone(), now(), { _ => .Ok(page.clone()) }) catch { _ => return false }
+        pages.invalidate(page.clone())
+        let stored = pages.get(page.clone(), now(), { _ => .Ok(fresh.clone()) }) catch { _ => return false }
         // An error belongs to a visitor who came in between and started a render of their own.
         let .Ok(copy) = move stored else { continue }
         std.sync.Shared.release(move copy)
@@ -130,41 +141,43 @@ priv fn may_renew(key: str, token: Option<str>) -> bool {
     !key.is_empty() && token is .Some(t) && std.crypto.ct_eq(std.bytes.of_str(t), std.bytes.of_str(key))
 }
 
-priv layer Isr(pages: cache.Loading<str, Kept, Kept>, known: std.sync.Shared<Known>, renew_key: str): http.WorkerHandler needs { Pages, std.sys.Clock } {
+priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Known>, secret: std.crypto.SipKey, renew_key: str): http.WorkerHandler needs { Pages, std.sys.Clock } {
     // One at a time, so an older renewal never replaces a newer one.
     let turn: std.sync.Mutex<()> = std.sync.Mutex.new(())
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
+        let page = key(secret, path)
         if req.method() == .Post {
             if !may_renew(renew_key, req.bearer()) { return .Reply(http.Response.status(401).with_header("WWW-Authenticate", "Bearer")) }
-            let renewed = turn.with { _ => renew(pages, path, { => std.sys.Clock.now() }) }
+            let renewed = turn.with { _ => renew(pages, page, { => std.sys.Clock.now() }) }
             return .Reply(http.Response.status(if renewed { 204 } else { 502 }))
         }
-        let v = visit(pages, path, std.sys.Clock.now(), { etag =>
+        let v = visit(pages, page, std.sys.Clock.now(), { etag =>
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
         })
-        known.with { k => known_update(k, path, v) }
+        known.with { k => known_update(k, page, v) }
         .Reply(move v.reply)
     }
 }
 
 /// Paths whose last visit was served from a copy. The cache may have dropped one since, and its next
 /// render then holds up the kept pages. That render takes the path off the list, so it happens once.
-priv struct Known { paths: std.sync.Mutex<cache.Lru<str, bool>> }
+priv struct Known { paths: std.sync.Mutex<cache.Lru<Key, bool>> }
 
-priv fn known_has(k: Known, raw: [u8]) -> bool {
+priv fn known_has(k: Known, secret: std.crypto.SipKey, raw: [u8]) -> bool {
     let path = std.bytes.to_str(raw) catch { _ => return false }
-    k.paths.with { p => p.promote(path) }
+    let page = key(secret, path)
+    k.paths.with { p => p.promote(page) }
 }
 
-priv fn known_update(k: Known, path: str, v: Visit) {
+priv fn known_update(k: Known, page: Key, v: Visit) {
     k.paths.with { p =>
-        if v.kept && !v.rendered { let _ = p.put(path.clone(), true) } else { let _ = p.remove(path) }
+        if v.kept && !v.rendered { let _ = p.put(page.clone(), true) } else { let _ = p.remove(page) }
     }
 }
 
 /// Gives kept pages a worker of their own, so visitors who wait for a first render do not delay them.
-priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.Shared<Known>): http.WorkerLane needs { http.SseHub } {
+priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.Shared<Known>, secret: std.crypto.SipKey): http.WorkerLane needs { http.SseHub } {
     fn is_active() -> bool { true }
     fn is_closed() -> bool {
         provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.is_closed() }
@@ -182,7 +195,7 @@ priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.
         provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.release_reactor(reactor_id) }
     }
     fn try_submit(reactor_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move body: http.CompletedBody) -> std.Result<(), (http.Overloaded, http.Request)> {
-        let pool = if req.method() != .Post && known.with({ k => known_has(k, req.path()) }) { kept.share() } else { first.share() }
+        let pool = if req.method() != .Post && known.with({ k => known_has(k, secret, req.path()) }) { kept.share() } else { first.share() }
         defer pool.release()
         provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
     }
@@ -211,11 +224,12 @@ pub fn server_config(default_port: u16) -> http.ServerConfig needs { std.sys.Env
 /// Serves `http.App` until SIGINT or SIGTERM arrives. Pages render on worker threads, so a slow backend does
 /// not hold up routes without the `.Worker` plan.
 pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
-    needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.tasks.Tasks }
+    needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Random, std.tasks.Tasks }
     fails { std.sys.IoError, http.RouteConflict, InvalidConfig }
 {
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer signals.close() ?? ()
+    let secret = std.crypto.SipKey.random() catch { e => fail std.sys.io(.Other { code: e.code }, "random key") }
     let pages = open(isr)?
     defer pages.release()
     let workers = first_workers(isr.workers, isr.streams, http.WorkerPool.max_workers())?
@@ -224,18 +238,18 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     // One is enough, because a kept page only has to be copied.
     let kept = http.WorkerPool.new(http.WorkerConfig { workers: 1 }) catch { _ => fail InvalidConfig {} }
     defer kept.release()
-    let paths = cache.Lru.new<str, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
+    let paths = cache.Lru.new<Key, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
     let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths) })
     defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
     let flights = flights_new()
     defer flights_release(move flights)
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
-    provide { http.SseHub.None, Isr(pages, known, isr.renew_key) } {
+    provide { http.SseHub.None, Isr(pages, known, secret, isr.renew_key) } {
         scope {
             let renderers = fork { pool.run() }
             let copier = fork { kept.run() }
-            let refresher = fork { pages.run_refresher({ => std.sys.Clock.now() }, { p => load(p) }) }
+            let refresher = fork { pages.run_refresher({ => std.sys.Clock.now() }, { k => load(k.path) }) }
             let streams = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
             for _ in 0..isr.streams {
                 streams.push_linear(fork { flights.with { f => finish_pages(f, { => handle.wake() }) } })
@@ -250,7 +264,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
                 copier.join_ok()
                 refresher.join_ok()
             }
-            provide { Lanes(pool, kept, known), http.PipeLane.None, http.Ticker.None, Streaming(flights, isr.streams) } {
+            provide { Lanes(pool, kept, known, secret), http.PipeLane.None, http.Ticker.None, Streaming(flights, isr.streams) } {
                 bound.run_on_signals(signals)?
             }
         }
