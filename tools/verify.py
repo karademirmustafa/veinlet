@@ -252,9 +252,11 @@ def check_stream(port, api_port):
     expect("readable without the API", b'<p role="alert">The list is not available.' in rest(begin()[1]), True)
 
 
-class SecureApi(BaseHTTPRequestHandler):
+class ListApi(BaseHTTPRequestHandler):
+    addresses = [ADDED]
+
     def do_GET(self):
-        body = json.dumps([ADDED]).encode()
+        body = json.dumps(self.addresses).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -274,7 +276,7 @@ def check_https(folder):
                     "-keyout", key, "-out", cert], check=True, stdout=sys.stderr, timeout=30)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(cert, key)
-    with ThreadingHTTPServer(("127.0.0.1", 0), SecureApi) as api, ThreadPoolExecutor() as pool:
+    with ThreadingHTTPServer(("127.0.0.1", 0), ListApi) as api, ThreadPoolExecutor() as pool:
         api.socket = tls.wrap_socket(api.socket, server_side=True)
         pool.submit(api.serve_forever)
         try:

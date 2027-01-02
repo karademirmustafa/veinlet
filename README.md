@@ -65,6 +65,8 @@ During an update, a visitor can have the HTML of one version and reach a server 
 
 A server that cannot add its files does not start, so the old version keeps running. A restart of a version whose files are already there only needs to read them. Choose a folder that answers quickly: while a server reads from it, its other visitors wait.
 
+To replace a server without losing a request, start the new one, wait for its `/healthz`, send new requests only to it, wait until the old one has answered its own, and then stop the old one. `tools/test_update.py` does this with an API that already sends a field the pages do not know.
+
 We compared this with copying the last version's file into the next image. That needs no shared folder, but covers only one direction: the servers that still run the old version cannot know the new file.
 
 ## Read the log
@@ -245,9 +247,10 @@ python3 tools/verify.py .blood-toolchain/blood
 python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 python3 tools/test_backends.py .blood-toolchain/blood
+python3 tools/test_update.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 

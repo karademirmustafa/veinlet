@@ -29,6 +29,7 @@ jobs:
       - run: python3 tools/test_dev.py .blood-toolchain/blood
       - run: python3 tools/test_skill.py .blood-toolchain/blood
       - run: python3 tools/test_backends.py .blood-toolchain/blood
+      - run: python3 tools/test_update.py .blood-toolchain/blood
       - if: runner.os == 'Linux'
         run: python3 tools/test_browser.py .blood-toolchain/blood
   images:
