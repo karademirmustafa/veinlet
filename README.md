@@ -220,6 +220,8 @@ sh check.sh
 rm -rf ../veinlet-new
 ```
 
+`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`.
+
 Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
 ## Use it with a coding agent

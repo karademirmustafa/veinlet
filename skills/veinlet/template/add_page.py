@@ -28,7 +28,10 @@ def main(name):
     # With only the name, a page called `tests` would count as a file of tests, which a build leaves out.
     title = name.replace("-", " ").capitalize()
     page = SITE / f"{ident}_page.blood"
-    texts = {file: (SITE / file).read_text(encoding="utf-8") if (SITE / file).exists() else "" for file in ("main.blood", "layout.blood")}
+    try:
+        texts = {file: (SITE / file).read_text(encoding="utf-8") for file in ("main.blood", "layout.blood")}
+    except FileNotFoundError as error:
+        raise SystemExit(f"{error.filename} is missing. Every page needs it.")
     if page.exists() or f'"/{name}"' in texts["main.blood"]:
         raise SystemExit(f"/{name} exists already.")
     routes = [int(n) for n in re.findall(r"^priv const \w+: u32 = (\d+)$", texts["main.blood"], re.M)]
@@ -41,6 +44,8 @@ def main(name):
             ("main.blood", "in `match path` of `render`", r"^        match path \{\n", f'            "/{name}" => {ident}_page(),'),
             ("layout.blood", "in `navigation`", r'(?:^        \("/[^"]*", "[^"]*"\),\n)+', f'        ("/{name}", "{title}"),')):
         text = texts[file]
+        if file == "layout.blood" and f'"/{name}"' in text:
+            continue  # Somebody added the link before, perhaps with another name.
         places = list(re.finditer(after, text, re.M))
         if len(places) == 1:
             texts[file] = text[:places[0].end()] + line + "\n" + text[places[0].end():]
@@ -48,8 +53,7 @@ def main(name):
             missing.append(f"site/{file}, {place}:\n{line}")
     page.write_text(PAGE.replace("NAME", name).replace("IDENT", ident).replace("TITLE", title), encoding="utf-8")
     for file, text in texts.items():
-        if text:
-            (SITE / file).write_text(text, encoding="utf-8")
+        (SITE / file).write_text(text, encoding="utf-8")
     if missing:
         raise SystemExit("\n".join([f"site/{page.name} is ready, but other files have changed too much. Add to", *missing]))
     print(f"/{name} is in site/{page.name}. Run sh check.sh.")
