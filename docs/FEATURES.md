@@ -4,7 +4,9 @@ Reviewed on 2027-01-02. Veinlet should offer what people know from comparable fr
 
 **Result** · All ways to render are there and tested. Missing for most sites are pages with a visitor's own data and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
-## Compared with
+[Ready parts](PARTS.md), such as a dialog or a date field, have a list of their own.
+
+
 
 | Framework | Why | Read |
 |---|---|---|
