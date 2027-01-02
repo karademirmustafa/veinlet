@@ -98,7 +98,7 @@ fn forward(browser: std.os.Fd, move head: Head, mut rx: std.bytes.Bytes, page: u
 
 /// Pages without an island often allow no script, and of two rules with one name only the first counts.
 fn allowing_reload(policy: str) -> str {
-    let rules = [std.text.trim(rule).to_str() for rule in policy.split(";")]
+    let rules = [std.text.trim(rule).clone() for rule in policy.split(";")]
     for name in ["script-src", "connect-src"] {
         if rules.find_index({ r => r.starts_with("$name ") }) is .Some(i) {
             if !rules[i].contains("'self'") { rules[i].push(" 'self'") }
@@ -106,7 +106,7 @@ fn allowing_reload(policy: str) -> str {
             rules.push("$name 'self'")
         }
     }
-    rules.join("; ")
+    std.text.join(rules, "; ")
 }
 
 /// The end of the connection ends the body.
