@@ -1,7 +1,7 @@
 namespace veinlet
 
 test "the address changes with the bytes, and disk changes do not reach an address" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
         std.sys.write_text("a.wasm", "one")?
         let one = Asset.read("a.wasm", "page.wasm", "application/wasm")?
         std.sys.write_text("a.wasm", "two")?
@@ -13,7 +13,7 @@ test "the address changes with the bytes, and disk changes do not reach an addre
 }
 
 test "a file that gzip would not shrink is sent as it is" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
         std.sys.write_text("a.txt", "one")?
         let a = Asset.read("a.txt", "a.txt", "text/plain")?
         let raw = std.bytes.Bytes.new()
@@ -27,10 +27,18 @@ test "a file that gzip would not shrink is sent as it is" {
 }
 
 test "a store repairs a file that differs" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
         let store = Store.open("store")?
         std.sys.write_text("store/a.2.js", "half")?
         store.add_named("a.2.js", b"half and half")?
         assert std.sys.Fs.read("store/a.2.js")? == std.bytes.of_str("half and half")
+    }
+}
+
+test "during development nothing is compressed" {
+    provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from([("VEINLET_DEV", "1")])?) } {
+        std.sys.write_text("a.txt", std.text.repeat("a", 1000))?
+        let a = Asset.read("a.txt", "a.txt", "text/plain")?
+        assert a.gzip == a.bytes
     }
 }

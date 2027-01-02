@@ -201,7 +201,7 @@ def restart(project, name, running):
     if healthy(port):
         return f"{name}: port {port} is used by another program"
     running[name] = server = subprocess.Popen(
-        [project.root / project.target / name], cwd=project.root, env={**os.environ, "PORT": str(port), "VEINLET_TARGET": project.target})
+        [project.root / project.target / name], cwd=project.root, env={**os.environ, "PORT": str(port), "VEINLET_TARGET": project.target, "VEINLET_DEV": "1"})
     deadline = time.monotonic() + 5
     while not healthy(port):
         if server.poll() is not None or time.monotonic() > deadline:
