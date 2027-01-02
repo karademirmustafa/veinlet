@@ -12,7 +12,7 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/assets/{name}", ASSET)?
         b.add(.Get, "/healthz", HEALTH)?
-        b.add_with_plan(.Post, "/", PLAIN_FORM, .Discard {})?
+        b.add(.Post, "/", PLAIN_FORM)?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
