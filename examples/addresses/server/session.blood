@@ -34,7 +34,7 @@ priv fn forget(move reply: http.Response, links: Links) -> http.Response {
 
 /// The answer to a form that the API refused for want of a session.
 priv fn sign_in_first(links: Links) -> http.Response {
-    forget(problem_page(401, "Nothing was saved", "You are not signed in, or your session is over.", SESSION_PATH, "Sign in"), links)
+    forget(problem_page(401, "Nothing was saved", "You are not signed in, or your session is over.", .English, SESSION_PATH, "Sign in"), links)
 }
 
 priv fn session_page(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
