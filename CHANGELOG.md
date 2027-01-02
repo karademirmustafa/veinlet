@@ -35,7 +35,7 @@ Then run `veinlet new my-site`, and `veinlet dev` in that folder. [Start your ow
 - Any backend that speaks HTTP. Until you have one, `veinlet dev` answers from a file with samples.
 - A Dockerfile and a GitHub workflow in each new project.
 
-Tested on Linux x86-64 and on macOS with Apple silicon. The Linux arm64 program is built and tried there, but not by all tests. Needs macOS 15, or a Linux with glibc 2.34 such as Debian 12, or newer.
+Tested on Linux x86-64 and on macOS with Apple silicon. The Linux arm64 program is built and tried there, but not by all tests. Needs macOS 15, or a Linux with glibc 2.36 such as Debian 12, or newer.
 
 ### Missing until 0.1.0
 
