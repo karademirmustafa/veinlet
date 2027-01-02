@@ -6,6 +6,20 @@ Web pages in Blood for any backend that speaks HTTP. The page and the backend ar
 
 Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood team's own experimental web framework, pinned to one commit. Nothing from it is copied or rewritten here. [Blood Boot](https://github.com/karademirmustafa/blood-boot) explores the backend side of the same idea. Neither project needs the other.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/example-dark.png">
+  <img src="docs/example-light.png" width="420" alt="The example: a form with a street and a city, and three saved addresses below it">
+</picture>
+
+See this example run, with Git and Docker:
+
+```sh
+git clone --depth 1 https://github.com/karademirmustafa/veinlet.git && cd veinlet
+docker compose up --build
+```
+
+Open <https://localhost>. The browser warns, because the certificate [is made on your machine](#deploy-it). Or [start your own project](#start-your-own-project).
+
 ## Rendering modes
 
 | Mode | Status |
