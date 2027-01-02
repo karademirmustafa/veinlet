@@ -75,6 +75,8 @@ def main(compiler, oha, limit=None):
         running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
         for n in range(ADDRESSES):
             expect("add", request(api_port, "POST", "/v1/addresses", {"street": f"{n} Main St", "city": "Ankara"})[0], 201)
+        for _ in range(3):  # The crowd then finds the page in memory. Only 64 may wait for its first render.
+            request(page_port, "GET", "/directory")
         home = request(page_port, "GET", "/")[2].decode()
         with_list = len(request(page_port, "GET", "/", **{"Accept-Encoding": "gzip"})[2])
         paths = {"with_list": "/", "kept": "/directory", "file": re.search(r"/assets/page\.\w+\.wasm", home)[0]}
