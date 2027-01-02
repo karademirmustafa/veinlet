@@ -6,6 +6,7 @@ Package {
     caps: [.Fs, .Stdio]
     deps: [
         Dep { name: "address_contract" }
+        Dep { name: "md", source: .Blood }
         Dep {
             name: "web"
             source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web" }

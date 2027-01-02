@@ -9,7 +9,6 @@ priv struct Post {
     blocks: Vec<web.docs.Block>
 }
 
-/// `line` is 0 when the whole file is meant.
 @derive(Eq, Show)
 priv struct BadPost {
     file: str
@@ -18,12 +17,13 @@ priv struct BadPost {
 }
 
 /// Newest first.
-priv fn read_posts(folder: str) -> Vec<Post> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, BadPost } {
+priv fn read_posts(folder: str) -> Vec<Post> needs { std.sys.Fs } fails { std.sys.IoError, BadPost } {
     let posts: Vec<Post> = []
     for entry in std.sys.Fs.list(folder)? {
         let .Ok(name) = try std.text.strip_suffix(entry.name, ".md") else { continue }
         let file = "$folder/${entry.name}"
-        posts.push(read_post(file, name, std.sys.Fs.read_text(file)?)?)
+        let text = std.text.from_utf8(std.sys.Fs.read(file)?) catch { _ => fail bad(file, 1, "Save it as UTF-8.") }
+        posts.push(read_post(file, name, text)?)
     }
     posts.sort_by_key { p => (p.date.clone(), p.path.clone()) }
     posts.reverse()
@@ -31,8 +31,8 @@ priv fn read_posts(folder: str) -> Vec<Post> needs { std.sys.Fs } fails { std.sy
 }
 
 priv fn read_post(file: str, name: str, raw: str) -> Post fails { BadPost } {
-    if name.is_empty() || web.docs.slug_of(name) != name { fail bad(file, 0, "Name it with small letters, digits and single hyphens.") }
-    let text = raw.replace("\r\n", "\n")
+    if name.is_empty() || web.docs.slug_of(name) != name { fail bad(file, 1, "Name it with small letters, digits and single hyphens.") }
+    let text = "${raw.replace("\r\n", "\n")}\n"
     let (title, description, date) = ("", "", "")
     let (n, body) = (0u64, 0u64)
     for line in text.lines() {
@@ -45,39 +45,72 @@ priv fn read_post(file: str, name: str, raw: str) -> Post fails { BadPost } {
         } else {
             let .Ok(colon) = try line.find(": ") else { fail bad(file, n, "Write `name: value`.") }
             let value = line[(colon + 2)..].trim()
-            match line[..colon] {
-                "title" => title = value,
-                "description" => description = value,
+            let known = match line[..colon] {
+                "title" => std.mem.replace(mut title, value),
+                "description" => std.mem.replace(mut description, value),
                 "date" => {
                     if (try std.time.parse_date(value)) is .Err(_) { fail bad(file, n, "Write the date like 2027-01-31.") }
-                    date = value
+                    std.mem.replace(mut date, value)
                 },
                 other => fail bad(file, n, "There is no `$other`. Use title, date and description."),
             }
+            if !known.is_empty() { fail bad(file, n, "This is there twice.") }
         }
     }
     if body == 0 { fail bad(file, n, "The header has no end. Close it with `---`.") }
-    for (name, missing) in [("title", title.is_empty()), ("date", date.is_empty()), ("description", description.is_empty())] {
-        if missing { fail bad(file, body, "The header needs a $name.") }
+    for (field, missing) in [("title", title.is_empty()), ("date", date.is_empty()), ("description", description.is_empty())] {
+        if missing { fail bad(file, body, "The header needs a $field.") }
     }
-    check_body(file, text, body)?
+    if problem(text) is .Some((line, why)) { fail bad(file, line, why) }
     match try web.docs.parse(name, text) {
         .Ok(page) => Post { path: "/posts/$name", title, description, date, blocks: page.blocks.clone() },
         .Err(e) => fail bad(file, e.line, e.why),
     }
 }
 
-/// blood-web's parser leaves pictures out and draws `#` as a small heading, both without a word.
-priv fn check_body(file: str, text: str, after: u64) fails { BadPost } {
-    let (n, in_code) = (0u64, false)
-    for line in text.lines() {
-        n += 1
-        if n <= after { continue }
-        if line.trim().starts_with("```") { in_code = !in_code }
-        if in_code { continue }
-        if line.starts_with("# ") { fail bad(file, n, "The title is the only heading of the first level. Start with `##`.") }
-        if line.contains("![") { fail bad(file, n, "Pictures are not supported in Markdown.") }
+/// The line and reason of the first thing that blood-web would leave out or draw as something else, without a word.
+priv fn problem(text: str) -> Option<(u64, str)> {
+    let .Ok(end) = try text.find("\n---\n") else { return .None }
+    let start = end + 5
+    let found: Option<(u64, str)> = .None
+    md.parse_events(text[start..], .Gfm) { batch, mut inlines =>
+        for i in 0..batch.events.len() {
+            if found is .Some(_) { return }
+            let why = match batch.events[i] {
+                .Raw { .. } => "HTML is not supported.",
+                .Heading { level: 1, .. } => "The title is the only heading of the first level. Start with `##`.",
+                .Item { task: .Unchecked | .Checked, .. } => "Checkboxes are not supported.",
+                .Heading { text: span, .. } | .Para { text: span, .. } | .Table { text: span, .. } => problem_in(span.slice(batch.text), mut inlines),
+                _ => "",
+            }
+            if !why.is_empty() {
+                let line = line_at(text, start + batch.sources[i].start)
+                found = .Some((line, why.clone()))
+            }
+        }
     }
+    found
+}
+
+priv fn line_at(text: str, at: u64) -> u64 {
+    let line: u64 = 1
+    for byte in std.bytes.of_str(text)[..at] { if byte == '\n' { line += 1 } }
+    line
+}
+
+priv fn problem_in(text: [u8], mut inlines: md.Inlines) -> str {
+    for mark in ["[!NOTE]", "[!TIP]", "[!WARNING]"] {
+        if text.starts_with(std.bytes.of_str(mark)) && text.len() > mark.len() && text[mark.len()] != '\n' { return "Put the text below `$mark`." }
+    }
+    let why = ""
+    inlines.parse(text) { part =>
+        match part {
+            .Image { .. } => why = "Pictures are not supported.",
+            .Open { tag: .Del } => why = "Crossed out text is not supported.",
+            _ => {},
+        }
+    }
+    why
 }
 
 priv fn bad(file: str, line: u64, why: str) -> BadPost { BadPost { file: file.clone(), line, why: why.clone() } }
@@ -128,21 +161,48 @@ test "a post becomes a page, and the newest is listed first" {
 
 test "a mistake names the file and the line" {
     for (text, line) in [
-        ("", 0u64),
+        ("", 1u64),
         ("Hello", 1),
-        ("---\ntitle: One\n", 2),
+        ("---\ntitle: One\n", 3),
         ("---\ntitle One\n---\n", 2),
         ("---\nauthor: Ada\n---\n", 2),
+        ("---\ntitle: One\ntitle: Two\n---\n", 3),
         (HEADER.replace("2027-01-02", "2027-02-30"), 3),
+        (HEADER.replace("2027-01-02", "2027-1-2"), 3),
         (HEADER.replace("date: 2027-01-02\n", ""), 4),
-        ("${HEADER}Text\n# Big\n", 7),
-        ("${HEADER}![A picture](a.png)\n", 6),
+        ("${HEADER}Text\n\n# Big\n", 8),
+        ("${HEADER}Big\n===\n", 6),
+        ("${HEADER}Text\n\n- One ![A picture](a.png)\n", 8),
+        ("${HEADER}```x``` is code\n\n![A picture](a.png)\n", 8),
+        ("${HEADER}````\n```\n````\n\n| ![A](a.png) |\n|---|\n", 10),
+        ("${HEADER}<div>\nText\n</div>\n", 6),
+        ("${HEADER}> [!NOTE] Text\n", 6),
+        ("${HEADER}- [x] Done\n", 6),
+        ("${HEADER}~~Old~~\n", 6),
     ] {
         match try read_post("posts/a.md", "a", text) {
-            .Ok(_) => assert false,
-            .Err(e) => assert e.file == "posts/a.md" && e.line == line,
+            .Ok(_) => assert "$text has no mistake" == "",
+            .Err(e) => assert "$text: ${e.file}:${e.line}" == "$text: posts/a.md:$line",
         }
     }
     assert (try read_post("posts/A b.md", "A b", HEADER)) is .Err(_)
-    assert (try read_post("posts/a.md", "a", "$HEADER```\n# A comment\n```\n")) is .Ok(_)
+}
+
+test "what only looks like a mistake is fine" {
+    for text in ["```\n# A comment\n```\n", "~~~\n![\n~~~\n", "`![` and `<div>`\n", "> [!NOTE]\n> Text\n", ""] {
+        assert read_post("posts/a.md", "a", "$HEADER$text")?.title == "One <b>"
+    }
+    assert read_post("posts/a.md", "a", HEADER.trim())?.title == "One <b>"
+}
+
+test "a file that is not text is named" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("posts")?
+        std.sys.Fs.write("posts/a.md", [0xFF])?
+        let file = try { let _ = read_posts("posts")?; "" } catch {
+            BadPost { file, .. } => file.clone(),
+            _ => "",
+        }
+        assert file == "posts/a.md"
+    }
 }
