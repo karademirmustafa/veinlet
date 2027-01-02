@@ -125,12 +125,10 @@ target/boot-api migrate
 target/boot-api      # port 8081, in place of the example API
 ```
 
-It takes the [variables](#deploy-it) of the example API, and `HOST=0.0.0.0` to accept other machines. Without `DATABASE_PATH` it uses a file of its own, `boot-api.db`. Four things had to be written in the service, because `@derive(http.Api)` and Blood Boot do not do them yet:
+It takes the [variables](#deploy-it) of the example API, and `HOST=0.0.0.0` to accept other machines. Without `DATABASE_PATH` it uses a file of its own, `boot-api.db`. Two things had to be written in the service, because `@derive(http.Api)` and Blood Boot do not do them yet:
 
-- Allow the page's origin to call the API.
 - Refuse a body that is not declared as JSON, so that an old browser cannot send one from another website without asking.
 - Send the contract's error with its details, through `http.Answered`. The page would otherwise only say that the address did not save.
-- Log why the database failed.
 
 ### With a backend in another language
 

@@ -459,7 +459,7 @@ def check_api(port, origin):
         "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"})
     expect("preflight origin", headers["Access-Control-Allow-Origin"], origin)
     expect("preflight method", "POST" in headers["Access-Control-Allow-Methods"], True)
-    expect("preflight header", headers["Access-Control-Allow-Headers"], "Content-Type")
+    expect("preflight header", headers["Access-Control-Allow-Headers"].lower(), "content-type")
     status, headers, _ = request(port, "POST", "/v1/addresses", MAIN_ST, Origin="http://other.test")
     expect("other website", (status, headers["Access-Control-Allow-Origin"]), (403, None))
     expect("not JSON", request(port, "POST", "/v1/addresses", MAIN_ST, "text/plain")[0], 415)
