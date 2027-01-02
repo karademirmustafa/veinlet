@@ -69,6 +69,18 @@ To replace a server without losing a request, start the new one, wait for its `/
 
 We compared this with copying the last version's file into the next image. That needs no shared folder, but covers only one direction: the servers that still run the old version cannot know the new file.
 
+## Read the log
+
+`veinlet.serve` tells `std.Log` about each request and each render of a kept page. The application decides where that goes: `std.Log.Null` drops it, `log.Stderr` from Blood's `log` package writes it, and `otel.http.LogSink` sends it to OpenTelemetry. The example writes JSON, and adds why a page has no list:
+
+```json
+{"ts":"2027-01-02T02:11:55.333941456Z","level":"error","kind":"event","msg":"no list","fields":{"path":"/directory","cause":"GET http://localhost:9/v1/addresses: connect: 127.0.0.1:9: Connection refused"}}
+{"ts":"2027-01-02T02:11:55.333958108Z","level":"error","kind":"event","target":"veinlet","msg":"render","fields":{"path":"/directory","status":503,"ms":0}}
+{"ts":"2027-01-02T02:11:55.33397323Z","level":"error","kind":"event","target":"veinlet","msg":"request","fields":{"path":"/directory","status":503,"ms":1}}
+```
+
+A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time ends when the answer is ready, or for a streamed page when its last part was sent or the visitor left. Veinlet adds a `cause` when it refuses a request because it is too busy, when a page has no copy to serve, and when a streamed page is cut off. Requests that Blood refuses itself have no line, such as a malformed one or one with a body that is too large. `log.Filter.By` can drop events by level or target.
+
 ## The example
 
 An address list in `examples/addresses`:

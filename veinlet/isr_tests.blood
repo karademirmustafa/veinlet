@@ -14,11 +14,11 @@ priv fn secret() -> std.crypto.SipKey { std.crypto.SipKey.from_bytes([1; 16]) }
 
 priv fn of(path: str) -> Key { key(secret(), path) }
 
-priv fn page(pages: cache.Loading<Key, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> http.Response needs { Pages } {
+priv fn page(pages: cache.Loading<Key, Kept, Kept>, path: str, now_ns: u64, has: str -> bool) -> http.Response needs { Pages, std.Log, std.sys.Clock } {
     visit(pages, of(path), now_ns, has).reply
 }
 
-priv fn body(pages: cache.Loading<Key, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages } {
+priv fn body(pages: cache.Loading<Key, Kept, Kept>, path: str, now_ns: u64) -> str needs { Pages, std.Log, std.sys.Clock } {
     std.text.from_utf8_lossy(page(pages, path, now_ns, { _ => false }).body.as_bytes())
 }
 
@@ -28,7 +28,7 @@ test "a page is kept while it is fresh, and each path has its own" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         assert body(pages, "/a", 0) == "/a 1"
         assert body(pages, "/a", 99) == "/a 1"
         assert body(pages, "/b", 99) == "/b 2"
@@ -42,7 +42,7 @@ test "a visitor who holds the current copy gets a 304 without a body" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         let same = page(pages, "/a", 0, { _ => true })
         assert same.status == 304 && same.body.as_bytes().is_empty()
         assert same.headers.contains("ETag: \"") && same.headers.contains("Cache-Control: no-cache")
@@ -57,7 +57,7 @@ test "a failure keeps the good copy, and is not repeated before retry_ns" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         assert body(pages, "/a", 0) == "/a 1"
         down.with { d => d.store(1, .SeqCst) }
         assert body(pages, "/a", 1_000_000) == "/a 1"
@@ -74,7 +74,7 @@ test "random paths push out few of the pages that are visited often" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         for _ in 0..3 {
             for n in 0..50 { let _ = body(pages, "/real/$n", 0) }
         }
@@ -93,7 +93,7 @@ test "where a path is kept depends on the secret" {
     assert std.Hash.hash(of("/a")) != std.Hash.hash(other)
 }
 
-priv fn known_after(known: Known, pages: cache.Loading<Key, Kept, Kept>, path: str) -> bool needs { Pages } {
+priv fn known_after(known: Known, pages: cache.Loading<Key, Kept, Kept>, path: str) -> bool needs { Pages, std.Log, std.sys.Clock } {
     known_update(known, of(path), visit(pages, of(path), 0, { _ => false }))
     known_has(known, secret(), std.bytes.of_str(path)[..])
 }
@@ -103,7 +103,7 @@ test "a renewal replaces a fresh copy, and a failed one leaves it" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         assert body(pages, "/a", 0) == "/a 1"
         assert renew(pages, of("/a"), { => 1 })
         assert body(pages, "/a", 1) == "/a 2"
@@ -118,7 +118,7 @@ test "a render that began before a renewal does not replace it" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         let first = pages.get(of("/a"), 0, { k =>
             let old = load(k.path)
             assert renew(pages, k, { => 1 })
@@ -134,7 +134,7 @@ test "a visitor's failed render during a renewal does not replace the new copy" 
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         let first = true
         assert renew(pages, of("/a"), { =>
             if first {
@@ -162,7 +162,7 @@ test "only a page that was just served from a copy counts as known" {
     defer down.release_atomic()
     let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<Key, bool>(10)?) }
     defer { let _ = std.sync.Mutex.into_inner(move known.paths) }
-    provide { Counting(down) } {
+    provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         assert !known_after(known, pages, "/a")
         assert known_after(known, pages, "/a")
         pages.invalidate(of("/a")) // As if other pages had pushed it out.
