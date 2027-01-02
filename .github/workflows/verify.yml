@@ -67,3 +67,22 @@ jobs:
           if [ "$path" = page.wasm ]; then path=$(curl -fsS http://localhost:8080/ | grep -o 'assets/page\.[0-9a-f]*\.wasm' | head -n 1); test -n "$path"; fi
           curl -fsS -o answer "http://localhost:8080/$path"
           if [ "${{ matrix.service }}" = page ]; then python3 -c 'import sys; sys.path.append("tools"); import verify; verify.check_size(len(open("answer", "rb").read()))'; fi
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tools/toolchain.py install .blood-toolchain
+      - run: .blood-toolchain/blood run static_site.main
+      - run: docker build --target site -t site .
+      - run: docker run -d -p 8080:8080 site
+      - run: npx --yes wrangler@4.177.0 pages dev target/site --port 8788 > wrangler.log 2>&1 &
+      - run: |
+          for port in 8080 8788; do
+            curl -fsS -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:$port
+            python3 tools/test_static.py http://localhost:$port
+          done
+      - if: failure()
+        run: cat wrangler.log
