@@ -28,9 +28,9 @@ pub fn moved(req: http.Request, moves: [Moved]) -> Option<http.Response> {
 }
 
 priv fn target_of(path: str, from: str, to: str) -> Option<str> {
-    let new_base = std.text.strip_suffix(to, "/*")
+    let new_base: Option<str> = if to.ends_with("/*") { .Some(to[..to.len() - 2].clone()) } else { .None }
     // What is already at its new place would be sent on for ever.
-    if path == to || (new_base is .Some(b) && !b.is_empty() && path.starts_with("$b/")) { return .None }
+    if path == to.split("?")[0] || (new_base is .Some(b) && !b.is_empty() && path.starts_with("$b/")) { return .None }
     let old_base = std.text.strip_suffix(from, "/*") ?? return if path == from { .Some(to.clone()) } else { .None }
     let rest = std.text.strip_prefix(path, "$old_base/") ?? return .None
     // Joined with a slash: behind a host alone, `.evil.example` would name another one.

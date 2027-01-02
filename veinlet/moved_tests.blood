@@ -12,7 +12,7 @@ priv layer Nothing: http.App {
             Moved { from: "/list", to: "/new?sort=name" },
             Moved { from: "/news/*", to: "https://news.example" },
             Moved { from: "/docs/*", to: "/docs/v2/*" },
-            Moved { from: "/help/*", to: "/help/start" },
+            Moved { from: "/help/*", to: "/help/start?from=old" },
         ]) ?? http.Response.status(404)
     }
 }
@@ -30,7 +30,7 @@ test "old addresses lead to the new ones, and a visitor cannot choose another si
             ("/news/@evil.example", 308, "https://news.example"),
             ("/docs/tea", 308, "/docs/v2/tea"),
             ("/docs/v2/tea", 404, ""),
-            ("/help/tea", 308, "/help/start"),
+            ("/help/tea", 308, "/help/start?from=old"),
             ("/help/start", 404, ""),
             ("/old/", 404, ""),
             ("/shop", 404, ""),
