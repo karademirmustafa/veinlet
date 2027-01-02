@@ -24,6 +24,8 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.sys
         }
     }
 
+    fn accepts_gzip(req: http.Request) -> bool { web.http.accepts_gzip(req) }
+
     fn finish(path: str) -> Vec<u8> {
         if path == "/" { home_finish(links) } else { cities_finish(links.api_internal_url) }
     }

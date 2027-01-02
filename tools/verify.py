@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -159,9 +160,9 @@ def check_home(port, api_port):
 
 def check_stream(port, api_port):
     """The heading arrives while the API is silent, and the rest when it answers or fails."""
-    def begin(method="GET"):
+    def begin(method="GET", **headers):
         client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        client.request(method, "/cities")
+        client.request(method, "/cities", headers=headers)
         response = client.getresponse()
         expect("streamed page", (response.status, response.headers.get_content_type()), (200, "text/html"))
         return client, response
@@ -177,6 +178,13 @@ def check_stream(port, api_port):
         expect("first part", response.read1().endswith(b"<main><h1>Cities</h1>"), True)
         answer(api, json.dumps([ADDED, {**ADDED, "id": 2, "street": "2"}, {**ADDED, "id": 3, "city": "<b>"}]).encode())
         expect("rest", b"<li>Ankara: 2</li><li>&lt;b&gt;: 1</li>" in rest(response), True)
+        client, response = begin(**{"Accept-Encoding": "gzip"})
+        expect("compressed", (response.headers["Content-Encoding"], response.headers["Vary"]), ("gzip", "Accept-Encoding"))
+        page = zlib.decompressobj(31)
+        expect("compressed first part", page.decompress(response.read1()).endswith(b"<main><h1>Cities</h1>"), True)
+        answer(api, json.dumps([ADDED]).encode())
+        expect("compressed rest", page.decompress(response.read()).endswith(b"<li>Ankara: 1</li></ul></main></body></html>"), True)
+        expect("end of the gzip file", (page.eof, page.unused_data), (True, b""))
         for _ in range(20):  # Each answer comes at another moment of the server's loop.
             client, response = begin()
             answer(api, b"[]")

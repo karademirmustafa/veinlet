@@ -5,6 +5,8 @@ namespace veinlet
 priv const MAX_QUEUED: u64 = 64
 /// Blood closes a connection with more than 256 KiB waiting.
 priv const MAX_CHUNK: u64 = 32_768
+/// The size of an uncompressed block has 16 bits.
+priv const MAX_STORED: u64 = 65_535
 
 pub struct Start {
     pub head: http.ResponseHead
@@ -20,7 +22,10 @@ priv struct Flight {
     finished: bool = false
 }
 
-priv struct Job { id: u64, path: str }
+/// What the end of a gzip file needs to know about the first part.
+priv struct Zipped { crc: u32, len: u64 }
+
+priv struct Job { id: u64, path: str, zipped: Option<Zipped> }
 
 priv struct Flights {
     open: std.sync.Mutex<Map<u64, Flight>>
@@ -45,20 +50,48 @@ priv fn flights_release(move flights: std.sync.Shared<Flights>) {
     }
 }
 
-/// False when too many visitors wait already.
-priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64) -> bool {
-    let body = std.bytes.Bytes.from_vec(start.first.clone())
+/// The first part as it is, in a gzip file that `zip_rest` continues. `std.compress` has no way to
+/// send what it has compressed so far, and browsers read only the first of several files in a row.
+priv fn zip_first(first: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([0x1fu8, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255][..])
+    out.push_byte(0) // One uncompressed block, and it is not the last.
+    let len = first.len().to_u16()
+    out.push_u16_le(len)
+    out.push_u16_le(~len)
+    out.push_bytes(first)
+    out
+}
+
+priv fn zip_rest(first: Zipped, rest: [u8]) -> Vec<u8> {
+    // Between its header of 10 bytes and its end of 8, this is a list of blocks with a last one.
+    let file = std.compress.gzip.compress_level(rest, 4)
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(file[10..file.len() - 8])
+    out.push_u32_le(std.hash.crc32_from(first.crc, rest))
+    out.push_u32_le((first.len + rest.len()).to_u32())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv enum TakeOff { Full, Plain, Gzip }
+
+/// `.Full` when too many visitors wait already.
+priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzip: bool = false) -> TakeOff {
     if start.otherwise is .Some(rest) && f.loading.load(.SeqCst) >= streams {
+        let body = std.bytes.Bytes.from_vec(start.first.clone())
         body.push_bytes(rest[..])
         f.open.with { o => let _ = o.put(id, Flight { body: body.clone(), finished: true }) }
-        return true
+        return .Plain
     }
+    let zip = gzip && start.first.len() <= MAX_STORED
+    let body = if zip { zip_first(start.first[..]) } else { std.bytes.Bytes.from_vec(start.first.clone()) }
+    let zipped: Option<Zipped> = if zip { .Some(Zipped { crc: std.hash.crc32(start.first[..]), len: start.first.len() }) } else { .None }
     f.open.with { o => let _ = o.put(id, Flight { body: body.clone() }) }
     let _ = f.loading.fetch_add(1, .SeqCst)
-    if f.jobs.try_send(Job { id, path: path.clone() }) is .Ok(()) { return true }
+    if f.jobs.try_send(Job { id, path: path.clone(), zipped }) is .Ok(()) { return if zip { .Gzip } else { .Plain } }
     let _ = f.loading.fetch_sub(1, .SeqCst)
     land(f, id)
-    false
+    .Full
 }
 
 priv fn land(f: Flights, id: u64) {
@@ -84,7 +117,8 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages } {
         let job = f.jobs.recv() catch { _ => return }
         defer { let _ = f.loading.fetch_sub(1, .SeqCst) }
         if !f.open.with({ o => o.contains(job.id) }) { continue }
-        let rest = Pages.finish(job.path)
+        let page = Pages.finish(job.path)
+        let rest = if job.zipped is .Some(first) { zip_rest(first, page[..]) } else { move page }
         f.open.with { o =>
             if o.remove(job.id) is .Some(flight) {
                 flight.body.push_bytes(rest[..])
@@ -103,11 +137,16 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if streams > 0 && (req.method() == .Get || req.method() == .Head) && (try std.bytes.to_str(req.path())) is .Ok(path) {
             if Pages.begin(path) is .Some(start) {
+                let gzip = Pages.accepts_gzip(req)
                 // Blood sends only the head to a HEAD request, so there is nothing to load.
-                if req.method() == .Get && !flights.with({ f => take_off(f, meta.request_id, path, start, streams) }) {
-                    return .Reply(http.Response.status(503).with_header("Retry-After", "1"))
+                let taken: TakeOff = if req.method() == .Head { .Plain } else { flights.with { f => take_off(f, meta.request_id, path, start, streams, gzip) } }
+                if taken is .Full { return .Reply(http.Response.status(503).with_header("Retry-After", "1")) }
+                let head = start.head.clone()
+                let _ = try {
+                    head.headers.set("Vary", "Accept-Encoding")?
+                    if taken is .Gzip { head.headers.set("Content-Encoding", "gzip")? }
                 }
-                return .Pull { head: move start.head, flight: http.FlightId.new(meta.request_id) }
+                return .Pull { head, flight: http.FlightId.new(meta.request_id) }
             }
         }
         .Reply(http.App.handle(mut req))
