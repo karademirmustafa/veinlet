@@ -510,7 +510,7 @@ On this connection, a first visit spends most of its time on the download, and t
 
 ### What the WebAssembly file contains
 
-Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`:
+Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`, before an update of blood-web that made the form 0.7 KB larger:
 
 | Island | Size | With gzip |
 |---|---|---|
@@ -558,7 +558,6 @@ More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the s
 ## Known gaps
 
 - Without [`ASSET_STORE`](#update-a-page), a browser can ask a copy of the new version for the WebAssembly file of the old one during an update. It gets a 404, never the wrong file, and the form does not start until the page is reloaded.
-- The page needs its own line to let the browser call another origin. blood-web assumes one server for both.
 
 ## Contribute
 

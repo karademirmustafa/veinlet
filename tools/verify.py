@@ -27,7 +27,7 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"]
-WASM_BYTES, WASM_LIMIT = 178_878, 180_000  # Update both when a larger download is worth it.
+WASM_BYTES, WASM_LIMIT = 179_620, 180_000  # Update both when a larger download is worth it.
 MAIN_ST = {"street": "1 Main St", "city": "Ankara"}
 ADDED = {"id": 1, **MAIN_ST}
 
@@ -113,8 +113,9 @@ def check_store(folder):
     link.symlink_to(store)
     ports, running, links = [free_port(), free_port()], [], []
     try:
-        refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(ports[0]), "PUBLIC_URL": "example.com"}, stderr=subprocess.DEVNULL, timeout=10)
-        expect("an origin without https", refused.returncode != 0, True)
+        for wrong in ({"PUBLIC_URL": "example.com"}, {"API_URL": "http://api.example; x"}):
+            refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(ports[0]), **wrong}, stderr=subprocess.DEVNULL, timeout=10)
+            expect(f"start with {wrong}", refused.returncode != 0, True)
         for port, home in zip(ports, (folder, folder / "next")):
             running.append(start(home / "page", port, ASSET_STORE=str(link)))
             links.append(island(request(port, "GET", "/")[2]))

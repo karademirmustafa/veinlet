@@ -97,6 +97,8 @@ priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig, veinlet.NotAPicture } {
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
         let api_url = without_slash(std.os.env("API_URL") ?? "http://localhost:8081")
+        // The policy of the pages would leave out such an address without a word, and the form could not reach the API.
+        if !web.runtime.is_valid_csp_source(api_url) { fail std.Malformed { at: 0 } }
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
         let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
