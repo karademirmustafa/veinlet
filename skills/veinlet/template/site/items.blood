@@ -20,7 +20,11 @@ pub fn init(move p: Props) -> State { State { api_url: move p.api_url, items: we
 pub fn on_mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) { load(mut s, mut c) }
 
 priv fn load(mut s: State, mut c: web.Cmds<Msg>) {
-    let list: web.Endpoint<(), Vec<contract.Item>> = web.Endpoint.get("${s.api_url}${contract.PATH}")
+    let list: web.Endpoint<(), Vec<contract.Item>> = web.Endpoint {
+        method: .Get,
+        path: "${s.api_url}${contract.PATH}",
+        timeout_ms: 10_000, // blood-web waits without end by default.
+    }
     s.items.load(list.request_empty(), mut c)
 }
 

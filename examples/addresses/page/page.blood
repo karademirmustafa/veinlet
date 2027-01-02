@@ -1,6 +1,9 @@
 /// The interactive part of the page. The server renders it once, then the browser takes over.
 namespace address_page
 
+/// blood-web waits without end by default.
+priv const TIMEOUT_MS: u32 = 10_000
+
 @derive(Default, web.Wire)
 pub struct Props {
     pub api_url: str
@@ -15,7 +18,7 @@ pub struct State {
     pub save: web.Mutation<address_contract.NewAddress, web.RpcError<address_contract.AddressError>>
     pub invalid: Option<address_contract.AddressError>
     pub sent: address_contract.NewAddress
-    /// Nobody knows whether the API stored `sent`, because the last try got no answer.
+    /// Nobody knows whether the API stored `sent`, because a try got no answer.
     pub lost: bool
     pub street: str
     pub city: str
@@ -48,11 +51,11 @@ pub fn init(move p: Props) -> State {
 }
 
 priv fn list_addresses(api_url: str) -> web.Endpoint<(), Vec<address_contract.Address>> {
-    web.Endpoint.get("${api_url}${address_contract.PATH}")
+    web.Endpoint { method: .Get, path: "${api_url}${address_contract.PATH}", timeout_ms: TIMEOUT_MS }
 }
 
 priv fn add_address(s: State) -> web.Endpoint<address_contract.NewAddress, address_contract.Address, address_contract.AddressError> {
-    web.Endpoint.post("${s.api_url}${address_contract.PATH}")
+    web.Endpoint { method: .Post, path: "${s.api_url}${address_contract.PATH}", timeout_ms: TIMEOUT_MS }
 }
 
 pub fn on_mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) {
@@ -276,6 +279,21 @@ test "an address whose answer was lost is saved, but the same one as a new entry
     submit(mut t)
     reply(mut t, 409, "\"Duplicate\"")
     assert t.render_html().contains("This address is already saved.")
+}
+
+test "a silent API does not hold up the form" {
+    let t = web.TestApp.new(app(), Props { api_url: "http://api.test", addresses: "" })?
+    give_up(mut t)
+    assert t.render_html().contains("The list did not load.")
+    submit(mut t)
+    give_up(mut t)
+    assert t.render_html().contains("That did not save. Try again.")
+}
+
+priv fn give_up(mut t: web.TestApp<State, Msg>) {
+    let (id, request) = t.pending_fetches()[0]
+    assert request.timeout_ms == TIMEOUT_MS
+    t.reply_error(id, .Timeout)
 }
 
 test "a refusal is not a lost answer, and does not settle one" {
