@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are a layout that pages share, pages that read a visitor's session, images in several sizes, and faster moves between pages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites are pages that read a visitor's session and images in several sizes. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 
@@ -32,7 +32,7 @@ Needed by most sites. These come first.
 | File names with a hash | Yes | Yes | Yes | Tested | |
 | Pages update while you work | Yes | Yes | Yes | Tested | |
 | Project template with container and CI | Yes | Yes | Yes | Tested | |
-| A page per record, such as `/cities/Ankara` | Yes | Yes | Yes | Tested; the command that adds a page cannot do it yet | VL-100 |
+| A page per record, such as `/cities/Ankara` | Yes | Yes | Yes | Tested | |
 | A layout that pages share | Yes | Yes | Yes | Tested in the template | |
 | Sign-in | Guide | Guide | – | blood-web | [#29](https://github.com/karademirmustafa/veinlet/issues/29) |
 | Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
