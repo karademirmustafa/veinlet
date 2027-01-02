@@ -1,0 +1,18 @@
+/// A visitor's own part inside a page that everyone gets the same copy of.
+namespace veinlet
+
+/// Put it into the page as `<script type="module">`, with `part_script_hash` in the policy. It fills each element that has
+/// `data-part="/address"` with the HTML from there. What the page has inside the element stays when the answer is not a 200, and without
+/// JavaScript. It asks again when the back button brings the page out of memory, because the visitor may have signed out since.
+pub const PART_SCRIPT: str = "const fill=()=>document.querySelectorAll('[data-part]').forEach(async e=>{e.kept??=e.innerHTML;let own='';try{const r=await fetch(e.dataset.part,{redirect:'error'});if(r.status==200)own=await r.text()}catch{}if(own||e.own)e.innerHTML=own||e.kept;e.own=own});fill();addEventListener('pageshow',e=>e.persisted&&fill())"
+
+/// For `script-src`. The page also needs `connect-src 'self'`.
+pub fn part_script_hash() -> str { "'sha256-${std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(PART_SCRIPT)), .Standard)}'" }
+
+/// The HTML of a part, which nobody but this visitor may keep. Escape what comes from visitors, as in any page.
+pub fn part(html: [u8]) -> http.Response {
+    http.Response.bytes(200, html.to_vec()).with_content_type("text/html; charset=utf-8").with_header("Cache-Control", "no-store")
+}
+
+/// Leaves the page as it is, such as for a visitor who is not signed in.
+pub fn no_part() -> http.Response { http.Response.status(204).with_header("Cache-Control", "no-store") }

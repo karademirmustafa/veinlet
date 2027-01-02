@@ -97,6 +97,17 @@ Each visitor costs a request to the backend and a place among those that wait. 4
 
 Median of 5 visits on the machine of the service, on a 4-core Linux container: `python3 tools/measure_own.py .blood-toolchain/blood`. Send a page in one part, with `answer`, when its status depends on the data, as with a 404 for somebody else's order.
 
+### Put a visitor's part into a kept page
+
+`/directory` is the same for everyone, so it is [kept](#regenerate-a-page). Its line "Signed in as ada" is not part of the copy: the page has a place for it, and the browser loads it from `/session/visitor`. To add such a part, follow `server/visitor.blood`:
+
+1. Give an element `data-part="/address"`, and put into it what everyone may see until the part is there, such as a link to sign in. It stays there without JavaScript, when the visitor is not signed in and when the API is down.
+2. Put `veinlet.PART_SCRIPT` into the head as a script of `type="module"`, and allow it with `script-src ${veinlet.part_script_hash()}` and `connect-src 'self'`, as `part_csp` does. It has 0.3 KB and serves all parts of a page.
+3. Answer the address from `answer` with `veinlet.part`, or `veinlet.no_part()` to leave the page as it is. Both send `Cache-Control: no-store`. Only an answer with status 200 is shown, and never one from a redirect, such as a sign-in page. It goes into the page as HTML, so write it with `web.render_chunk`, which escapes names.
+4. Keep the part as high as what it replaces, so that nothing below it moves.
+
+The page shows after 0.04 s however long the API takes. The part was there after 0.03 s, 0.13 s and 0.33 s in the three rows above. Each visit to the page now causes a second request, also from visitors without a session, who cost the API nothing. The script asks again when the back button brings the page out of memory, so a name does not come back after the sign-out. Use a streamed page when the part is the reason for the visit.
+
 ## Wait for the API in a route of your own
 
 `http.App.handle` runs on the thread that answers every visitor, so a route there must never wait for a backend. The example saves the form of `/` there when the island does not run, and that route may wait:
@@ -176,7 +187,7 @@ In the image, this is `docker compose run --rm api ./server add-visitor ada`. Th
 2. The form sends its requests to `/api/v1/addresses` of the page service, which adds the token and passes them on. So it does not matter at which address the API is, and the API needs no cookies.
 3. A form from another website is refused by `web.http.check_csrf`, and the cookie is `SameSite=Lax`.
 4. `check` sends a visitor without the cookie from `/` to `/session`. This is only for convenience and protects nothing, because it cannot know whether a token works. The API refuses a wrong or old one, and the page service then takes the cookie away.
-5. Only `/session` and [`/mine`](#show-a-visitor-their-own-data) show something of the visitor. Both are made for each visit and sent with `Cache-Control: no-store`. The other pages never learn who asks, so they cannot show it to somebody else.
+5. Only `/session`, [`/mine`](#show-a-visitor-their-own-data) and the [line on the directory](#put-a-visitors-part-into-a-kept-page) show something of the visitor. All are made for each visit and sent with `Cache-Control: no-store`. The other pages never learn who asks, so they cannot show it to somebody else.
 
 To use it with your own backend, give it the requests in [the contract](docs/CONTRACT.md#the-contract-in-http-and-json) and keep `server/session.blood`. The example API makes the passwords itself, at random. That is why their plain SHA-256 is safe to store, and why nothing limits the attempts. When people choose their own, use a slow hash such as `web.auth.hash_password` of blood-web and limit the attempts.
 
@@ -485,6 +496,7 @@ Paths are relative to `examples/addresses`.
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
 | The password for the whole site | `server/password.blood` | `tools/verify.py` |
 | A visitor's own addresses | `server/mine.blood`, `api/session.blood` | `tools/verify.py` |
+| The visitor's line on a kept page | `server/visitor.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Signing in, and what needs it | `api/session.blood`, `server/session.blood`, `check` in `server/pages.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 

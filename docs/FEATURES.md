@@ -55,7 +55,7 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 | Feature | Next.js | Astro | Leptos | Veinlet | Next step |
 |---|---|---|---|---|---|
 | Content from Markdown files | Yes | Yes | – | blood-web, for documentation sites | VL-111 |
-| A visitor's part inside a kept page | Yes | Yes | – | Missing | VL-112 |
+| A visitor's part inside a kept page | Yes | Yes | – | [Yes](../README.md#put-a-visitors-part-into-a-kept-page) | |
 | Live updates from the server | – | – | Yes | blood-web | VL-113 |
 | Islands that start when visible or idle | – | Yes | – | blood-web | VL-114 |
 | Moves between pages without a page load | Yes | Yes | Yes | blood-web | VL-115 |

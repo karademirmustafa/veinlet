@@ -35,3 +35,6 @@ priv fn static_csp(more: str = "", images: Vec<str> = []) -> str {
     let hash = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str("$STYLE$more")), .Standard)
     web.http.csp_for(.Static, web.http.CspOptions { img_src: images.clone() }).replace("style-src 'self'", "style-src 'sha256-$hash'")
 }
+
+/// For a page with a place for a visitor's part.
+priv fn part_csp() -> str { "${static_csp()}; script-src ${veinlet.part_script_hash()}; connect-src 'self'" }

@@ -22,6 +22,8 @@ priv const FORM_ADD: u32 = 19
 priv const TURKISH_SEARCH: u32 = 20
 priv const TURKISH_DIRECTORY: u32 = 21
 priv const TURKISH_CITY: u32 = 22
+priv const VISITOR: u32 = 23
+priv const TURKISH_VISITOR: u32 = 24
 
 priv const SITEMAP_PATH: str = "/sitemap.xml"
 
@@ -39,6 +41,8 @@ pub layer Site(wasm: veinlet.Asset, hills: veinlet.Picture, figtree: veinlet.Ass
         b.add(.Post, "$PICTURE_PATH{city}", SAVE_PICTURE, http.RoutePolicy { body_plan: .Worker {}, max_body: .Some(MAX_UPLOAD) })?
         b.add_with_plan(.Get, SESSION_PATH, SESSION, .Worker {})?
         b.add_with_plan(.Post, SESSION_PATH, SIGN_IN, .Worker {})?
+        b.add_with_plan(.Get, VISITOR_PATH, VISITOR, .Worker {})?
+        b.add_with_plan(.Get, "/tr$VISITOR_PATH", TURKISH_VISITOR, .Worker {})?
         b.add_with_plan(.Post, "$SESSION_PATH/end", SIGN_OUT, .Worker {})?
         b.add_with_plan(.Get, "$FORM_API${address_contract.PATH}", FORM_LIST, .Worker {})?
         b.add_with_plan(.Post, "$FORM_API${address_contract.PATH}", FORM_ADD, .Worker {})?

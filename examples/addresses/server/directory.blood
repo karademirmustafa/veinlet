@@ -15,9 +15,11 @@ priv fn directory(full_path: str, links: Links) -> http.Response needs { http.Cl
     let title = city ?? l.say("Directory", "Dizin")
     let page_head = described(l.head(title), description, links.public_url, l.path(own_path))
     translated(mut page_head, links.public_url, own_path)
+    if links.sign_in { page_head.more.push(web.Head.Tag { kind: "script", attrs: [("type", "module")], body: veinlet.PART_SCRIPT }) }
     let page = web.http.page(page_head, .Static) { v =>
         navigation(mut v, full_path, l)
         v.main { v =>
+            if links.sign_in { visitor_place(mut v, l) }
             v.h1 { v => v.text(title) }
             search_form(mut v, city ?? "", l)
             address_list(mut v, addresses)
@@ -25,7 +27,7 @@ priv fn directory(full_path: str, links: Links) -> http.Response needs { http.Cl
             other_language(mut v, l, own_path)
         }
     }
-    with_rules(page.with_header("Content-Security-Policy", static_csp()))
+    with_rules(page.with_header("Content-Security-Policy", if links.sign_in { part_csp() } else { static_csp() }))
 }
 
 /// Of a path in the default language.

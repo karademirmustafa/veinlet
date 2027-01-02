@@ -1,0 +1,24 @@
+/// The line about the visitor on the directory's pages. Those are the same for everyone, so the line comes from its own address.
+namespace address_server
+
+priv const VISITOR_PATH: str = "/session/visitor"
+
+/// What everyone gets with the page. It is right for a visitor without a session, and the link works for the others too.
+priv fn visitor_place(mut v: web.View<()>, l: Language) {
+    v.p { v =>
+        v.attr("data-part", l.path(VISITOR_PATH))
+        v.link(SESSION_PATH) { v => v.text(l.say("Sign in", "Giriş yap")) }
+    }
+}
+
+priv fn visitor_part(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    if session_token(req, links) is .None { return veinlet.no_part() }
+    let (l, _) = language_of(std.text.from_utf8_lossy(req.path()))
+    let visitor = veinlet.ask(VISITOR_PATH, { headers => try {
+        let reply = http.Client.get("${links.api_internal_url}${address_contract.SESSION}", within(2_000, signed(req, links, headers)))?
+        reply.filter_status_ok()?.json<address_contract.Visitor>()?
+    } }) catch { _ => return veinlet.no_part() }
+    veinlet.part(web.render_chunk { v =>
+        v.link(SESSION_PATH) { v => v.text(l.say("Signed in as ${visitor.name}", "${visitor.name} olarak giriş yapıldı")) }
+    }[..])
+}
