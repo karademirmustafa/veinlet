@@ -16,9 +16,10 @@ from pathlib import Path
 from test_browser import build
 from verify import expect, free_port, request, start
 
-RUNS, SECONDS, CONNECTIONS = 3, "3s", "32"
+RUNS, SECONDS, CONNECTIONS = 3, "3s", os.environ.get("CONNECTIONS", "32")
 STEADY = "2000"  # Requests per second, far below the limit, so waiting time does not include a queue.
 ADDRESSES = 100
+IMAGE = "ubuntu:24.04"
 
 
 def fire(oha, url, *options):
@@ -39,33 +40,33 @@ def output(*command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def start_small(folder, port, api_url, memory):
-    """Gives the client of the container, the process id of the service in it and how to end it."""
-    name, client = f"veinlet-load-{port}", Path(folder, "small")
+def start_small(name, folder, port, api_url, memory):
+    """Gives the client of the container and the process id of the service in it."""
+    output("docker", "pull", "--quiet", IMAGE)
+    client = Path(folder, "small")
     client.write_text(f"""#!/bin/sh
 exec docker run --rm --name {name} --network host --log-driver none --cpuset-cpus 0 --memory {memory}m --memory-swap {memory}m \\
-    -e PORT -e API_URL -v "{folder}:/app:ro" -w /app ubuntu:24.04 /app/page""")
+    -e PORT -e API_URL -v "{folder}:/app:ro" -w /app {IMAGE} /app/page""")
     client.chmod(0o755)
     page = start(client, port, stderr=subprocess.DEVNULL, API_URL=api_url)
-    return page, int(output("docker", "inspect", "--format", "{{.State.Pid}}", name)), name
+    return page, int(output("docker", "inspect", "--format", "{{.State.Pid}}", name))
 
 
-def main(compiler, oha, megabytes_allowed=None):
+def main(compiler, oha, limit=None):
     with open("/proc/cpuinfo") as info:
         processor = re.search(r"model name\s*:\s*(.+)", info.read())
     setup = {"compiler": output(compiler, "--version"), "oha": output(oha, "--version"),
              "processor": processor[1] if processor else platform.machine(), "cores": os.cpu_count()}
     tmp, running = tempfile.mkdtemp(), []
-    container = None
     try:
         build(compiler, tmp)
         page_port, api_port = free_port(), free_port()
         origin = f"http://127.0.0.1:{page_port}"
         api_url = f"http://localhost:{api_port}"
-        if megabytes_allowed:
-            setup.update(cores=1, memory_mb=int(megabytes_allowed))
+        if limit:
+            setup.update(cores=1, memory_mb=limit)
             os.sched_setaffinity(0, os.sched_getaffinity(0) - {0})
-            page, pid, container = start_small(tmp, page_port, api_url, megabytes_allowed)
+            page, pid = start_small(f"veinlet-load-{os.getpid()}", tmp, page_port, api_url, limit)
         else:
             page = start(f"{tmp}/page", page_port, stderr=subprocess.DEVNULL, API_URL=api_url)
             pid = page.pid
@@ -95,8 +96,9 @@ def main(compiler, oha, megabytes_allowed=None):
                     lists["steady"].append(share(steady))
         memory["peak"] = megabytes(pid, "VmHWM")
     finally:
-        if container:
-            output("docker", "rm", "--force", container)
+        if limit:
+            # Ending its client does not end a container. It is gone already if the service ran out of memory.
+            subprocess.run(["docker", "rm", "--force", f"veinlet-load-{os.getpid()}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for process in running:
             process.kill()
             process.wait()
@@ -114,4 +116,4 @@ def main(compiler, oha, megabytes_allowed=None):
 if __name__ == "__main__":
     if len(sys.argv) not in (3, 4) or None in (tools := [shutil.which(tool) for tool in sys.argv[1:3]]):
         sys.exit("Usage: python3 tools/load.py path/to/blood path/to/oha [megabytes]")
-    main(*map(os.path.abspath, tools), *sys.argv[3:])
+    main(*map(os.path.abspath, tools), *map(int, sys.argv[3:]))
