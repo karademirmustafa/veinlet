@@ -248,8 +248,10 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     let workers = first_workers(isr.workers, isr.streams, http.WorkerPool.max_workers())?
     let pool = http.WorkerPool.new(http.WorkerConfig { workers }) catch { _ => fail InvalidConfig {} }
     defer pool.release()
-    // One is enough, because a kept page only has to be copied.
-    let kept = http.WorkerPool.new(http.WorkerConfig { workers: 1 }) catch { _ => fail InvalidConfig {} }
+    // One is enough, because a kept page only has to be copied. For the same reason nobody is refused,
+    // while at most 64 visitors wait for a first render.
+    let copies = http.WorkerConfig { workers: 1, offload: http.OffloadOptions { max_in_flight: server.max_conns } }
+    let kept = http.WorkerPool.new(copies) catch { _ => fail InvalidConfig {} }
     defer kept.release()
     let paths = cache.Lru.new<Key, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
     let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths) })
