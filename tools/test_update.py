@@ -1,4 +1,5 @@
 """Replace the page service while visitors keep coming, with an API that is one version ahead. No request may fail."""
+import http.client
 import itertools
 import os
 import shutil
@@ -38,7 +39,7 @@ class Balancer:
             self.active[port] = self.active.get(port, 0) + 1
         try:
             return port, *request(port, "GET", path)
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             raise SystemExit(f"{path} from {port}: {error!r}")
         finally:
             with self.lock:
