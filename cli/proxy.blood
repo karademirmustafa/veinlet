@@ -1,0 +1,112 @@
+/// What browsers talk to while you work: it passes requests on to the page service and adds the reload script to its HTML.
+namespace veinlet.cli
+
+/// `last` is the time of the last update, so that a page from before a restart of this program is old too, or 0 before the first. Open pages show `failure` until the next update.
+struct Updates { last: u64, failure: str }
+
+/// Text in named fields survives the reload. blood-web takes it over when the island starts, or hears the event.
+const RELOAD: str = r#"const fields = () => [...document.querySelectorAll(
+  "textarea[name], input[name]:not([type=password], [type=file], [type=hidden], [type=checkbox], [type=radio])")];
+const kept = JSON.parse(sessionStorage.getItem("veinlet-dev") || "[]");
+sessionStorage.removeItem("veinlet-dev");
+for (const field of fields()) {
+  const i = kept.findIndex(([name]) => name === field.name);
+  if (i < 0) continue;
+  field.value = kept.splice(i, 1)[0][1];
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+const updates = new EventSource("/__dev/updates" + new URL(document.currentScript.src).search);
+updates.onmessage = () => {
+  sessionStorage.setItem("veinlet-dev", JSON.stringify(fields().map((field) => [field.name, field.value])));
+  location.reload();
+};
+// Outside of the body, which belongs to the page.
+updates.addEventListener("failed", (event) => {
+  const note = document.getElementById("veinlet-dev") || document.documentElement.appendChild(document.createElement("pre"));
+  note.id = "veinlet-dev";
+  note.role = "alert";
+  note.style.cssText = "position:fixed;inset:auto 0 0;z-index:9999;max-height:40vh;overflow:auto;margin:0;padding:1em;background:#8b0000;color:#fff";
+  note.textContent = JSON.parse(event.data);
+});
+"#
+
+fn serve_pages(listener: std.os.Fd, page: u16, updates: std.sync.Mutex<Updates>) needs { std.sys.Net, std.tasks.Tasks } {
+    std.tasks.parallel_for(THREADS) { _ =>
+        while accept(listener) is .Some(connection) {
+            // The browser may leave at any time.
+            serve_page(connection, page, updates) ?? ()
+            std.sys.Net.close_quiet(move connection)
+        }
+    }
+}
+
+fn serve_page(browser: std.os.Fd, page: u16, updates: std.sync.Mutex<Updates>) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.new()
+    let head = receive_head(browser, mut rx)? ?? return
+    let words = head.first.split(" ")
+    if words.len() != 3 { return }
+    let parts = words[1].splitn("?", 2)
+    match parts[0] {
+        "/__dev/reload.js" => answer(browser, "200 OK", "Content-Type: text/javascript\r\n", RELOAD)?,
+        "/__dev/updates" => send_updates(browser, parts.get(1) ?? "", updates)?,
+        _ => forward(browser, move head, mut rx, page, updates)?,
+    }
+}
+
+/// Tells an open page about each failure, and ends when there is a newer version than the one it has.
+fn send_updates(browser: std.os.Fd, version: str, updates: std.sync.Mutex<Updates>) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError } {
+    send_text(browser, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n")?
+    let shown = ""
+    let quiet: u64 = 0
+    while true {
+        let (last, failure) = updates.with { u => (u.last, u.failure.clone()) }
+        if last > 0 && "$last" != version { return send_text(browser, "data: updated\n\n")? }
+        quiet += 1
+        if failure != shown {
+            send_text(browser, "event: failed\ndata: ${std.json.encode(failure)}\n\n")?
+            shown = failure
+        } else if quiet % 200 == 0 {
+            // Fails when the page was closed.
+            send_text(browser, ":\n\n")?
+        }
+        std.tasks.sleep(std.time.millis(10)) catch { std.tasks.Cancelled {} => return }
+    }
+}
+
+fn forward(browser: std.os.Fd, move head: Head, mut rx: std.bytes.Bytes, page: u16, updates: std.sync.Mutex<Updates>) needs { std.sys.Net } fails { std.sys.IoError } {
+    let script = "<script src=\"/__dev/reload.js?${updates.with { u => u.last }}\"></script>"
+    let service = std.sys.Net.connect(std.sys.SocketAddr.localhost(page), .None) catch {
+        std.sys.IoError { .. } => return answer(browser, "502 Bad Gateway", "Content-Type: text/html\r\n", "The page service is not running yet.$script")?
+    }
+    defer { std.sys.Net.close_quiet(move service) }
+    // The script can only be added to HTML that is not compressed, and a 304 would bring back an old one.
+    leave_out(mut head, ["accept-encoding", "connection", "if-none-match", "expect"])
+    send_text(service, head.text())?
+    copy(browser, mut rx, service, head.length())?
+    let back = std.bytes.Bytes.new()
+    let reply = receive_head(service, mut back)? ?? return
+    let chunked = (reply.get("Transfer-Encoding") ?? "").eq_ignore_ascii_case("chunked")
+    let is_html = (reply.get("Content-Type") ?? "").starts_with("text/html")
+    leave_out(mut reply, if is_html { ["connection", "transfer-encoding", "content-length", "etag"] } else { ["connection"] })
+    if is_html {
+        for field in mut reply.fields { if field.0.eq_ignore_ascii_case("content-security-policy") { field.1 = allowing_reload(field.1) } }
+    }
+    send_text(browser, reply.text())?
+    if is_html && chunked { copy_chunks(service, mut back, browser)? } else { copy(service, mut back, browser, std.u64.MAX)? }
+    if is_html && !head.first.starts_with("HEAD ") { std.sys.Net.send(browser, std.bytes.of_str(script).view_of())? }
+}
+
+/// Pages without an island often allow no script, and of two rules with one name only the first counts.
+fn allowing_reload(policy: str) -> str {
+    let all = policy.clone()
+    for rule in ["script-src", "connect-src"] {
+        if all.contains("$rule ") { all = all.replace("$rule ", "$rule 'self' ") } else { all.push("; $rule 'self'") }
+    }
+    all
+}
+
+/// The end of the connection ends the body.
+fn leave_out(mut head: Head, names: Vec<str>) {
+    head.fields.retain { field => !names.contains(field.0.lower()) }
+    head.fields.push(("Connection", "close"))
+}

@@ -12,9 +12,8 @@ from pathlib import Path
 
 from verify import ROOT, WASM, expect, free_port, start
 
-sys.path.insert(0, str(ROOT / "skills/veinlet/template"))
-import browser_test  # noqa: E402
-
+NAMES = ["google-chrome", "chromium", "chromium-browser",
+         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
 FILL = """(() => {
   const fields = document.querySelectorAll('form input');
   [%s, %s].forEach((text, i) => {
@@ -25,10 +24,74 @@ FILL = """(() => {
 SUBMIT = "document.querySelector('form [type=submit]').click()"
 
 
-class Chrome(browser_test.Chrome):
-    """What a new project's own test does not need."""
+class Chrome:
+    """Chrome reads commands on descriptor 3 and answers on 4, each message ended by a zero byte."""
 
-    paused = ()
+    def __init__(self, binary, profile):
+        commands, self.commands = os.pipe()
+        answers, to_us = os.pipe()
+        self.answers = os.fdopen(answers, "rb")
+        # The shell moves the pipes to the two numbers that Chrome expects.
+        self.process = subprocess.Popen(
+            ["bash", "-c", f'exec "$@" 3<&{commands} 4>&{to_us}', "bash", binary, "--headless=new", "--no-sandbox",
+             "--disable-dev-shm-usage", "--no-first-run", "--disable-background-networking",
+             "--disable-component-update", "--remote-debugging-pipe", f"--user-data-dir={profile}"],
+            pass_fds=(commands, to_us), stderr=subprocess.DEVNULL)
+        os.close(commands)
+        os.close(to_us)
+        self.last, self.errors, self.session, self.paused = 0, [], None, []
+
+    def attach(self):
+        """Commands go to a new tab from now on."""
+        self.session = None
+        target = self.send("Target.createTarget", url="about:blank")["targetId"]
+        self.session = self.send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+        self.send("Runtime.enable")
+
+    def send(self, method, **params):
+        self.last += 1
+        message = {"id": self.last, "method": method, "params": params}
+        if self.session:
+            message["sessionId"] = self.session
+        os.write(self.commands, json.dumps(message).encode() + b"\0")
+        while True:
+            answer = self.receive()
+            if "method" in answer:
+                self.notice(answer["method"], answer["params"])
+            if answer.get("id") == self.last:
+                if "error" in answer:
+                    raise SystemExit(f"{method}: {answer['error']}")
+                return answer["result"]
+
+    def notice(self, event, params):
+        if event == "Runtime.exceptionThrown":
+            self.errors.append(params["exceptionDetails"])
+        # blood-web only warns when the browser draws something else than the server sent.
+        if event == "Runtime.consoleAPICalled" and params["type"] == "warning":
+            self.errors.append(params["args"])
+        if event == "Fetch.requestPaused":
+            self.paused.append(params)
+
+    def receive(self):
+        data = bytearray()
+        while (byte := self.answers.read(1)) != b"\0":
+            if not byte:
+                raise SystemExit("Chrome stopped")
+            data += byte
+        return json.loads(data)
+
+    def run(self, script):
+        result = self.send("Runtime.evaluate", expression=script)
+        if "exceptionDetails" in result:
+            raise SystemExit(f"script failed: {result['exceptionDetails']}")
+        return result["result"].get("value")
+
+    def wait_for(self, text):
+        deadline = time.monotonic() + 10
+        while text not in (seen := self.run("document.body ? document.body.innerText : ''")):
+            if time.monotonic() > deadline:
+                raise SystemExit(f"{text!r} did not appear. The page shows: {seen!r}. Errors: {self.errors}")
+            time.sleep(0.02)
 
     def open(self, url, scripts=True, held=""):
         self.paused = []
@@ -38,11 +101,6 @@ class Chrome(browser_test.Chrome):
         if held:  # The browser asks for it and never gets an answer.
             self.send("Fetch.enable", patterns=[{"urlPattern": held}])
         self.send("Page.navigate", url=url)
-
-    def notice(self, event, params):
-        super().notice(event, params)
-        if event == "Fetch.requestPaused":
-            self.paused.append(params)
 
     def visit(self, url):
         self.open(url)
@@ -303,7 +361,8 @@ def check_without_island(chrome, origin, street, **how):
 
 
 def find_chrome():
-    return browser_test.find_chrome() or sys.exit("Chrome was not found. Set CHROME to its path.")
+    wanted = os.environ.get("CHROME")
+    return next(filter(None, map(shutil.which, [wanted] if wanted else NAMES)), None) or sys.exit("Chrome was not found. Set CHROME to its path.")
 
 
 def build(compiler, folder, *mode):

@@ -1,0 +1,330 @@
+/// Written by tools/embed.blood from skills/veinlet/template/. Change the files there.
+namespace veinlet.cli
+
+fn template() -> Vec<(str, str)> {
+    [
+        (".dockerignore", r###".git
+target
+.env*
+"###),
+        (".github/workflows/check.yml", r###"name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Blood, lld and Brotli
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/blood.tar.gz" https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz
+          echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends brotli lld
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Build Veinlet's command line tool, at the commit in package.lock
+        run: |
+          commit=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
+          git init -q "$RUNNER_TEMP/veinlet"
+          cd "$RUNNER_TEMP/veinlet/"
+          git fetch -q --depth 1 https://github.com/karademirmustafa/veinlet.git "$commit"
+          git checkout -q FETCH_HEAD
+          cd cli
+          blood build veinlet.cli.main -o "$RUNNER_TEMP/blood/veinlet"
+      - run: veinlet check
+"###),
+        ("Dockerfile", r###"# docker build -t my-site .
+# docker run -p 8080:8080 -e API_URL=https://api.example.com my-site
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends brotli ca-certificates clang curl git lld
+RUN case $(uname -m) in \
+      x86_64) cpu=x86_64 sum=634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab ;; \
+      aarch64) cpu=arm64 sum=db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387 ;; \
+    esac \
+    && curl -fsSLo /tmp/blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-$cpu.tar.gz \
+    && echo "$sum /tmp/blood.tar.gz" | sha256sum -c \
+    && mkdir /opt/blood && tar -xzf /tmp/blood.tar.gz -C /opt/blood && rm /tmp/blood.tar.gz
+ENV PATH=/opt/blood:$PATH
+WORKDIR /src
+COPY . .
+# The image may run on another CPU than the one that built it. For WebAssembly, `generic` only makes the file larger.
+RUN --mount=type=cache,target=/root/.cache/blood \
+    BLOOD_CPU=generic blood build site.main -o /out/server \
+    && blood build site.bw_call -o /out/target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full \
+    && brotli /out/target/page.wasm
+
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+WORKDIR /app
+COPY --from=build /out /app
+ENV PORT=8080
+EXPOSE 8080
+CMD ["./server", "--public"]
+"###),
+        ("browser.txt", r###"# What a visitor does with the site, in Chrome. `veinlet check` runs it with sample_api.json as the backend.
+# Change it along with your pages. `see` and `click` wait until the page has the text.
+# Also possible: `fill NAME TEXT` for a form field, and `script JS`, which waits until JS is true.
+open /
+see Tea
+# Somebody else adds an item, and the button shows it.
+post /v1/items {"name": "Lemonade"}
+click Load again
+see Lemonade
+open /kept
+see Rendered
+"###),
+        ("contract/contract.blood", r###"/// The page and the backend are deployed on their own, so only add optional fields and new errors to
+/// version 1.
+namespace contract
+
+pub const PATH: str = "/v1/items"
+
+@derive(std.Json)
+pub struct Item {
+    pub id: i64
+    pub name: str
+}
+
+test "an item of a newer backend still decodes" {
+    let item = std.json.decode<Item>("{\"id\":1,\"name\":\"Tea\",\"added_later\":true}")?
+    assert item.id == 1 && item.name == "Tea"
+}
+"###),
+        ("contract/package.blood", r###"/// What the page and the backend share. It depends on nothing, so a backend in Blood can use it too.
+Package {
+    name: "contract"
+    version: "1.0.0"
+    caps: []
+}
+"###),
+        ("sample_api.json", r###"{
+  "/v1/items": [
+    {"id": 1, "name": "Tea"},
+    {"id": 2, "name": "Coffee"}
+  ]
+}
+"###),
+        ("site/items.blood", r###"/// An island: the server renders it once, then it runs in the browser as WebAssembly and loads the
+/// items from the backend.
+namespace site
+
+@derive(Default, web.Wire)
+pub struct Props { pub api_url: str }
+
+pub struct State {
+    pub api_url: str
+    pub items: web.Query<Vec<contract.Item>>
+}
+
+pub enum Msg {
+    Load
+    Loaded(web.Query.Reply)
+}
+
+pub fn init(move p: Props) -> State { State { api_url: move p.api_url, items: web.Query.idle() } }
+
+pub fn on_mount(mut s: State, _env: web.Env, mut c: web.Cmds<Msg>) { load(mut s, mut c) }
+
+priv fn load(mut s: State, mut c: web.Cmds<Msg>) {
+    let list: web.Endpoint<(), Vec<contract.Item>> = web.Endpoint {
+        method: .Get,
+        path: "${s.api_url}${contract.PATH}",
+        timeout_ms: 10_000, // blood-web waits without end by default.
+    }
+    s.items.load(list.request_empty(), mut c)
+}
+
+pub fn listen(s: State, mut sub: web.Subs<Msg>) { s.items.listen(mut sub) { move reply => .Loaded(reply) } }
+
+pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Load => s.items.refresh(mut c),
+        .Loaded(reply) => { let _ = s.items.receive(reply) },
+    }
+}
+
+pub fn draw(s: State, mut v: web.View<Msg>) {
+    v.button("load", "Load again", .Load)
+    // Always there, because screen readers only announce changes inside an element they know.
+    v.p(role: "status") { v => v.text(status(s)) }
+    if s.items.value() is .Some(items) {
+        v.ul { v => v.each(items[..], { i => "${i.id}" }) { i, v => v.li { v => v.text(i.name) } } }
+    }
+}
+
+priv fn status(s: State) -> str {
+    if s.items.is_waiting() { return "Loading..." }
+    if s.items.state() is .Failed { .. } { "The items did not load. Is the backend running?" } else { "" }
+}
+
+pub fn items() -> web.App<State, Msg, Props> { web.App.from("items", init, draw, on).on_mount(on_mount).listen(listen) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch_prod(items(), op, h, arg, input, mut out)
+}
+
+test "the items show, and a failed load says so" {
+    let t = web.TestApp.new(items(), Props { api_url: "http://api.test" })?
+    assert t.pending_fetches()[0].1.url == "http://api.test/v1/items"
+    t.reply_text(t.pending_fetches()[0].0, 200, "[{\"id\":1,\"name\":\"Tea\"}]")
+    assert t.render_html().contains("<li>Tea</li>")
+    t.send(.Load)
+    assert t.pending_fetches()[0].1.timeout_ms == 10_000
+    t.reply_text(t.pending_fetches()[0].0, 500, "")
+    assert t.render_html().contains("did not load") && t.render_html().contains("<li>Tea</li>")
+}
+"###),
+        ("site/layout.blood", r###"/// What every page shares: the navigation at the top and the last line.
+namespace site
+
+/// Path and name of each link. `veinlet add` puts each new page at the end.
+priv fn navigation() -> Vec<(str, str)> {
+    [
+        ("/", "Home"),
+        ("/kept", "Kept"),
+    ]
+}
+
+/// `path` is the page's own, which the navigation marks.
+priv fn layout(mut v: web.View<()>, path: str, content: (mut web.View<()>) -> ()) {
+    v.nav { v =>
+        v.ul { v =>
+            for link in navigation() {
+                v.li { v =>
+                    v.link(link.0) { v =>
+                        if link.0 == path { v.aria(.Current("page")) }
+                        v.text(link.1)
+                    }
+                }
+            }
+        }
+    }
+    v.main { v => content(mut v) }
+    v.footer { v => v.text("My site") }
+}
+
+test "every page links to the others and marks itself" {
+    for link in navigation() {
+        let page = web.http.page(web.Head { title: link.1 }, .Static) { v => layout(mut v, link.0) { v => v.text("Content") } }
+        let html = std.text.from_utf8_lossy(page.body.as_bytes())
+        for other in navigation() { assert html.contains("href=\"${other.0}\"") }
+        assert html.split(" aria-current=\"page\"").len() == 2 && html.contains("href=\"${link.0}\" aria-current=\"page\"")
+        assert html.contains("<main>Content</main>")
+    }
+}
+"###),
+        ("site/main.blood", r###"/// `/` is rendered for each visit. `/kept` is rendered once, kept, and renewed in the background.
+namespace site
+
+priv const HOME: u32 = 0
+priv const ASSET: u32 = 1
+priv const HEALTH: u32 = 2
+priv const KEPT: u32 = 3
+
+/// `api_url` is the backend as the browser sees it.
+pub layer Site(wasm: veinlet.Asset, api_url: str): http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", HOME)?
+        b.add(.Get, "/assets/{name}", ASSET)?
+        b.add(.Get, "/healthz", HEALTH)?
+        b.add_with_plan(.Get, "/kept", KEPT, .Worker {})?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(r) { return r }
+        match req.route_id {
+            ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? gone(),
+            HEALTH => http.Response.text(200, "ok"),
+            _ => home(wasm.url, api_url),
+        }
+    }
+}
+
+/// During an update, another copy of this service may have the file, so nobody may keep this answer.
+priv fn gone() -> http.Response { http.Response.status(404).with_header("Cache-Control", "no-store") }
+
+priv fn home(wasm_url: str, api_url: str) -> http.Response {
+    let head = web.Head { title: "Home", preload: wasm_url.clone(), more: [web.Head.Tag.script(web.runtime.boot_url())] }
+    let page = web.http.page(head, .Island) { v =>
+        layout(mut v, "/") { v =>
+            v.h1 { v => v.text("Home") }
+            v.mount(items().with(Props { api_url: api_url.clone() }), src: wasm_url)
+        }
+    }
+    // Without the option, the page may only call its own server.
+    page.with_header("Content-Security-Policy", web.http.csp_for(.Island, web.http.CspOptions { connect_src: [api_url.clone()] }))
+}
+
+/// Renders every route with the `.Worker` plan. Everyone gets the same copy, so use nothing but the path. A status of 500 or more keeps the last good copy.
+pub layer Kept: veinlet.Pages needs { std.sys.Clock } {
+    fn render(path: str) -> http.Response {
+        match path {
+            "/kept" => kept(),
+            _ => http.Response.status(404),
+        }
+    }
+}
+
+priv fn kept() -> http.Response needs { std.sys.Clock } {
+    let seconds = std.time.wall_ns() / 1_000_000_000
+    web.http.page(web.Head { title: "Kept" }, .Static) { v =>
+        layout(mut v, "/kept") { v =>
+            v.h1 { v => v.text("Kept") }
+            v.p { v => v.text("Rendered ${seconds} seconds after 1970") }
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
+    // One line of JSON for each request and each render.
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
+        let target = std.os.env("VEINLET_TARGET") ?? "target"
+        let wasm = veinlet.Asset.read("${target}/page.wasm", "page.wasm", "application/wasm")?
+        let api_url = std.os.env("API_URL") ?? "http://localhost:8081"
+        // The policy of the page would leave out such an address without a word.
+        if !api_url.is_empty() && !web.runtime.is_valid_csp_source(api_url) { fail std.Malformed { at: 0 } }
+        // An origin has no path, and "http://host/" would never equal one.
+        provide { Site(wasm, std.text.strip_suffix(api_url, "/") ?? api_url.clone()), Kept } {
+            veinlet.serve(veinlet.server_config(8080)?)?
+        }
+    }
+}
+"###),
+        ("site/package.blood", r###"// `package.lock` keeps the exact commit of `veinlet` until you run `blood pkg update`.
+Package {
+    name: "site"
+    entry: "site.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    ffi: Ffi { symbols: ["bw_call"] }
+    deps: [
+        Dep { name: "contract" }
+        Dep { name: "veinlet", source: .Git { url: "https://github.com/karademirmustafa/veinlet.git", branch: "main", path: "veinlet" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "web", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web" } }
+        Dep { name: "web.runtime", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web/runtime" } }
+        Dep { name: "web.http", source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web/http" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
+    ]
+}
+"###),
+        ("workspace.blood", r###"Workspace {
+    toolchain: "0.0.30"
+    members: ["contract", "site"]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}
+"###),
+    ]
+}
