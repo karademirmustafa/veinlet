@@ -21,8 +21,8 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
 
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(r) {
-            if veinlet.moved(req, moves()) is .Some(sent_on) { return sent_on }
-            return if r.status == 404 { problem_page(404, "Page not found", "There is no page at this address.") } else { r }
+            if r.status != 404 { return r }
+            return veinlet.moved(req, moves()) ?? problem_page(404, "Page not found", "There is no page at this address.")
         }
         match req.route_id {
             ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? other_version(store, req) ?? gone(),
@@ -36,6 +36,7 @@ priv fn moves() -> Vec<veinlet.Moved> {
     [
         veinlet.Moved { from: "/list", to: "/directory" },
         veinlet.Moved { from: "/list/*", to: "/directory/*" },
+        veinlet.Moved { from: "/map", to: "/cities", for_now: true },
     ]
 }
 

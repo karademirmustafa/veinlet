@@ -1,8 +1,8 @@
 /// Sends visitors of an old address on to its new one.
 namespace veinlet
 
-/// Both are paths, and `to` may also be the address of another site. With `/*` at the end of both, everything below moves
-/// along. Browsers remember a move for an hour and search engines replace the address, unless it is only `for_now`.
+/// Both are paths, and `to` may also be the address of another site. Neither has a `#`. With `/*` at the end of both, everything
+/// below moves along, and with it only in `from`, everything below leads to the one address. Browsers remember a move for an hour and search engines replace the address, unless it is only `for_now`.
 pub struct Moved {
     pub from: str
     pub to: str
@@ -28,7 +28,11 @@ pub fn moved(req: http.Request, moves: [Moved]) -> Option<http.Response> {
 }
 
 priv fn target_of(path: str, from: str, to: str) -> Option<str> {
-    let below = std.text.strip_suffix(from, "/*") ?? return if path == from { .Some(to.clone()) } else { .None }
-    let rest = std.text.strip_prefix(path, "$below/") ?? return .None
-    .Some("${std.text.strip_suffix(to, "*") ?? to}$rest")
+    let new_base = std.text.strip_suffix(to, "/*")
+    // What is already at its new place would be sent on for ever.
+    if path == to || (new_base is .Some(b) && !b.is_empty() && path.starts_with("$b/")) { return .None }
+    let old_base = std.text.strip_suffix(from, "/*") ?? return if path == from { .Some(to.clone()) } else { .None }
+    let rest = std.text.strip_prefix(path, "$old_base/") ?? return .None
+    // Joined with a slash: behind a host alone, `.evil.example` would name another one.
+    .Some(if new_base is .Some(b) { "$b/$rest" } else { to.clone() })
 }

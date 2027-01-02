@@ -189,7 +189,10 @@ def check_moved(port):
     for path, target in (("/list", "/directory"), ("/list?a=1&b=%0d%0a", "/directory?a=1&b=%0d%0a"), (f"/list/{city}", f"/directory/{city}"),
                          ("/list/%0d%0aX-Bad:1", "/directory/%0d%0aX-Bad:1"), ("/list//example.com", "/directory//example.com")):
         status, headers, _ = request(port, "GET", path)
-        expect(f"moved {path}", (status, headers["Location"], headers["X-Bad"]), (308, target, None))
+        expect(f"moved {path}", (status, headers["Location"], headers["X-Bad"], headers["Cache-Control"]), (308, target, None, "public, max-age=3600"))
+    status, headers, _ = request(port, "GET", "/map")
+    expect("moved for now", (status, headers["Location"], headers["Cache-Control"]), (307, "/cities", "no-store"))
+    expect("moved for a visitor with a copy", request(port, "GET", "/list", **{"If-None-Match": "*"})[0], 308)
     expect("moved with a backslash", request(port, "GET", "/list/\\example.com")[0], 400)
     expect("moved form", request(port, "POST", "/list")[0], 308)
     expect_problem(port, "/listing", 404, "Page not found")

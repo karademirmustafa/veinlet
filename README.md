@@ -88,9 +88,10 @@ The reply is not kept, so it may depend on the query, the cookies and the body. 
 ```blood
 veinlet.Moved { from: "/list", to: "/directory" },
 veinlet.Moved { from: "/list/*", to: "/directory/*" },
+veinlet.Moved { from: "/map", to: "/cities", for_now: true },
 ```
 
-The first entry that fits counts. Browsers remember a move for an hour, and search engines replace the address. With `for_now: true` nobody does. `to` can also be the address of another site, but no visitor can make it lead to one. Remove the route of the old page, because a page wins over a move.
+The first entry that fits counts. Browsers remember a move for an hour, and search engines replace the address. With `for_now: true` nobody does. Without `/*` at the end of `to`, everything below `from` leads to that one address. `to` can also name another site, but a visitor cannot choose one. Remove the route of the old page, because a page wins over a move.
 
 ## Update a page
 
