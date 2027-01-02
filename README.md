@@ -492,7 +492,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 85 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML, 1 KB rules for links |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 84 KB: 63 KB WebAssembly, 17 KB scripts, 3 KB HTML, 1 KB rules for links |
 | Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
