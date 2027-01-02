@@ -176,7 +176,10 @@ def check_slow_api(port, api_port):
 
 def answer(api, body):
     """One reply of a pretended API."""
-    connection = api.accept()[0]
+    reply(api.accept()[0], body)
+
+
+def reply(connection, body):
     connection.recv(4096)
     connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
     connection.close()
@@ -234,16 +237,18 @@ def check_stream(port, api_port):
             answer(api, b"[]")
             expect("rest of an empty list", b"<ul></ul>" in rest(response), True)
         # Eight pages can wait at a time. Those of visitors who left are not loaded.
-        waiting = [begin() for _ in range(8)]
-        time.sleep(0.2)
+        waiting, calls = [], []
+        for _ in range(8):
+            waiting.append(begin())
+            calls.append(api.accept()[0])  # The next visitor comes too late to share this one.
         gone = [begin() for _ in range(20)]
         for client, response in gone:
             client.close()
             response.close()
         time.sleep(0.2)
         expect("health while streams wait", request(port, "GET", "/healthz")[0], 200)
-        for _ in waiting:
-            answer(api, b"[]")
+        for call in calls:
+            reply(call, b"[]")
         for client, response in waiting:
             rest(response)
         for _ in range(8):
@@ -372,14 +377,13 @@ def check_log(folder):
                 mine, _, (slow, _) = lines(2)
                 expect("log of a slow page", (mine[0], slow["fields"]["ms"] >= 450), (("request", "/", 200, None), True))
                 expect("log of a visitor who left", mine[1][:3] + ((mine[1][3] or "").startswith("cut off: "),), ("request", "/cities", 200, True))
-                # 8 streams load and 64 wait. 64 pages can wait for a worker.
-                for path, room, cause in (("/cities", 72, "too many pages wait for their data"), ("/directory/", 64, "all workers are busy")):
-                    seen = written()
-                    visitors = [send(path if path == "/cities" else f"{path}{n}") for n in range(room + 8)]
-                    mine, _, _ = lines(8, path)
-                    expect(f"log of {path} when busy", sum((line[0], *line[2:]) == ("request", 503, cause) for line in mine) >= 8, True)
-                    for visitor in visitors:
-                        visitor.close()
+                # 64 pages can wait for a worker.
+                seen = written()
+                visitors = [send(f"/directory/{n}") for n in range(72)]
+                mine, _, _ = lines(8, "/directory/")
+                expect("log when busy", sum((line[0], *line[2:]) == ("request", 503, "all workers are busy") for line in mine) >= 8, True)
+                for visitor in visitors:
+                    visitor.close()
         finally:
             page.kill()
 
@@ -476,12 +480,12 @@ def check_api(port, origin):
 
 
 def check_busy_stop(folder):
-    """A stop with a silent API and a full queue ends within the 10 s that Docker gives, and nobody gets half a page."""
+    """A stop with a silent API and a crowd ends within the 10 s that Docker gives, and nobody gets half a page."""
     with socket.create_server(("127.0.0.1", 0), backlog=100) as api, ThreadPoolExecutor(72) as pool, open(f"{folder}/stop.log", "w+") as log:
         port = free_port()
         page = start(f"{folder}/page", port, stderr=log, API_URL=f"http://localhost:{api.getsockname()[1]}")
         try:
-            # Eight load at a time and 64 can wait.
+            # Eight loads at a time. The others wait together for the next one.
             visits = [pool.submit(request, port, "GET", "/cities") for _ in range(8)]
             time.sleep(0.2)
             visits += [pool.submit(request, port, "GET", "/cities") for _ in range(64)]
@@ -493,8 +497,8 @@ def check_busy_stop(folder):
         finally:
             page.kill()
         log.seek(0)
-        lines = log.read()
-        expect("a cause for each page", lines.count('"msg":"no list"') + lines.count('"cause":"its turn came too late"'), 72)
+        loads = log.read().count('"msg":"no list"')
+        expect("at most nine loads for 72 visitors", 2 <= loads <= 9, True)
 
 
 def check_cause(folder):

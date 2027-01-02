@@ -14,8 +14,8 @@ priv fn long_rest() -> Vec<u8> {
     std.bytes.Bytes.into_vec(move rest)
 }
 
-priv fn begun(f: Flights, id: u64, path: str, otherwise: Option<Vec<u8>> = .None) -> bool {
-    let taken = take_off(f, id, path, Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), otherwise: otherwise.clone() }, 1)
+priv fn begun(f: Flights, id: u64, path: str, otherwise: Option<Vec<u8>> = .None, gzip: bool = false) -> bool {
+    let taken = take_off(f, id, path, Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), otherwise: otherwise.clone() }, 1, gzip)
     !(taken is .Full)
 }
 
@@ -42,14 +42,48 @@ test "the first part leaves before the rest exists, and a long rest leaves in pi
     }
 }
 
-test "a visitor beyond the queue is refused and leaves nothing behind" {
+test "a page beyond the queue is refused and leaves nothing behind, and a page in it takes more visitors" {
     let flights = flights_new()
     defer flights_release(move flights)
     flights.with { f =>
-        for id in 0..MAX_QUEUED { assert begun(f, id, "/slow") }
-        assert !begun(f, MAX_QUEUED, "/slow")
-        assert f.open.with({ o => o.len() }) == MAX_QUEUED
+        for id in 0..MAX_QUEUED { assert begun(f, id, "/$id") }
+        assert !begun(f, MAX_QUEUED, "/more") && begun(f, MAX_QUEUED, "/0")
+        assert f.open.with({ o => o.len() }) == MAX_QUEUED + 1 && f.waiting.with({ w => w.len() }) == MAX_QUEUED
     }
+}
+
+/// While the first data loads, one more visitor comes.
+priv layer Counted(flights: std.sync.Shared<Flights>): Pages {
+    let loads: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn render(_path: str) -> http.Response { http.Response.status(404) }
+    fn finish(path: str) -> Vec<u8> {
+        let n = loads.fetch_add(1, .SeqCst) + 1
+        if n == 1 {
+            flights.with { f =>
+                assert begun(f, 4, path)
+                f.jobs.close()
+            }
+        }
+        std.bytes.of_str("$n")
+    }
+}
+
+test "visitors who wait together share the data, and one who comes later gets newer data" {
+    let flights = flights_new()
+    defer flights_release(flights)
+    let zipped = std.bytes.Bytes.new()
+    let other = std.bytes.Bytes.new()
+    flights.with { f =>
+        for id in [1u64, 2, 3] { assert begun(f, id, "/slow", .None, id == 2) }
+        let _ = take_off(f, 5, "/slow", Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("other ") }, 1, true)
+        provide { Counted(flights), std.sys.Clock.Test } { finish_pages(f, { => () }) }
+        let out = std.bytes.Bytes.new()
+        for id in [1u64, 3, 4] { assert next_part(f, id, mut out) is .Done }
+        assert std.text.from_utf8_lossy(out.view_of()) == "first 1first 1first 2"
+        assert next_part(f, 2, mut zipped) is .Done && next_part(f, 5, mut other) is .Done
+    }
+    assert std.compress.gzip.decompress(other.view_of(), 100)?[..] == std.bytes.of_str("other 1")[..]
+    assert std.compress.gzip.decompress(zipped.view_of(), 100)?[..] == std.bytes.of_str("first 1")[..]
 }
 
 test "a page that is useful without its data does not wait for a turn" {
@@ -87,6 +121,28 @@ test "a page whose turn comes too late gets its apology, and others are still lo
             for id in [2u64, 3] { assert next_part(f, id, mut first) is .More }
         }
     }
+}
+
+test "when everybody is too late, nothing is loaded and all apologies leave" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    let zipped = std.bytes.Bytes.new()
+    provide { Slow, std.sim.SimClockStore(), std.sim.SimClock } {
+        flights.with { f =>
+            let apology = Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), too_late: .Some(std.bytes.of_str("sorry")) }
+            std.sim.ClockCtrl.advance(2 * PATIENCE_NS)
+            let _ = take_off(f, 1, "/late", apology, 1)
+            let _ = take_off(f, 2, "/late", apology, 1, true)
+            f.jobs.close()
+            let woken: u64 = 0
+            finish_pages(f, { => woken += 1 }) // `Slow` refuses to load this path.
+            assert woken == 1
+            let plain = std.bytes.Bytes.new()
+            assert next_part(f, 1, mut plain) is .Done && next_part(f, 2, mut zipped) is .Done
+            for id in [1u64, 2] { assert land(f, id) is .Some(Flight { late: true, .. }) }
+        }
+    }
+    assert std.compress.gzip.decompress(zipped.view_of(), 100)?[..] == std.bytes.of_str("first sorry")[..]
 }
 
 test "a part that is sent as it is is never called compressed" {

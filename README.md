@@ -44,18 +44,18 @@ A page with status 200 carries an ETag made from its HTML. Browsers and CDNs may
 
 ## Stream a page
 
-The example's `/cities` page counts the addresses anew for each visitor. The heading is sent at once and the counts when the API answers. If the API is down or slow, a sentence says so in their place, and the page is still complete HTML.
+The example's `/cities` page counts the addresses when somebody visits it. The heading is sent at once and the counts when the API answers. If the API is down or slow, a sentence says so in their place, and the page is still complete HTML.
 
 To add such a page:
 
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
-3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
+3. Set `streams` in `IsrConfig` to the number of pages whose data can load at the same time. Beyond that, visitors of the same page wait together and share the next load. 64 pages with different paths can wait for their turn, and the visitors of others get a 503. When all visitors of a page have left before its turn, its data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
 4. Let `accepts_gzip` return `web.http.accepts_gzip(req)` to send the rest compressed. The first part stays as it is, because it leaves before there is anything else to compress.
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
 
-Like a kept page, it depends on its path alone. Unlike one, it asks the backend for every visit, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
+Like a kept page, it depends on its path alone. Unlike one, its data is never older than the visit: a load that has already begun is not shared. With an API that takes 0.2 s and `streams: 8`, 200 visitors at the same moment caused 9 API requests, and the slowest had the page after 0.4 s. Visits one after another each ask the backend, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
 
 ## Update a page
 
@@ -328,15 +328,15 @@ It sends requests to a release build of the page service with [oha](https://gith
 
 | Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|
-| `/` with 100 addresses, asks the API for each request | 17,000 (16,800 to 19,100) | 2.28 ms (2.04 to 2.30) |
-| `/directory` with 100 addresses, kept | 49,300 (46,600 to 50,100) | 0.80 ms (0.79 to 0.85) |
-| The WebAssembly file, 69 KB compressed | 31,100 (27,200 to 31,300) | 0.64 ms (0.55 to 0.71) |
+| `/` with 100 addresses, asks the API | 17,000 (16,400 to 17,300) | 1.45 ms (1.43 to 1.73) |
+| `/directory` with 100 addresses, kept | 50,400 (49,900 to 50,800) | 0.51 ms (0.41 to 0.57) |
+| The WebAssembly file, 74 KB compressed | 36,700 (35,600 to 37,100) | 0.38 ms (0.34 to 0.39) |
 
-At 2,000 per second every `/` had its list. As fast as possible, 27% had it (24 to 27%), and the others were sent without it because all threads were busy. The service used 7.2 MB of memory after the start and 11.2 MB at most over all three, with one kept page.
+At 2,000 per second every `/` had its list. As fast as possible, 73% had it (70 to 74%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page.
 
-The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
+The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 22 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
 
-On a small server, one core and 128 MB, a kept page is answered as often as above, the file about a third less often than without limits in a run with the same versions (33,600), and `/` a third as often. `load.py` takes the megabytes as its last argument and then runs the page service in a container (Linux with Docker). Everything else runs on the other three cores:
+On a small server, one core and 128 MB, measured before waiting visitors shared a request, a kept page is answered as often as above, the file about a third less often than without limits in a run with the same versions (33,600), and `/` a third as often. `load.py` takes the megabytes as its last argument and then runs the page service in a container (Linux with Docker). Everything else runs on the other three cores:
 
 | Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|

@@ -1,4 +1,4 @@
-/// `/cities` counts the addresses for each visitor. The heading is there at once, the counts when the
+/// `/cities` counts the addresses when somebody visits. The heading is there at once, the counts when the
 /// API answers.
 namespace address_server
 

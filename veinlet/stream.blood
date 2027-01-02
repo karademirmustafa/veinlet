@@ -1,7 +1,7 @@
 /// Streamed pages: the browser gets the first part at once, and the rest when its data is there.
 namespace veinlet
 
-/// Larger than any burst a few waiting visitors make, so beyond it the backend is the problem.
+/// Different pages that wait for their data. Beyond it, the backend is the problem.
 priv const MAX_QUEUED: u64 = 64
 /// With a `finish` of up to 2 s, a page requested before a stop is complete within the 5 s that the server gives it.
 priv const PATIENCE_NS: u64 = 2_500_000_000
@@ -27,18 +27,21 @@ priv struct Flight {
     start_ns: u64
     body: std.bytes.Bytes
     sent: u64 = 0
+    zipped: Option<Zipped> = .None
+    too_late: Option<Vec<u8>> = .None
     finished: bool = false
     late: bool = false
 }
 
 /// What the end of a gzip file needs to know about the first part.
+@derive(Copy, Eq)
 priv struct Zipped { crc: u32, len: u64 }
-
-priv struct Job { id: u64, path: str, zipped: Option<Zipped>, too_late: Option<Vec<u8>>, start_ns: u64 }
 
 priv struct Flights {
     open: std.sync.Mutex<Map<u64, Flight>>
-    jobs: std.sync.Channel<Job>
+    /// The visitors of each page in `jobs`. Lock it before `open`.
+    waiting: std.sync.Mutex<Map<str, Vec<u64>>>
+    jobs: std.sync.Channel<str>
     /// Pages whose data is loading or waits for its turn.
     loading: std.sync.Atomic<u64>
 }
@@ -46,15 +49,17 @@ priv struct Flights {
 priv fn flights_new() -> std.sync.Shared<Flights> {
     std.sync.Shared.new(Flights {
         open: std.sync.Mutex.new(Map.new<u64, Flight>()),
-        jobs: std.sync.Channel.new<Job>(MAX_QUEUED),
+        waiting: std.sync.Mutex.new(Map.new<str, Vec<u64>>()),
+        jobs: std.sync.Channel.new<str>(MAX_QUEUED),
         loading: std.sync.Atomic.new<u64>(0),
     })
 }
 
 priv fn flights_release(move flights: std.sync.Shared<Flights>) {
     flights.release_with { move f =>
-        let Flights { open, jobs, .. } = move f
+        let Flights { open, waiting, jobs, .. } = move f
         let _ = std.sync.Mutex.into_inner(move open)
+        let _ = std.sync.Mutex.into_inner(move waiting)
         jobs.release()
     }
 }
@@ -84,7 +89,7 @@ priv fn zip_rest(first: Zipped, rest: [u8]) -> Vec<u8> {
 
 priv enum TakeOff { Full, Plain, Gzip }
 
-/// `.Full` when too many visitors wait already.
+/// `.Full` when too many pages wait already.
 priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzip: bool = false, start_ns: u64 = 0) -> TakeOff {
     if start.otherwise is .Some(rest) && f.loading.load(.SeqCst) >= streams {
         let body = std.bytes.Bytes.from_vec(start.first.clone())
@@ -95,12 +100,21 @@ priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzi
     let zip = gzip && start.first.len() <= MAX_STORED
     let body = if zip { zip_first(start.first[..]) } else { std.bytes.Bytes.from_vec(start.first.clone()) }
     let zipped: Option<Zipped> = if zip { .Some(Zipped { crc: std.hash.crc32(start.first[..]), len: start.first.len() }) } else { .None }
-    f.open.with { o => let _ = o.put(id, Flight { path: path.clone(), status: start.head.status, start_ns, body: body.clone() }) }
-    let _ = f.loading.fetch_add(1, .SeqCst)
-    if f.jobs.try_send(Job { id, path: path.clone(), zipped, too_late: start.too_late.clone(), start_ns }) is .Ok(()) { return if zip { .Gzip } else { .Plain } }
-    let _ = f.loading.fetch_sub(1, .SeqCst)
-    let _ = land(f, id)
-    .Full
+    let queued = f.waiting.with { w =>
+        let visitors = w.remove(path) ?? []
+        if visitors.is_empty() {
+            let _ = f.loading.fetch_add(1, .SeqCst)
+            if f.jobs.try_send(path.clone()) is .Err(_) {
+                let _ = f.loading.fetch_sub(1, .SeqCst)
+                return false
+            }
+        }
+        f.open.with { o => let _ = o.put(id, Flight { path: path.clone(), status: start.head.status, start_ns, body: body.clone(), zipped, too_late: start.too_late.clone() }) }
+        visitors.push(id)
+        let _ = w.put(path.clone(), move visitors)
+        true
+    }
+    if !queued { .Full } else if zip { .Gzip } else { .Plain }
 }
 
 priv fn land(f: Flights, id: u64) -> Option<Flight> {
@@ -120,28 +134,60 @@ priv fn next_part(f: Flights, id: u64, mut out: std.bytes.Bytes) -> http.PullSte
     }
 }
 
-/// Runs until the queue closes. A visitor who left before their turn costs the backend nothing.
+/// Runs until the queue closes. Everybody who waits for a page when its data starts to load shares it,
+/// so nobody gets data older than their request. Visitors who left before cost the backend nothing.
 priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages, std.sys.Clock } {
     loop {
-        let job = f.jobs.recv() catch { _ => return }
+        let path = f.jobs.recv() catch { _ => return }
         defer { let _ = f.loading.fetch_sub(1, .SeqCst) }
-        if !f.open.with({ o => o.contains(job.id) }) { continue }
-        let late = std.sys.Clock.now().saturating_sub(job.start_ns) > PATIENCE_NS && job.too_late is .Some(_)
-        let page = match job.too_late {
-            .Some(apology) if late => apology.clone(),
-            _ => Pages.finish(job.path),
+        let visitors = f.waiting.with({ w => w.remove(path) }) ?? []
+        let now = std.sys.Clock.now()
+        let (wanted, late, zipped) = f.open.with { o =>
+            let wanted = false
+            let late = false
+            let zipped: Option<Zipped> = .None
+            for id in visitors {
+                if o.remove(id) is .Some(flight) {
+                    if flight.too_late is .Some(apology) && now.saturating_sub(flight.start_ns) > PATIENCE_NS {
+                        late = true
+                        flight.late = true
+                        complete(mut flight, apology[..], .None)
+                    } else {
+                        wanted = true
+                        if flight.zipped is .Some(first) { zipped = .Some(first) }
+                    }
+                    let _ = o.put(id, move flight)
+                }
+            }
+            (wanted, late, zipped)
         }
-        let rest = if job.zipped is .Some(first) { zip_rest(first, page[..]) } else { move page }
+        if late { wake() }
+        if !wanted { continue }
+        let rest = Pages.finish(path)
+        // Compressed once for all with the same first part, and before the lock that the sending thread needs.
+        let small: Option<(Zipped, Vec<u8>)> = if zipped is .Some(first) { .Some((first, zip_rest(first, rest[..]))) } else { .None }
         f.open.with { o =>
-            if o.remove(job.id) is .Some(flight) {
-                flight.body.push_bytes(rest[..])
-                flight.finished = true
-                flight.late = late
-                let _ = o.put(job.id, move flight)
+            for id in visitors {
+                if o.remove(id) is .Some(flight) {
+                    if !flight.finished { complete(mut flight, rest[..], small) }
+                    let _ = o.put(id, move flight)
+                }
             }
         }
         wake()
     }
+}
+
+/// `small` is the rest as it continues one first part, which is the same for nearly all visitors of a page.
+priv fn complete(mut flight: Flight, rest: [u8], small: Option<(Zipped, Vec<u8>)>) {
+    match flight.zipped {
+        .None => flight.body.push_bytes(rest),
+        .Some(first) => match small {
+            .Some((known, bytes)) if known == first => flight.body.push_bytes(bytes[..]),
+            _ => flight.body.push_bytes(zip_rest(first, rest)[..]),
+        },
+    }
+    flight.finished = true
 }
 
 /// `http.Exchange.FromApp` plus the streamed pages.
