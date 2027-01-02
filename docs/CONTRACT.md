@@ -21,6 +21,7 @@ The types, `PATH` and `check` are enough for two Blood programs. For the Python 
 
 - **Status codes.** The contract does not know HTTP, so it names errors without a status. The page shows an error's reason for any status from 400 to 499, and a general message for the others.
 - **The shape of an error.** An error without fields is a JSON string. One with fields is an object with its name as the only key.
+- **A lost answer.** The API may have stored an address although its reply never arrived. The page then offers another try, and takes `"Duplicate"` for the same text as success. This needs nothing from the API, because an address exists only once. If someone else had already saved it, the page also says "Saved". For things that may exist twice, such as orders, let the page send a key with each new entry, and let the API answer a known key with what it stored.
 - **Length** counts bytes of UTF-8, not characters: 40 times `ş` fits, 41 times does not.
 - **Spaces** mean space, tab, line feed, form feed and carriage return. A field with a no-break space counts as filled.
 - **Nothing is changed on the way in.** `" a "` is stored with its spaces, and `a` and `A` are two addresses.
