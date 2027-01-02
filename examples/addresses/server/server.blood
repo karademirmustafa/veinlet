@@ -21,6 +21,7 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
 
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(r) {
+            if veinlet.moved(req, moves()) is .Some(sent_on) { return sent_on }
             return if r.status == 404 { problem_page(404, "Page not found", "There is no page at this address.") } else { r }
         }
         match req.route_id {
@@ -28,6 +29,14 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
             _ => http.Response.text(200, "ok"),
         }
     }
+}
+
+/// Addresses that visitors may still have from before.
+priv fn moves() -> Vec<veinlet.Moved> {
+    [
+        veinlet.Moved { from: "/list", to: "/directory" },
+        veinlet.Moved { from: "/list/*", to: "/directory/*" },
+    ]
 }
 
 priv fn other_version(store: Option<veinlet.Store>, req: http.Request) -> Option<http.Response> needs { std.sys.Fs } {

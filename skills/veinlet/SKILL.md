@@ -56,6 +56,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 ## Avoid these mistakes
 
+- When the address of a page changes, keep the old one working with `veinlet.moved`, asked in `handle` before the 404. [server.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/server.blood) shows it.
 - A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.

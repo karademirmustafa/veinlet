@@ -81,6 +81,17 @@ Like a kept page, it depends on its path alone. Unlike one, its data is never ol
 
 The reply is not kept, so it may depend on the query, the cookies and the body. Such requests share the workers of first visits to kept pages: 4 at a time unless `workers` says otherwise, at most 64 in all, and others get a 503. During a stop, requests that still wait for a worker after 5 s are cut off.
 
+## Move a page
+
+`veinlet.moved` sends visitors of an old address on, with their query, when no page takes it. The list is `moves` in `server/server.blood`:
+
+```blood
+veinlet.Moved { from: "/list", to: "/directory" },
+veinlet.Moved { from: "/list/*", to: "/directory/*" },
+```
+
+The first entry that fits counts. Browsers remember a move for an hour, and search engines replace the address. With `for_now: true` nobody does. `to` can also be the address of another site, but no visitor can make it lead to one. Remove the route of the old page, because a page wins over a move.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
