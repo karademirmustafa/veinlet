@@ -21,11 +21,12 @@ test "the address changes with the bytes, and disk changes do not reach an addre
     }
 }
 
-test "a file that gzip would not shrink is sent as it is" {
+test "a file that compression would not shrink is sent as it is" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {
         std.sys.write_text("a.txt", "one")?
+        std.sys.Fs.write_atomic("a.txt.br", brotli.compress(b"one"))?
         let a = Asset.read("a.txt", "a.txt", "text/plain")?
-        let reply = fetch_asset(a, "gzip")?
+        let reply = fetch_asset(a, "gzip, br")?
         assert reply.body.as_bytes() == a.bytes[..]
         assert !reply.headers.contains("Content-Encoding")
     }
@@ -58,6 +59,7 @@ test "a Brotli file is sent when it holds the same bytes" {
         let reply = fetch_asset(a, "gzip, deflate, br")?
         assert reply.body.as_bytes() == packed[..]
         assert reply.headers.contains("Content-Encoding: br")
+        assert reply.headers.contains("Vary: Accept-Encoding")
         assert fetch_asset(a, "gzip, br;q=0")?.headers.contains("Content-Encoding: gzip")
         // A build without Brotli left the file of the last one.
         for stale in [std.text.repeat("b", 1000), std.text.repeat("a", 999), std.text.repeat("a", 1001)] {

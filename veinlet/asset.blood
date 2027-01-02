@@ -33,10 +33,10 @@ pub fn Asset.read(path: str, name: str, content_type: str) -> Asset needs { std.
 priv fn made_of(move packed: std.Result<Vec<u8>, std.sys.IoError>, bytes: [u8]) -> Option<Vec<u8>> {
     let .Ok(packed) = move packed else { return .None }
     let .Ok(known) = try brotli.decompress(packed, bytes.len()) else { return .None }
-    if known[..] == bytes { .Some(packed) } else { .None }
+    if packed.len() < bytes.len() && known[..] == bytes { .Some(packed) } else { .None }
 }
 
-/// Browsers send a plain `br`. Who writes it with a weight gets gzip.
+/// Browsers send a plain `br`. Who writes it with a weight gets gzip, so this needs no `web.http`, on which nothing else here depends.
 priv fn accepts_brotli(req: http.Request) -> bool {
     for name in (req.header("Accept-Encoding") ?? "").split(",") { if name.trim() == "br" { return true } }
     false
