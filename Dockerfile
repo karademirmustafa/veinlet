@@ -9,17 +9,34 @@ RUN python3 tools/toolchain.py install /opt/blood
 ENV PATH=/opt/blood:$PATH
 # The image may run on another CPU than the one that built it.
 ENV BLOOD_CPU=generic
-COPY workspace.blood package.lock ./
-COPY veinlet veinlet
-COPY examples examples
 
-FROM toolchain AS build-api
+# Without the sources, so that only a change to a manifest downloads packages again.
+FROM toolchain AS packages
+COPY workspace.blood package.lock ./
+COPY veinlet/package.blood veinlet/
+COPY examples/static/package.blood examples/static/
+COPY examples/addresses/contract/package.blood examples/addresses/contract/
+COPY examples/addresses/api/package.blood examples/addresses/api/
+COPY examples/addresses/page/package.blood examples/addresses/page/
+COPY examples/addresses/server/package.blood examples/addresses/server/
+# Blood refuses a workspace with an empty package, and each build below copies only what it needs.
+RUN blood pkg fetch && find . -name package.blood -execdir touch empty.blood ';'
+COPY examples/addresses/contract examples/addresses/contract
+
+FROM packages AS build-api
+COPY examples/addresses/api examples/addresses/api
 RUN mkdir -p /out/data && blood build address_api.main -o /out/server
 
-FROM toolchain AS build-page
-RUN blood build address_server.main -o /out/server
-RUN blood build address_page.bw_call -o /out/target/page.wasm \
+FROM packages AS build-island
+COPY examples/addresses/page examples/addresses/page
+RUN blood build address_page.bw_call -o /out/page.wasm \
       --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
+
+FROM packages AS build-page
+COPY veinlet veinlet
+COPY examples/addresses/page examples/addresses/page
+COPY examples/addresses/server examples/addresses/server
+RUN blood build address_server.main -o /out/server
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS service
 WORKDIR /app
@@ -34,3 +51,4 @@ VOLUME /app/data
 
 FROM service AS page
 COPY --from=build-page /out /app
+COPY --from=build-island /out /app/target
