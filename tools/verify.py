@@ -331,7 +331,7 @@ def check_log(folder):
         return visitor
 
     def written():
-        """The end of the last whole line, because one may be half written."""
+        """The end of the last whole line, from which `lines` can read on."""
         return (folder / "log").read_bytes().rfind(b"\n") + 1
 
     def lines(wanted, start="/"):
@@ -339,7 +339,8 @@ def check_log(folder):
         deadline, mine = time.monotonic() + 10, []
         while len(mine) < wanted and time.monotonic() < deadline:
             time.sleep(0.05)
-            new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:written()].splitlines()]
+            # The last line may still be half written.
+            new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:].split(b"\n")[:-1]]
             mine = [line for line in new if line.get("target") == "veinlet" and line["msg"] != "kept pages"
                     and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
         return ([(line["msg"], *(line["fields"].get(name) for name in ("path", "status", "cause"))) for line in mine],
