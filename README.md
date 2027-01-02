@@ -283,7 +283,7 @@ On a small server, one core and 128 MB, a kept page is answered as often as abov
 
 As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most.
 
-More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB, while it was ended for lack of memory with 16 MB. With 32 connections 8 MB was enough. Add the size of your kept pages, up to `max_pages` of them.
+More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB, and with 16 MB it did not survive. With 32 connections 16 MB was enough, and 8 MB slowed `/` down. Add the size of your kept pages, up to `max_pages` of them.
 
 ## Known gaps
 
