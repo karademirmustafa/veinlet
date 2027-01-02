@@ -15,6 +15,8 @@ ENV BLOOD_CPU=generic
 FROM toolchain AS packages
 COPY workspace.blood package.lock ./
 COPY veinlet/package.blood veinlet/
+COPY forms/package.blood forms/
+COPY examples/booking/package.blood examples/booking/
 COPY examples/static/package.blood examples/static/
 COPY examples/addresses/contract/package.blood examples/addresses/contract/
 COPY examples/addresses/api/package.blood examples/addresses/api/
