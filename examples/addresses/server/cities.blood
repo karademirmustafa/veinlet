@@ -9,12 +9,7 @@ priv fn cities_begin() -> veinlet.Start {
 }
 
 priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.Log } {
-    let counts: Option<Map<str, u64>> = try { .Some(count(fetch(api_url)?)) } catch {
-        e => {
-            log_failure("/cities", e)
-            .None
-        },
-    }
+    let counts: Option<Map<str, u64>> = try { .Some(count(fetch("/cities", api_url)?)) } catch { _ => .None }
     cities_rest(counts)
 }
 

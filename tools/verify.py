@@ -372,13 +372,13 @@ def check_log(folder):
         return (folder / "log").read_bytes().rfind(b"\n") + 1
 
     def lines(wanted, start="/"):
-        """At least `wanted` new lines of Veinlet for paths with this start, and the causes the example wrote."""
+        """At least `wanted` new lines of Veinlet for paths with this start, and the pages whose request to the API was refused."""
         deadline, mine = time.monotonic() + 10, []
         while len(mine) < wanted and time.monotonic() < deadline:
             time.sleep(0.05)
             # The last line may still be half written.
             new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:].split(b"\n")[:-1]]
-            mine = [line for line in new if line.get("target") == "veinlet" and line["msg"] != "kept pages"
+            mine = [line for line in new if line["kind"] == "event" and line["msg"] != "kept pages"
                     and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
         return ([(line["msg"], *(line["fields"].get(name) for name in ("path", "status", "cause"))) for line in mine],
                 [line["fields"]["path"] for line in new if "refused" in line["fields"].get("cause", "")], mine)
@@ -394,7 +394,7 @@ def check_log(folder):
                 ("render", "/directory", 503, None), ("request", "/", 200, None), ("request", "/", 200, None),
                 ("request", "/directory", 401, None), ("request", "/directory", 503, "no copy to serve"), ("request", "/directory", 503, None),
                 ("request", "/nope", 404, None)])
-            expect("causes from the example", causes, ["/", "/directory"])
+            expect("refused by the API", causes, ["/", "/directory"])
             expect("log without the query", "secret" in (folder / "log").read_text(), False)
             with socket.create_server(("127.0.0.1", api_port), backlog=200):  # Accepts and never answers.
                 seen = written()
@@ -526,25 +526,42 @@ def check_busy_stop(folder):
         finally:
             page.kill()
         log.seek(0)
-        loads = log.read().count('"msg":"no list"')
+        loads = log.read().count('"kind":"span_end"')
         expect("at most nine loads for 72 visitors", 2 <= loads <= 9, True)
 
 
-def check_cause(folder):
-    """The log names a failed statement without the values in it."""
-    port, database = free_port(), f"{folder}/broken.db"
-    with open(f"{folder}/api.log", "w+") as log:
-        api = start(f"{folder}/api", port, stderr=log, DATABASE_PATH=database)
+def check_trace(folder):
+    """A page without its list leads to the failed statement in the API's log, which has none of the values."""
+    port, api_port, database = free_port(), free_port(), f"{folder}/broken.db"
+    with open(f"{folder}/api.log", "w+") as api_log, open(f"{folder}/page.log", "w+") as page_log:
+        api = start(f"{folder}/api", api_port, stderr=api_log, DATABASE_PATH=database)
+        page = start(f"{folder}/page", port, stderr=page_log, API_URL=f"http://localhost:{api_port}")
+        forged = {"traceparent": '00-1"}\t{"msg":"forged"'}
         try:
             with contextlib.closing(sqlite3.connect(database)) as other:
                 other.execute("DROP TABLE addresses")
-            expect("without a table", [request(port, *call)[0] for call in (("GET", "/v1/addresses"), ("POST", "/v1/addresses", MAIN_ST))], [500, 500])
+            expect("page without a table", b'role="alert"' in request(port, "GET", "/cities")[2], True)
+            expect("save without a table", save_form(port)[0], 503)
+            expect("forged ID", request(api_port, "GET", "/v1/addresses", **forged)[0], 500)
+            stop(page)
+            stop(api)
         finally:
+            page.kill()
             api.kill()
-        log.seek(0)
-        expect("causes", log.read().splitlines(), [
-            "addresses: Error.Usage in SELECT id, street, city FROM addresses ORDER BY id",
-            "addresses: Error.Usage in INSERT INTO addresses (street, city) VALUES (?, ?) RETURNING id"])
+        logs = []
+        for log in (page_log, api_log):
+            log.seek(0)
+            logs.append([json.loads(line) for line in log])
+    asked = [line for line in logs[0] if line["msg"] == "backend" and line["kind"] == "span_end"]
+    expect("pages that asked", [line["fields"]["path"] for line in asked], ["/cities", "/"])
+    failed = [line for line in logs[1] if line["msg"] == "database"]
+    expect("causes", [(line["fields"]["error"], line["fields"]["sql"]) for line in failed], [
+        ("Error.Usage", "SELECT id, street, city FROM addresses ORDER BY id"),
+        ("Error.Usage", "INSERT INTO addresses (street, city) VALUES (?, ?) RETURNING id"),
+        ("Error.Usage", "SELECT id, street, city FROM addresses ORDER BY id")])
+    expect("the same IDs in both logs", [line["trace_id"] for line in failed[:2]], [line["trace_id"] for line in asked])
+    expect("new ID instead of a forged one", failed[2]["trace_id"] in [line["trace_id"] for line in asked], False)
+    expect("no forged line", "forged" in str(logs[1]), False)
 
 
 def main(compiler):
@@ -566,7 +583,7 @@ def main(compiler):
         check_https(Path(tmp))
         check_log(Path(tmp))
         check_busy_stop(tmp)
-        check_cause(tmp)
+        check_trace(tmp)
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
