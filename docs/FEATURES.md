@@ -44,7 +44,7 @@ Needed by most sites. These come first.
 | Load the next page before the click | Yes | Yes | – | Tested | |
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Tested with a password for the whole site | |
-| File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | |
+| File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | VL-183 for larger files |
 | Browser tests in a new project | Guide | Guide | Yes | Tested, part of the checks | |
 | Several languages | Guide | Yes | – | Missing | [#54](https://github.com/karademirmustafa/veinlet/issues/54) |
 
@@ -69,6 +69,22 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 | Tailwind or Sass | Yes | Yes | Yes | Missing | VL-123 |
 | RSS feed and structured data | In part | In part | – | Data is possible with `web.Head`; feeds are missing | VL-124 |
 | Run at the edge, such as Cloudflare Workers | Yes | Yes | – | blood-web | VL-125 |
+
+## Also in blood-web
+
+blood-web has these parts too. They are not compared with the other frameworks here, and nobody has tried them with Veinlet.
+
+| Feature | Next step |
+|---|---|
+| Very small islands (`web.slots`) | VL-173 |
+| Warnings about broken links, images and large files in a static build | VL-174 |
+| Light and dark theme before the first picture | VL-175 |
+| Menus and dialogs without JavaScript | VL-176 |
+| WebSockets | VL-178 |
+| Shared and offline editing (`sync`, `crdt`) | VL-179 |
+| Motion inside an island | VL-180 |
+| Canvas, WebGL2 and audio | VL-181 for charts, no task for the rest |
+| Sign-in, sessions and tokens (`web.auth`) | None. Accounts belong to the API, so that page and API stay independent. |
 
 ## Left out
 
