@@ -42,6 +42,8 @@ Tested on Linux x86-64 and on macOS with Apple silicon. The Linux arm64 program 
 - Forms bound to a type, with their rules
 - A library of ready parts
 
+A page can have only one part that runs in the browser.
+
 [Features compared with other frameworks](https://github.com/karademirmustafa/veinlet/blob/v0.1.0-alpha.1/docs/FEATURES.md) lists what else is missing.
 
 ### Good to know

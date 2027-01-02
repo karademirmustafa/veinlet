@@ -382,15 +382,16 @@ The last part of `veinlet check` follows the steps in `browser.txt` in Chrome: i
 
 ### Move a project to a newer Veinlet
 
-`blood pkg update` brings the newest package, but the `Dockerfile`, `browser.txt` and the other files of the template are yours. To get their changes too, install the newest `veinlet` as above, commit your work and run this in the project:
+A project keeps the version that `tag` names in `site/package.blood`. Changing it brings the newer package, but the `Dockerfile`, `browser.txt` and the other files of the template are yours. To get their changes too, install the newest `veinlet` as above, commit your work and run this in the project:
 
 ```sh
 old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
 git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
+git fetch -q --no-tags ../veinlet-new HEAD   # the older files, so that Git can merge
 git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" "v$(veinlet --version)" | git apply --3way
 ```
 
-`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left, write the new version into `tag` in `site/package.blood`. A project that follows `branch: "main"` can change that to `tag: "v0.1.0-alpha.1"`. Then:
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left, write the new version into `tag` in `site/package.blood`. A project that still has `branch: "main"` there can name a version in the same way, such as `tag: "v0.1.0-alpha.1"`. Then:
 
 ```sh
 blood pkg update

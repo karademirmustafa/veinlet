@@ -34,6 +34,8 @@ jobs:
       - name: Start a project with the program, as if its version were released
         env:
           BLOOD_PKG_ALLOW_LOCAL: 1
+          # `veinlet` insists on Chrome where CI is set, and GitHub's arm64 machines have none.
+          CI: ${{ matrix.os != 'ubuntu-24.04-arm' && 'true' || '' }}
         run: |
           export PATH="$PWD/.blood-toolchain:$PATH"
           version=$(cat version.txt)

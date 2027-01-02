@@ -22,7 +22,7 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872
 WORKDIR /app
 COPY --from=build /out /app
 # The license texts of the code inside the server. Blood and blood-web share the first one.
-COPY --from=build /opt/blood/LICENSE /opt/blood/THIRD-PARTY-NOTICES.md /opt/blood/UNICODE-LICENSE.txt /app/licenses/
+COPY --from=build /opt/blood/LICENSE /opt/blood/THIRD-PARTY-NOTICES.md /opt/blood/UNICODE-LICENSE.txt /src/licenses/veinlet.txt /app/licenses/
 ENV PORT=8080
 EXPOSE 8080
 CMD ["./server", "--public"]
