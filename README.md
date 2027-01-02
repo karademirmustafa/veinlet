@@ -240,6 +240,26 @@ rm -rf ../veinlet-new
 
 Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
+### Move a project to a newer Veinlet
+
+`blood pkg update` brings the newest package, but `watch.py`, `check.sh`, the `Dockerfile` and the other files of the template are yours. To get their changes too, commit your work and run this in the project:
+
+```sh
+old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
+git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
+git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" HEAD | git apply --3way
+```
+
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left:
+
+```sh
+blood pkg update
+sh check.sh
+rm -rf ../veinlet-new
+```
+
+Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
+
 ## Use it with a coding agent
 
 The [Veinlet skill](skills/veinlet/SKILL.md) teaches an agent to start a site, choose how a page is rendered and avoid common mistakes. It follows the open [Agent Skills](https://agentskills.io) format, which Codex, Claude Code, Gemini CLI, Cursor, GitHub Copilot and others read:
