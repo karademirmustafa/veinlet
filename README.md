@@ -581,9 +581,10 @@ Brotli at level 11 makes the example's form 15% smaller than gzip, 63 KB. The im
 
 ### Several islands on one page
 
-Two parts of a page can react on their own. Mount both with the same `src`, and let `bw_call` know both:
+Two parts of a page can react on their own. Mount both with the same `src`, and let `bw_call` know both. Each needs a name of its own in `web.App`:
 
 ```blood
+@export("bw_call")
 pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
     web.host.dispatch_all_prod(islands, op, h, arg, input, mut out)
 }
@@ -602,7 +603,7 @@ We tried it on `/` with a button that counts its clicks. Chrome loaded the file 
 | In the same file | 2.4 KB | 0.78 s |
 | In a file of its own | 39.2 KB, or 22.5 KB with `web.host.dispatch_bare`, which has no network | Not measured |
 
-So put the islands of a site into one file, unless most pages need only a small one. Parts that share data belong into one island, because islands do not see each other's state. That is why the example has one.
+So put the islands of a site into one file, unless most pages need only a small one. Parts that share much data belong into one island, because each has its own state. That is why the example has one. To tell another island about a single change, blood-web has `c.broadcast`, which we have not tried.
 
 ### Under load
 
