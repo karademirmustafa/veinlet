@@ -51,7 +51,7 @@ priv fn picture_page(req: http.Request, links: Links, status: u16 = 200, why: st
             }
         }
     }
-    let csp = static_csp().replace("img-src 'self'", "img-src 'self' ${links.api_url}")
+    let csp = static_csp("", [links.api_url.clone()])
     with_rules(web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", csp).with_header("Cache-Control", "no-store"))
 }
 

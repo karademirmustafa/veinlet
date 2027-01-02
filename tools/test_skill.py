@@ -198,6 +198,8 @@ def main(compiler):
         lost = new("lost", PATH="")
         expect("missing compiler leaves nothing behind", (lost.returncode, Path(temporary, "lost").exists()), (1, False))
         check_refusals(project, tool, env)
+        refused = subprocess.run([project / "target/server"], cwd=project, env={**os.environ, "PORT": str(port), "API_URL": "http://api.example,"}, stderr=subprocess.DEVNULL, timeout=10)
+        expect("start with an address that the policy drops", refused.returncode != 0, True)
         server = start(project / "target/server", port, folder=project, API_URL="http://localhost:8081/")
         try:
             _, headers, page = request(port, "GET", "/")

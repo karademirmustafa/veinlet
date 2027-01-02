@@ -10,15 +10,15 @@ Package {
         Dep { name: "veinlet", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep {
             name: "web"
-            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "3d09b9d3a2099c84f9745422fa05c2d1a091cdfa", path: "pkg/web" }
+            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web" }
         }
         Dep {
             name: "web.runtime"
-            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "3d09b9d3a2099c84f9745422fa05c2d1a091cdfa", path: "pkg/web/runtime" }
+            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web/runtime" }
         }
         Dep {
             name: "web.http"
-            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "3d09b9d3a2099c84f9745422fa05c2d1a091cdfa", path: "pkg/web/http" }
+            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web/http" }
             caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
         }
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }

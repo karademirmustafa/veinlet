@@ -84,7 +84,7 @@ Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/mai
 To show a list at once, put it into the first HTML: `home.blood` streams it and passes it to the island in `Props`, and `init` in `page.blood` hands it to `web.Query.seeded`, so the browser does not load it again. Give the page an `otherwise` and a short timeout, so that it also works without the backend.
 
 - Put the path, the types and the validation in a package that both sides use and that depends on nothing.
-- When the backend has another origin, the page's `Content-Security-Policy` must name it in `connect-src`, and the backend must allow the page's origin. `home_begin` in `server/home.blood` shows the first, `api/server.blood` the second.
+- When the backend has another origin, the page's `Content-Security-Policy` must name it, with `web.http.CspOptions { connect_src: [...] }`, and the backend must allow the page's origin. `home_begin` in `server/home.blood` shows the first, `api/server.blood` the second.
 - When the page's server itself calls a backend over `https`, it needs `tls.awslc`, which cannot be built for the browser. Put the server and the island in two packages then, as the example does, and name the new folder in `veinlet.json`, as described [above](#start-a-project).
 - In version 1 of a contract only add optional fields and new errors, and deploy the backend first.
 

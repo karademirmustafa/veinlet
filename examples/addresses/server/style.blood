@@ -31,7 +31,7 @@ priv fn head(title: str, more: str = "") -> web.Head {
 }
 
 /// The framework's policy for pages without an island allows no style in the HTML, so this names the only one.
-priv fn static_csp(more: str = "") -> str {
+priv fn static_csp(more: str = "", images: Vec<str> = []) -> str {
     let hash = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str("$STYLE$more")), .Standard)
-    web.http.csp_for(.Static).replace("style-src 'self'", "style-src 'sha256-$hash'")
+    web.http.csp_for(.Static, web.http.CspOptions { img_src: images.clone() }).replace("style-src 'self'", "style-src 'sha256-$hash'")
 }
