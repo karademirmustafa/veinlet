@@ -324,7 +324,7 @@ When the browser loaded the list itself, it showed after 0.94 s on a first visit
 
 The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit. The WebAssembly file comes with Brotli when the `brotli` command is installed, as in the image. With gzip it has 75 KB, and the form reacted after 0.78 s.
 
-The WebAssembly file is the last to arrive, and the form reacts 10 ms later. blood-web's second script is only requested after the first one, but it arrives 73 ms before the WebAssembly file, so asking for it earlier would gain nothing.
+The WebAssembly file is the last to arrive. In 2 first visits, the form reacted 9 to 10 ms after it. blood-web's second script is only requested after the first one, but it still arrived 65 to 73 ms before the WebAssembly file, so no gain is expected from asking for it earlier. That was not tried.
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run with 99 more added at the start, the HTML takes 3 KB and the list shows after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
