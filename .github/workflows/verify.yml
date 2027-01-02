@@ -44,6 +44,11 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --target ${{ matrix.service }} -t service .
+      - name: A change to the page does not build the API again
+        if: matrix.service == 'api'
+        run: |
+          echo >> examples/addresses/page/page.blood
+          timeout 20 docker build --target api -t service .
       - run: |
           docker run -d -p 8080:8080 service
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz
