@@ -1,6 +1,6 @@
 """Run the site, and after each save rebuild, restart and test only what changed: python3 watch.py
 
-Browsers reach the page through a proxy, which reloads open pages after each update and tells them when its tests fail.
+Browsers reach the page through a proxy, which reloads open pages after each update and shows them what failed.
 Without API_URL, sample_api.json answers in place of a backend on the port after PORT.
 BLOOD names another compiler than `blood`, PORT another port than 8080.
 """
@@ -60,7 +60,7 @@ updates.addEventListener("failed", (event) => {
   note.id = "veinlet-dev";
   note.role = "alert";
   note.style.cssText = "position:fixed;inset:auto 0 0;z-index:9999;max-height:40vh;overflow:auto;margin:0;padding:1em;background:#8b0000;color:#fff";
-  note.textContent = "The tests of this version failed.\\n" + JSON.parse(event.data);
+  note.textContent = JSON.parse(event.data);
 });
 """
 
@@ -77,23 +77,24 @@ class Updates:
             self.changed.notify_all()
 
     def fail(self, output):
-        """The tests of the last update failed."""
+        """Open pages show this until the next update."""
         with self.changed:
             self.failure = output
             self.changed.notify_all()
 
     def wait_after(self, seen):
-        """Yields the failure of the version `seen`, if there is one, and returns when there is a newer version."""
+        """Yields each new failure since the version `seen`, and returns when there is a newer version."""
         def newer():
             return self.last and str(self.last) != seen
 
-        with self.changed:
-            self.changed.wait_for(lambda: newer() or self.failure)
-            failure = "" if newer() else self.failure
-        if failure:
-            yield failure
+        shown = ""
+        while True:
             with self.changed:
-                self.changed.wait_for(newer)
+                self.changed.wait_for(lambda: newer() or self.failure != shown)
+                if newer():
+                    return
+                shown = self.failure
+            yield shown
 
 
 class Proxy(BaseHTTPRequestHandler):
@@ -274,8 +275,8 @@ def main(compiler, project, port=8080):
                     print(f"{names}: running after {time.monotonic() - began:.1f} s, still testing", flush=True)
 
                 if error := update(compiler, project, sorted(pending), running, shown):
-                    if proxy.updates.last != version:
-                        proxy.updates.fail(error)
+                    proxy.updates.fail(("The newest version did not build or start.\n" if proxy.updates.last == version
+                                        else "The tests of this version failed.\n") + error)
                     print(f"{error}\n{names}: waiting for a fix", flush=True)
                 else:
                     pending.clear()
