@@ -1,0 +1,87 @@
+/// Turns the `_headers` of a built site, which Cloudflare Pages and Netlify read, into the settings of nginx:
+/// blood run static_site.nginx.main < target/site/_headers
+namespace static_site.nginx
+
+struct Refused { reason: str }
+
+struct Rule { path: str, headers: Vec<(str, str)> }
+
+fn read_rules(text: str) -> Vec<Rule> fails { Refused } {
+    let rules: Vec<Rule> = []
+    for line in text.split("\n") {
+        if line.trim().is_empty() { continue }
+        if line.starts_with("/") {
+            rules.push(Rule { path: line.trim(), headers: [] })
+            continue
+        }
+        let parts = line.trim().splitn(": ", 2)
+        if parts.len() < 2 { fail Refused { reason: "Not a header: $line" } }
+        if rules.is_empty() { fail Refused { reason: "A header without a path: $line" } }
+        rules[rules.len() - 1].headers.push((parts[0].clone(), parts[1].clone()))
+    }
+    rules
+}
+
+fn location(prefix: str, headers: Vec<(str, str)>) -> str {
+    let lines = "    location $prefix {\n"
+    // A missing file must not be kept, so only the security headers go with an error.
+    for (name, value) in headers { lines.push("        add_header $name \"$value\"${if name.eq_ignore_ascii_case("cache-control") { "" } else { " always" }};\n") }
+    "$lines    }\n"
+}
+
+fn settings(text: str) -> str fails { Refused } {
+    let (everywhere, folders): (Vec<(str, str)>, Vec<Rule>) = ([], [])
+    for rule in read_rules(text)? {
+        // nginx knows the type of WebAssembly itself.
+        if rule.path == "/*.wasm" && rule.headers.all({ header => header.0.eq_ignore_ascii_case("content-type") && header.1 == "application/wasm" }) { continue }
+        for (name, value) in rule.headers {
+            if ["\"", "$$", "\\"].any({ mark => value.contains(mark) }) || rule.path == "/*" && name.eq_ignore_ascii_case("cache-control") {
+                fail Refused { reason: "nginx cannot get this rule of ${rule.path}: $name: $value" }
+            }
+        }
+        if rule.path == "/*" { everywhere.append_cloned(rule.headers) } else { folders.push(rule.clone()) }
+    }
+    let out = "server {\n    listen 8080;\n    root /usr/share/nginx/html;\n    server_tokens off;\n    absolute_redirect off;\n    error_page 404 /404.html;\n    gzip on;\n    gzip_vary on;\n    gzip_types text/css text/javascript application/javascript application/json application/wasm image/svg+xml;\n"
+    // The hosts above ask for a page each time without being told.
+    let pages = everywhere.clone()
+    pages.push(("Cache-Control", "no-cache"))
+    out.push(location("/", pages))
+    for i in 0..folders.len() {
+        let path = folders[i].path.clone()
+        // The hosts add up all rules that match, nginx takes one location.
+        let others = [folders[j].path.clone() for j in 0..folders.len() if j != i]
+        if !path.ends_with("/*") || path[0..path.len() - 1].contains("*") || others.any({ other => path.starts_with(other[0..other.len() - 1]) }) { fail Refused { reason: "nginx cannot get the rules of $path" } }
+        let headers = everywhere.clone()
+        headers.append_cloned(folders[i].headers)
+        out.push(location(path[0..path.len() - 1].clone(), headers))
+    }
+    "$out}\n"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let reason = try {
+            std.sys.Stdio.write_out(settings(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(1_000_000)?.view_of()))?)?
+            ""
+        } catch {
+            Refused { reason } => reason,
+            std.sys.IoError { kind, .. } => "The headers cannot be read or written: $kind",
+        }
+        if reason.is_empty() { return 0 }
+        std.sys.Stdio.eprintln(reason)
+        1
+    }
+}
+
+test "each folder gets the headers of all pages and its own" {
+    let found = settings("/*\n  X-A: 1\n/assets/*\n  Cache-Control: immutable\n\n/*.wasm\n  Content-Type: application/wasm\n")?
+    assert found.contains("    location / {\n        add_header X-A \"1\" always;\n        add_header Cache-Control \"no-cache\";\n    }\n")
+    assert found.ends_with("    location /assets/ {\n        add_header X-A \"1\" always;\n        add_header Cache-Control \"immutable\";\n    }\n}\n")
+    assert !found.contains("wasm\"")
+}
+
+test "a rule that nginx cannot get is refused" {
+    for text in ["  X-A: 1", "/*\n  X-A", "/a/*\n  X-A: \"1\"", "/a/*\n  X-A: $$1", "/a/*\n  X-A: \\1", "/*\n  cache-control: no-store", "/a\n  X-A: 1", "/*/b/*\n  X-A: 1", "/a/*\n  X-A: 1\n/a/b/*\n  X-A: 2", "/a/*\n  X-A: 1\n/a/*\n  X-B: 2", "/*.wasm\n  X-A: 1"] {
+        assert (try settings(text)) is .Err(_)
+    }
+}

@@ -1,0 +1,185 @@
+/// Links in the documentation lead to files and headings of this repository, and its shell commands name scripts,
+/// options, images and variables that exist. Only names are compared: no site is opened and no command is run.
+namespace veinlet.checks
+
+/// The skill is installed elsewhere, so it links to this repository by address.
+const OWN: str = "https://github.com/karademirmustafa/veinlet/"
+
+/// The Markdown files that Git knows. It still lists a file whose deletion is not staged.
+fn documents(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Refused, std.sys.IoError } {
+    let command = std.sys.command("git")
+    command.args = ["-C", root.clone(), "ls-files", "-z", "*.md"]
+    command.stdout = .Capture
+    let listed = std.sys.Process.run(command) catch { std.sys.Nonzero { .. } => fail Refused { reason: "git cannot list the files" }, _ => ?, }
+    [file.clone() for file in listed.stdout.split("\0") if !file.is_empty() && std.sys.Fs.exists(std.path.join(root, file))?]
+}
+
+/// Without `mark` at the start, however often it is there.
+fn after_all(text: str, mark: u8) -> str { text[(std.text.find_byte_from(text, 0) { b => b != mark }) ?? text.len()..].clone() }
+
+struct Block { language: str, lines: Vec<str> }
+
+/// The text without its code blocks, and the code blocks. One that never ends hides nothing.
+fn parts(text: str) -> (Vec<str>, Vec<Block>) {
+    let (prose, blocks): (Vec<str>, Vec<Block>) = ([], [])
+    let fence = ""
+    for line in text.split("\n") {
+        let start = line.trim()
+        if fence.is_empty() {
+            let mark = if start.starts_with("```") { 96u8 } else if start.starts_with("~~~") { 126 } else { prose.push(line.clone()); continue }
+            let info = after_all(start, mark)
+            // Code in a sentence can start a line too.
+            if mark == 96 && info.contains("`") { prose.push(line.clone()); continue }
+            fence = start[0..start.len() - info.len()].clone()
+            blocks.push(Block { language: info.trim(), lines: [] })
+        } else if start.starts_with(fence) && after_all(start, fence.byte(0)).is_empty() {
+            fence = ""
+        } else {
+            let last = blocks.len() - 1
+            blocks[last].lines.push(line.clone())
+        }
+    }
+    if !fence.is_empty() { prose.append_cloned(blocks[blocks.len() - 1].lines) }
+    (prose, blocks)
+}
+
+fn ends_link(b: u8) -> bool { b == 41 || b == 62 || b == 32 || b == 9 }
+
+/// Until a space or the end of the link.
+fn target(text: str) -> str {
+    let start = if text.starts_with("<") { 1u64 } else { 0 }
+    let end = start
+    while end < text.len() && !ends_link(text.byte(end)) { end += 1 }
+    text[start..end].clone()
+}
+
+/// `[text](target)`, and `[name]: target` on a line of its own. Brackets in code are no links.
+fn links(text: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for line in parts(text).0 {
+        let plain = ""
+        let pieces = line.split("`")
+        for i in 0..pieces.len() { if i % 2 == 0 || i + 1 == pieces.len() { plain.push(pieces[i]) } }
+        let after = plain.split("](")
+        for i in 1..after.len() { found.push(target(after[i])) }
+        let start = plain.trim_start()
+        if plain.len() - start.len() < 4 && start.starts_with("[") && !start.starts_with("[^") {
+            let i = start.find("]") ?? continue
+            if start[i..].starts_with("]:") { found.push(target(start[i + 2..].trim_start())) }
+        }
+    }
+    found.filter { link => !link.is_empty() }
+}
+
+/// The names GitHub gives to headings.
+fn anchors(text: str) -> Vec<str> {
+    let (names, plain): (Vec<str>, Vec<str>) = ([], [])
+    for line in parts(text).0 {
+        let heading = after_all(line, 35)
+        let level = line.len() - heading.len()
+        if level == 0 || level > 6 || !heading.starts_with(" ") { continue }
+        // Of a link only its text counts.
+        let words = ""
+        let pieces = heading.trim_matches("#").trim().split("](")
+        for i in 0..pieces.len() {
+            words.push(if i == 0 { pieces[i] } else { pieces[i][(pieces[i].find(")") ?? continue) + 1..] })
+        }
+        let name = ""
+        for c in words.lower().chars() { if c == ' ' { name.push("-") } else if std.text.is_alphanumeric(c) || c == '-' || c == '_' { name.push_char(c) } }
+        let before = plain.filter { other => other == name }.len()
+        names.push(if before == 0 { name.clone() } else { "$name-$before" })
+        plain.push(name)
+    }
+    names
+}
+
+fn has_scheme(link: str) -> bool {
+    let colon = link.find(":") ?? return false
+    colon > 0 && std.bytes.of_str(link[0..colon]).all { b => is_word(b) || b == 43 || b == 45 || b == 46 }
+}
+
+fn decoded(text: str) -> str {
+    let plain = ""
+    std.enc.push_percent_decode_lossy(mut plain, text)
+    plain
+}
+
+fn broken(root: str, files: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let problems: Vec<str> = []
+    for file in files {
+        for link in links(std.sys.Fs.read_text(std.path.join(root, file))?) {
+            let own = link.starts_with("${OWN}blob/main") || link.starts_with("${OWN}tree/main")
+            if !own && has_scheme(link) { continue }
+            let halves = link.replace("${OWN}blob/main", "").replace("${OWN}tree/main", "").splitn("#", 2)
+            let (path, anchor) = (decoded(halves[0]), decoded(halves.get(1) ?? ""))
+            let base = if own || path.starts_with("/") { "." } else { std.path.parent(file) ?? "." }
+            let wanted = std.path.normalize(std.path.join(base, if path.is_empty() && !own { std.path.file_name(file) ?? "" } else { after_all(path, 47) }))
+            let full = std.path.join(root, wanted)
+            if wanted == ".." || wanted.starts_with("../") || !std.sys.Fs.exists(full)? {
+                problems.push("$file: $link does not exist")
+                continue
+            }
+            if anchor.is_empty() { continue }
+            let page = if std.sys.Fs.stat(full)?.kind is .Dir { std.path.join(full, "README.md") } else { full }
+            if page.ends_with(".md") && (!std.sys.Fs.exists(page)? || !anchors(std.sys.Fs.read_text(page)?).contains(anchor)) {
+                problems.push("$file: $link has no such heading")
+            }
+        }
+    }
+    problems
+}
+
+/// The word after each `name` in a command.
+fn words_after(words: Vec<str>, name: str) -> Vec<str> {
+    [words[i + 1].clone() for i in 0..words.len() if words[i] == name && i + 1 < words.len()]
+}
+
+/// What the shell blocks name that is gone. CI runs most of the commands themselves.
+fn stale(root: str, files: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let problems: Vec<str> = []
+    let stages = [line.split(" AS ")[1].clone() for line in std.sys.Fs.read_text(std.path.join(root, "Dockerfile"))?.split("\n") if line.contains(" AS ")]
+    let sources = ""
+    for entry in std.fs_ops.walk_dir(std.path.join(root, "examples"))? { if !entry.is_dir && entry.path.ends_with(".blood") { sources.push(std.sys.Fs.read_text(entry.path)?) } }
+    for file in files {
+        let images: Vec<str> = []
+        for block in parts(std.sys.Fs.read_text(std.path.join(root, file))?).1 {
+            if !(block.language == "sh" || block.language == "bash" || block.language == "shell") { continue }
+            for line in std.text.join(block.lines, "\n").replace("\\\n", " ").split("\n") {
+                let line = line.split(" #")[0].clone()
+                for mark in ["\"", "'", "[", "]"] { line = line.replace(mark, " ") }
+                // `a; b`, `a | b` and `a && b` are commands of their own.
+                for part in line.replace(";", "&").replace("|", "&").replace("(", "&").replace(")", "&").split("&") {
+                    let words = part.split_whitespace()
+                    let scripts: Vec<str> = []
+                    for start in ["python3", ".venv/bin/python3", "sh", "run"] { scripts.append_move(words_after(words, start)) }
+                    for script in scripts {
+                        if !(script.ends_with(".py") || script.ends_with(".sh") || script.ends_with(".blood")) || script.starts_with("<") { continue }
+                        let path = std.path.join(root, script)
+                        if !std.sys.Fs.exists(path)? {
+                            problems.push("$file: $script does not exist")
+                            continue
+                        }
+                        let code = std.sys.Fs.read_text(path)?
+                        for word in words { if word.starts_with("--") && word.len() > 2 && !code.contains("\"${word.split("=")[0]}\"") { problems.push("$file: $script has no $word") } }
+                    }
+                }
+                let words = line.replace("=", " ").split_whitespace()
+                if line.contains("tools/checks") {
+                    let known = [first_word(line.trim()).clone() for line in std.sys.Fs.read_text(std.path.join(root, "tools/checks/main.blood"))?.lower().split("\n")]
+                    for name in words_after(line.replace(")", " ").split_whitespace(), "--") { if !name.starts_with("-") && !known.contains(name) { problems.push("$file: tools/checks has no $name") } }
+                }
+                if line.contains("docker build") {
+                    for stage in words_after(words, "--target") { if !stages.contains(stage) { problems.push("$file: Dockerfile has no $stage") } }
+                    images.append_move(words_after(words, "-t"))
+                }
+                if line.contains("docker run") {
+                    if !images.any({ image => words.contains(image) }) { problems.push("$file: no command builds the image of ${line.trim()}") }
+                    let named = words_after(words, "-e")
+                    named.append_move(words_after(words, "--env"))
+                    for name in named { if !sources.contains("\"$name\"") { problems.push("$file: no example reads $name") } }
+                }
+            }
+        }
+    }
+    problems
+}

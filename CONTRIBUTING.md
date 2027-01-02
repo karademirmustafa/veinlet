@@ -47,10 +47,10 @@ Install the compiler as described in [Run it](README.md#run-it), then run from t
 
 ```sh
 python3 tools/verify.py .blood-toolchain/blood
-python3 tools/check.py --self-test
+(cd tools/checks && ../../.blood-toolchain/blood run -- files)
 ```
 
-After a change to `cli/`, run `blood check`, `blood lint` and `blood test` there too, then `tools/test_skill.py` and `tools/test_dev.py`. Support any speed claim with a measurement, and record the compiler version and platform.
+After a change to `cli/`, run `blood check`, `blood lint` and `blood test` there too, then both trials of `cli/trials.blood`. Support any speed claim with a measurement, and record the compiler version and platform.
 
 ## Write the commit
 
@@ -68,7 +68,7 @@ Use a [Conventional Commits](https://www.conventionalcommits.org/) title:
 Leave out `Co-authored-by` lines and tool signatures. CI catches common forms in commit messages and pull request text, but read your own text too. The commit hook catches the same forms. To check existing commits:
 
 ```sh
-git log --format=%B upstream/main..HEAD | python3 tools/check.py --message
+git log --format=%B upstream/main..HEAD | (cd tools/checks && ../../.blood-toolchain/blood run -- message)
 ```
 
 ## Open the pull request

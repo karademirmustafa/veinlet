@@ -331,7 +331,7 @@ python3 examples/python-api/server.py      # port 8081
 You need Git, curl, Python 3.9 or newer for our own checks, and `wasm-ld`: `sudo apt install clang curl lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
 
 ```sh
-python3 tools/toolchain.py install .blood-toolchain
+sh tools/install-blood.sh .blood-toolchain
 export PATH="$PWD/.blood-toolchain:$PATH"
 (cd cli && blood build veinlet.cli.main -o ../target/veinlet)
 target/veinlet dev
@@ -471,7 +471,7 @@ Over `https`, the page service checks the API's certificate and its host name, a
 
 Each Markdown file in `examples/static/posts` becomes a page such as `/posts/write-a-post`, and the home page lists them, newest first. The file starts with a title, a date and a description. A mistake there stops the build and names the file and the line. So do parts that blood-web would leave out or draw as something else, with the line where their paragraph or table starts: pictures, blocks of HTML, checkboxes, crossed out text and headings with a single `#`. It labels every quote as a note, starts every numbered list at 1 and shows other HTML as it is typed. Code gets a copy button, which needs a script of 2 KB. Pages without code have none. To use this in your own static site, copy `posts.blood` and add the dependencies `md` and `web.docs` from `package.blood`.
 
-Without such a host, serve the pages from a container. `examples/static/nginx.py` translates the same `_headers` file for nginx, so there is one place to change a header. It stops at a rule that it cannot translate:
+Without such a host, serve the pages from a container. `examples/static/nginx.blood` translates the same `_headers` file for nginx, so there is one place to change a header. It stops at a rule that it cannot translate:
 
 ```sh
 docker build --target site -t address-site .
@@ -522,13 +522,13 @@ Old and new versions run side by side during a deployment. Only add optional fie
 
 ```sh
 python3 tools/verify.py .blood-toolchain/blood
-python3 tools/test_dev.py .blood-toolchain/blood
+(cd cli && PATH=$PWD/../.blood-toolchain:$PATH blood run veinlet.cli.trials.main -- dev)
 python3 tools/test_browser.py .blood-toolchain/blood
 python3 tools/test_backends.py .blood-toolchain/blood
 python3 tools/test_update.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `veinlet dev` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. `test_browser.py` also checks that the page behind a link is there before the click. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. The `dev` trial checks `veinlet dev` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. The trial and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. `test_browser.py` also checks that the page behind a link is there before the click. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 

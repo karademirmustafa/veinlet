@@ -1,0 +1,46 @@
+/// Tests with real builds, ports and Chrome, too long for `blood test`: blood run veinlet.cli.trials.main -- dev, or project
+namespace veinlet.cli.trials
+
+/// Returns what is wrong. Nothing means that the trial passed.
+fn run(name: str) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let folder = std.path.join(std.sys.temp_dir(), "veinlet-trial-${std.sys.Process.pid()}")
+    defer { std.sys.Fs.remove_tree(folder) ?? () }
+    try {
+        std.sys.Fs.create_dir(folder)?
+        let tool = "$folder/veinlet"
+        veinlet.cli.blood(".", "build veinlet.cli.main -o $tool")?
+        match name {
+            "dev" => veinlet.cli.try_dev(folder, tool)?,
+            "project" => veinlet.cli.try_project(folder, tool)?,
+            _ => fail veinlet.cli.Refused { reason: "Name a trial: dev or project" },
+        }
+        if std.tasks.scope_cancelled() { "Interrupted" } else { "" }
+    } catch {
+        veinlet.cli.Refused { reason } => reason,
+        std.sys.IoError { kind, path } => "$path: $kind",
+        std.Malformed { .. } => "a file is not UTF-8 text",
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // As in the tool itself, a signal must not leave servers, Chrome and the folder behind.
+        let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
+        defer { std.sys.Signals.close(move signals) ?? () }
+        let environment = std.sys.Env.snapshot()
+        let name = std.text.join(std.os.args(), " ")
+        let code = std.sync.Atomic.new(1u8)
+        scope {
+            let work = fork {
+                provide { std.sys.Env.Fixed(environment.clone()) } {
+                    let wrong = run(name)
+                    std.sys.Stdio.eprintln(if wrong.is_empty() { "The trial passed" } else { wrong })
+                    if wrong.is_empty() { code.store(0, .Release) }
+                }
+            }
+            while !work.is_finished() && (std.sys.Signals.wait(signals, .Some(20_000_000)) ?? .None) is .None { }
+            work.cancel()
+        }
+        code.load(.Acquire)
+    }
+}

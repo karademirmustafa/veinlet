@@ -3,10 +3,10 @@
 #   docker build --target page -t address-page .
 #   docker build --target site -t address-site .
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS toolchain
-RUN apt-get update && apt-get install -y --no-install-recommends brotli ca-certificates clang curl git lld python3
+RUN apt-get update && apt-get install -y --no-install-recommends brotli ca-certificates clang curl git lld
 WORKDIR /src
-COPY tools/toolchain.py tools/toolchain.json tools/
-RUN python3 tools/toolchain.py install /opt/blood
+COPY tools/install-blood.sh tools/toolchain.json tools/
+RUN sh tools/install-blood.sh /opt/blood
 ENV PATH=/opt/blood:$PATH
 # The image may run on another CPU than the one that built it.
 ENV BLOOD_CPU=generic
@@ -43,7 +43,7 @@ RUN mkdir /store && blood build address_server.main -o /out/server
 
 FROM packages AS build-site
 COPY examples/static examples/static
-RUN blood run static_site.main && python3 examples/static/nginx.py target/site/_headers > /nginx.conf \
+RUN blood run static_site.main && blood run static_site.nginx.main < target/site/_headers > /nginx.conf \
     && rm target/site/_headers target/site/.bw-manifest
 
 FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS site

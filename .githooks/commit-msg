@@ -1,3 +1,8 @@
 #!/bin/sh
 # `git commit -v` leaves the diff below a scissors line until this hook is done.
-sed '/^. -* >8 -*$/,$d' "$1" | python3 tools/check.py --message
+set -e
+blood="$PWD/.blood-toolchain/blood"
+# Another worktree can use the compiler of the main one.
+[ -x "$blood" ] || blood="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/.blood-toolchain/blood"
+[ -x "$blood" ] || { echo "Install the compiler first: sh tools/install-blood.sh .blood-toolchain" >&2; exit 1; }
+sed '/^. -* >8 -*$/,$d' "$1" | (cd tools/checks && "$blood" run -- message)

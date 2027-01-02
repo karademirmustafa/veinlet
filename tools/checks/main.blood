@@ -1,0 +1,60 @@
+/// The checks of this repository that need no build: messages, agent files, documentation and the task list.
+/// Run it in this directory: ../../.blood-toolchain/blood run -- --help
+namespace veinlet.checks
+
+/// Checks of the repository that need no build
+@derive(cli.Command, Copy)
+@cli.Command(name: "checks")
+enum Command {
+    @cli.Command(help: "Check the agent files, the pinned compiler, the task list and the documentation")
+    Files,
+    @cli.Command(help: "Refuse automatic signatures in the text on standard input")
+    Message,
+    @cli.Command(help: "Copy standard input without the footer of a cloud session")
+    Clean,
+    @cli.Command(help: "Show which tasks would fill the open issues, or open them")
+    Queue {
+        @cli.Command(help: "Open the issues on GitHub")
+        apply: bool,
+    },
+}
+
+const ROOT: str = "../.."
+
+struct Refused { reason: str }
+
+fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? () }
+
+fn run(command: Command) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    match command {
+        .Files => {
+            let problems = agent_files(ROOT)?
+            problems.append_move(pin_problems(ROOT)?)
+            problems.append_move(template_problems(ROOT)?)
+            problems.append_move(task_problems(read_tasks(ROOT)?))
+            let files = documents(ROOT)?
+            problems.append_move(broken(ROOT, files)?)
+            problems.append_move(stale(ROOT, files)?)
+            if !problems.is_empty() { fail Refused { reason: std.text.join(problems, "\n") } }
+            say("Agent files, compiler, task list and ${files.len()} documents passed")
+        }
+        // Git keeps messages in any encoding.
+        .Message => if is_signed(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(16_000_000)?.view_of())) { fail Refused { reason: "Remove automated signatures and co-author trailers." } },
+        .Clean => std.sys.Stdio.write_out(without_footer(std.sys.Stdio.read_all_bytes(16_000_000)?.to_str()?))?,
+        .Queue { apply } => fill_queue(read_tasks(ROOT)?, apply)?,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        cli.run<Command>() { command =>
+            let reason = try { run(command)?; "" } catch {
+                Refused { reason } => reason,
+                std.sys.IoError { kind, path } => "$path: $kind",
+                std.Malformed { .. } => "A file is not UTF-8 text",
+            }
+            if !reason.is_empty() { std.sys.Stdio.eprintln(reason) }
+            if reason.is_empty() { 0 } else { 1 }
+        }
+    }
+}

@@ -81,25 +81,25 @@ fn answer(to: std.os.Fd, status: str, fields: str, body: str) needs { std.sys.Ne
     send_text(to, "HTTP/1.1 $status\r\n${fields}Connection: close\r\n\r\n$body")?
 }
 
-struct Reply { status: u16, body: std.bytes.Bytes }
+struct Reply { status: u16, head: Head, body: std.bytes.Bytes }
 
 /// Asks a program on this machine. Status 0 means that nothing answered within five seconds.
 fn ask(port: u16, method: str, path: str, body: str) -> Reply needs { std.sys.Net, std.tasks.Tasks } {
-    let none = Reply { status: 0, body: std.bytes.Bytes.new() }
-    try { with_timeout(std.time.seconds(5)) { ask_patiently(port, method, path, body)? } } catch {
+    let none = Reply { status: 0, head: Head { first: "", fields: [] }, body: std.bytes.Bytes.new() }
+    try { with_timeout(std.time.seconds(5)) { ask_patiently(port, "$method $path", "", body)? } } catch {
         std.sys.IoError { .. } => none,
         std.tasks.Timeout {} => none,
     }
 }
 
-fn ask_patiently(port: u16, method: str, path: str, body: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError } {
+fn ask_patiently(port: u16, line: str, fields: str, body: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError } {
     let server = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
     defer { std.sys.Net.close_quiet(move server) }
-    send_text(server, "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body")?
+    send_text(server, "$line HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\nContent-Type: application/json\r\n${fields}Content-Length: ${body.len()}\r\n\r\n$body")?
     let rx = std.bytes.Bytes.new()
-    let head = receive_head(server, mut rx)? ?? return Reply { status: 0, body: move rx }
+    let head = receive_head(server, mut rx)? ?? fail std.sys.IoError { kind: .UnexpectedEof, path: line.clone() }
     while std.sys.Net.recv(server, mut rx)? > 0 { }
-    Reply { status: head.status(), body: move rx }
+    Reply { status: head.status(), head, body: move rx }
 }
 
 fn healthy(port: u16) -> bool needs { std.sys.Net, std.tasks.Tasks } { ask(port, "GET", "/healthz", "").status == 200 }

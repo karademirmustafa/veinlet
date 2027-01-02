@@ -1,0 +1,166 @@
+/// Checks `veinlet dev` on a copy of this repository: a broken contract change, its fix in the page, an open page that
+/// follows and names a failed test, and a clean stop. Needs Chrome. Run it in cli/: blood run veinlet.cli.trials.main -- dev
+namespace veinlet.cli
+
+const FORM: str = "document.querySelector('form [type=submit]')"
+
+/// The files that Git knows or would add, as they are now.
+fn copy_repository(to: str) needs { std.sys.Fs, std.sys.Process } fails { Refused, std.sys.IoError } {
+    let command = std.sys.command("git")
+    command.args = ["-C", "..", "ls-files", "-co", "--exclude-standard", "-z"]
+    command.stdout = .Capture
+    let listed = std.sys.Process.run(command) catch { std.sys.Nonzero { .. } => fail Refused { reason: "git cannot list the files" }, _ => ?, }
+    for file in listed.stdout.split("\0") {
+        let source = std.path.join("..", file)
+        // Git still lists a file that was just deleted.
+        if file.is_empty() || !std.sys.Fs.exists(source)? { continue }
+        let copy = std.path.join(to, file)
+        std.sys.Fs.make_dir_all(std.path.parent(copy) ?? to)?
+        std.sys.Fs.write(copy, std.sys.Fs.read(source)?)?
+    }
+}
+
+fn change(path: str, old: str, new: str) needs { std.sys.Fs } fails { Refused, std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    if text.split(old).len() != 2 { fail Refused { reason: "$path: expected once: $old" } }
+    std.sys.write_text(path, text.replace(old, new))?
+}
+
+/// A running `veinlet dev`, whose output is read line by line.
+struct Loop { child: std.sys.IoChild, rx: std.bytes.Bytes }
+
+fn Loop.start(folder: str, program: str, args: Vec<str>) -> Loop needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.cwd = folder.clone()
+    let options = std.sys.SpawnOptions.piped()
+    options.stderr = .Inherit
+    Loop { child: std.sys.spawn_io(command, options)?, rx: std.bytes.Bytes.new() }
+}
+
+fn Loop.wait(mut l: Loop, text: str) needs { std.sys.Stdio } fails { Refused } {
+    while true {
+        let end = std.bytes.find_byte(l.rx.view_of(), 0, l.rx.len(), 10)
+        if end < l.rx.len() {
+            let line = std.text.from_utf8_lossy(l.rx.view_range(0, end))
+            l.rx.consume(end + 1)
+            std.sys.Stdio.eprintln(line)
+            if line.contains(text) { return }
+            continue
+        }
+        let count = l.child.read_stdout_within(mut l.rx, 120_000_000_000) catch { std.sys.IoError { .. } => fail Refused { reason: "veinlet dev did not print within 2 minutes: $text" } }
+        if count == 0 { fail Refused { reason: "veinlet dev ended before: $text" } }
+    }
+}
+
+/// `veinlet dev` may wait five seconds for each of its servers.
+fn Loop.stop(move l: Loop) needs { std.sys.Process } {
+    let Loop { child, .. } = move l
+    if (child.try_wait() ?? .None) is .None { ends_cleanly(mut child) ?? () }
+    (move child).abort()
+}
+
+/// Asks the program to stop. It must finish its work and report success.
+fn ends_cleanly(mut child: std.sys.IoChild) needs { std.sys.Process } fails { Refused } {
+    std.sys.Process.kill(child.pid().to_u64(), 15) ?? ()
+    let end = child.wait_within(15_000_000_000) ?? .None
+    if !(end is .Some(.Code { code: 0 })) { fail Refused { reason: "A stopped program did not end cleanly: $end" } }
+}
+
+fn expect(what: str, holds: bool) fails { Refused } {
+    if !holds { fail Refused { reason: "Expected: $what" } }
+}
+
+fn add_address(city: str) -> u16 needs { std.sys.Net, std.tasks.Tasks } {
+    ask(8081, "POST", "/v1/addresses", "{\"street\": \"1 Main St\", \"city\": \"$city\"}").status
+}
+
+fn Chrome.note(mut c: Chrome, parts: [str]) needs { std.sys.Clock, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    for part in parts { c.wait_for("document.getElementById('veinlet-dev')?.textContent.includes(${std.json.encode(part)})")? }
+}
+
+fn Chrome.see(mut c: Chrome, text: str) needs { std.sys.Clock, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    c.wait_for("document.body && document.body.innerText.includes(${std.json.encode(text)})")?
+}
+
+fn try_loop(folder: str, tool: str, mut chrome: Chrome) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    let (contract, page, directory) = ("$folder/examples/addresses/contract/contract.blood", "$folder/examples/addresses/page/page.blood", "$folder/examples/addresses/server/directory.blood")
+    {
+        let dev = Loop.start(folder, tool, ["dev"])?
+        defer { dev.stop() }
+        dev.wait("page and api: tested and running")?
+        // What Emacs leaves next to an unsaved file.
+        std.sys.Fs.symlink("missing", "$folder/examples/addresses/page/.#page.blood")?
+        chrome.open("http://localhost:8080")?
+        chrome.wait_for("document.querySelector('[data-bw-hydrated]')")?
+        let _ = chrome.run("['2 Side St', 'Atlantis'].forEach((text, i) => { const field = document.querySelectorAll('form input')[i]; field.value = text; field.dispatchEvent(new Event('input', { bubbles: true })) })")?
+        let _ = chrome.run("window.old = true")?
+        change(contract, "    Duplicate\n", "    Duplicate\n    Closed\n")?
+        let check = "pub fn check(a: NewAddress) -> Option<AddressError> {\n"
+        change(contract, check, "$check    if a.city == \"Atlantis\" { return .Some(.Closed) }\n")?
+        dev.wait("waiting for a fix")?
+        expect("the old API keeps running", add_address("Atlantis") == 201)?
+        chrome.note(["The newest version did not build", "Closed"])?
+        change(page, "        .Duplicate =>", "        .Closed => \"Closed.\",\n        .Duplicate =>")?
+        dev.wait("page and api: tested and running")?
+        expect("the new rule is in the API", add_address("Atlantis") == 422)?
+        chrome.wait_for("!window.old && document.querySelector('[data-bw-hydrated]')")?
+        // Only the new page knows this rule, and it gets here only with the text from before the reload.
+        let _ = chrome.run("$FORM.click()")?
+        chrome.see("Closed.")?
+        // This page has no island, and its policy allows no script.
+        chrome.open("http://localhost:8080/directory")?
+        chrome.see("Directory")?
+        let text = std.sys.Fs.read_text(directory)?.replace("\"Directory\"", "\"All addresses\"")
+        std.sys.write_text(directory, "$text\n@timeout(ms: 500) test \"added later\" { assert \"new\" == \"old\" }\n")?
+        dev.wait("waiting for a fix")?
+        chrome.see("All addresses")?
+        chrome.note(["The tests of this version failed.", "added later"])?
+        change(directory, "namespace address_server\n", "namespace address_server\n)\n")?
+        dev.wait("waiting for a fix")?
+        chrome.note(["The newest version did not build", "unmatched closing delimiter"])?
+        let _ = chrome.run("window.old = true")?
+        std.sys.write_text(directory, std.sys.Fs.read_text(directory)?.replace("namespace address_server\n)\n", "namespace address_server\n").replace("\"new\" ==", "\"old\" =="))?
+        dev.wait("page: tested and running")?
+        chrome.wait_for("!window.old")?
+        chrome.see("All addresses")?
+        chrome.wait_for("!document.getElementById('veinlet-dev')")?
+        let _ = chrome.run("window.old = true")?
+        ends_cleanly(mut dev.child)?
+    }
+    expect_closed([8080, 8081, 8082])?
+    change(directory, "namespace address_server\n", "namespace address_server\n)\n")?
+    // In a terminal of its own, which closes when `script` is killed. The two systems have different versions of it.
+    let terminal: Vec<str> = if std.os.macos() { ["-q", "/dev/null", tool.clone(), "dev"] } else { ["-qec", "$tool dev", "/dev/null"] }
+    let dev = Loop.start(folder, "script", terminal)?
+    defer { let Loop { child, .. } = move dev; (move child).abort() }
+    dev.wait("waiting for a fix")?
+    // Also before anything was built.
+    chrome.note(["The newest version did not build"])?
+    change(directory, "namespace address_server\n)\n", "namespace address_server\n")?
+    dev.wait("page and api: tested and running")?
+    chrome.wait_for("!window.old")?
+    chrome.see("All addresses")?
+    // With an ETag the browser would ask whether its copy, with the old script, is still good.
+    let answer = ask(8080, "GET", "/directory", "")
+    if answer.status != 200 || answer.head.get("ETag") is .Some(_) { fail Refused { reason: "a page with the script must have no ETag" } }
+    std.sys.Process.kill(dev.child.pid().to_u64(), 9) ?? ()
+    expect_closed([8080, 8081, 8082])?
+}
+
+/// A server may need a moment to end.
+fn expect_closed(ports: Vec<u16>) needs { std.sys.Clock, std.sys.Net, std.tasks.Tasks } fails { Refused } {
+    let waited = std.time.Timer.start()
+    while ports.any({ port => answers(port) }) {
+        if waited.elapsed_ms() > 10_000 { fail Refused { reason: "A server stays behind on one of the ports $ports" } }
+        std.tasks.sleep(std.time.millis(50)) catch { std.tasks.Cancelled {} => return }
+    }
+}
+
+fn try_dev(folder: str, tool: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    let copy = "$folder/web"
+    copy_repository(copy)?
+    let chrome = Chrome.start(find_chrome() ?? fail Refused { reason: "Chrome was not found" }, "$folder/profile")?
+    defer { (move chrome.child).abort() }
+    try_loop(copy, tool, mut chrome)?
+}
