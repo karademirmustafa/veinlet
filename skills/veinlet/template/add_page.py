@@ -60,7 +60,10 @@ def main(name):
         texts = {file: (SITE / file).read_text(encoding="utf-8") for file in ("main.blood", "layout.blood")}
     except FileNotFoundError as error:
         raise SystemExit(f"{error.filename} is missing. Every page needs it.")
-    if page.exists() or f'"/{name}"' in texts["main.blood"]:
+    if page.exists():
+        raise SystemExit(f"site/{page.name} exists already.")
+    # Two values of different names at the same place are one address to the router.
+    if (f'"/{folder}/{{' if value else f'"/{name}"') in texts["main.blood"]:
         raise SystemExit(f"/{name} exists already.")
     routes = [int(n) for n in re.findall(r"^priv const \w+: u32 = (\d+)$", texts["main.blood"], re.M)]
     constant = f"{ident.upper()}_PAGE"

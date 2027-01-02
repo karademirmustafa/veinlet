@@ -138,7 +138,7 @@ def check_add_page(project, compiler, port):
         expect(f"add {name}", add(name).returncode, 0)
     expect("add a page per record", add("cities/{name}").returncode, 0)
     files = {path: path.read_bytes() for path in (project / "site").iterdir()}
-    for name, why in (("items", "exists already"), ("cities/{name}", "exists already"), ("cities/{name}/more", "A name has"), ("cities/{na-me}", "A name has"), ("kept", "exists already"), ("healthz", "exists already"), ("Two words", "A name has"), ("../out", "A name has")):
+    for name, why in (("items", "exists already"), ("cities/{name}", "exists already"), ("cities/{id}", "exists already"), ("assets/{file}", "exists already"), ("cities-name", "cities_name_page.blood exists"), ("cities/{name}/more", "A name has"), ("cities/{na-me}", "A name has"), ("kept", "exists already"), ("healthz", "exists already"), ("Two words", "A name has"), ("../out", "A name has")):
         refused = add(name)
         expect(f"add {name}", (refused.returncode, why in refused.stderr), (1, True))
     expect("nothing changed", {path: path.read_bytes() for path in (project / "site").iterdir()} == files, True)
