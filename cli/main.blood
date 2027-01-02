@@ -65,7 +65,10 @@ pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         cli.run<Command>() { command =>
             // Without this, a signal or a closed terminal would leave servers and Chrome behind.
-            let signals = std.sys.Signals.open([.Int, .Term, .Hup, .Quit])?
+            let watched: Vec<std.sys.Signal> = [.Int, .Term, .Quit]
+            // Watching it would undo `nohup`, which takes the terminal away.
+            if std.sys.Stdio.is_tty(0) { watched.push(.Hup) }
+            let signals = std.sys.Signals.open(watched)?
             defer { std.sys.Signals.close(move signals) ?? () }
             // Threads may not read it themselves.
             let environment = std.sys.Env.snapshot()

@@ -25,9 +25,10 @@ def main(compiler):
         copy = Path(shutil.copytree(ROOT, Path(tmp, "web"), ignore=shutil.ignore_patterns("target", "*.db*", ".git", ".blood-toolchain")))
         tool, env = build_tool(compiler, tmp)
         chrome, profile = None, tempfile.mkdtemp()
+        _, terminal = os.openpty()
 
         def start():
-            return subprocess.Popen([tool, "dev"], cwd=copy, env=env, text=True, stdout=subprocess.PIPE)
+            return subprocess.Popen([tool, "dev"], cwd=copy, env=env, text=True, stdin=terminal, stdout=subprocess.PIPE)
 
         def stop(how=signal.SIGTERM):
             dev.send_signal(how)
