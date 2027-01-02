@@ -86,7 +86,7 @@ python3 tools/dev.py .blood-toolchain/blood
 
 Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and restarts only the service that changed, or both for a change in `contract`. If a test or a build fails, it prints the error and the last good version keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
-On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form 1.4 s after the save, tests included. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change within 0.03 s, without checking types or running tests.
+On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 1.5 s after the save, tests included. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change within 0.03 s, without checking types or running tests.
 
 ## Use it with a coding agent
 

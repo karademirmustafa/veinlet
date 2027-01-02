@@ -10,7 +10,7 @@ Result on 2027-01-02 on a 4-core Linux x86_64 container with Chrome 159, median 
 | Next.js 16.5 | 0.02 s (0.02 to 0.03) | Syntax only | Yes |
 | Veinlet, Blood 0.0.30 | 1.57 s (1.51 to 1.67) | Types, and the tests of the contract, the page and the page service | Yes |
 
-Vite and Next.js are about 50 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.5 s in the Vite project and 1.8 s in the Next.js project, when someone or something runs it.
+Vite and Next.js are about 50 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.3 s in the Vite project and 1.3 s in the Next.js project, when someone or something runs it.
 
 `dev.py` shows a page only after it has passed its tests. That suits an agent, which needs to know whether the change works more than it needs to see it. For trying out colors and distances by eye, it is slow.
 
