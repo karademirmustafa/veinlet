@@ -600,6 +600,32 @@ An island that only reacts to clicks and typing should use `dispatch_bare`. It i
 
 Brotli at level 11 makes the example's form 15% smaller than gzip, 63 KB. The image build uses the `brotli` command for it, because the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip. `wasm-opt -Oz` is not used: it saves 2% after compression and would be one more tool to install.
 
+### Several islands on one page
+
+Two parts of a page can react on their own. Mount both with the same `src`, and let `bw_call` know both. Each needs a name of its own in `web.App`:
+
+```blood
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 {
+    web.host.dispatch_all_prod(islands, op, h, arg, input, mut out)
+}
+
+priv fn islands(mut m: web.Mounts) {
+    m.mount_prod(app())
+    m.mount_prod(count())
+}
+```
+
+We tried it on `/` with a button that counts its clicks, with blood-web at `82f2535`. Chrome loaded the file once. Two clicks did not touch half a text in the form, and a saved address did not touch the count. Sizes with the release flags and Brotli:
+
+| The second island | More to download | Form usable |
+|---|---|---|
+| None | 64.2 KB in all | 0.76 s |
+| In the same file | 2.4 KB | 0.78 s |
+| In a file of its own | 39.2 KB, or 22.5 KB with `web.host.dispatch_bare`, which has no network | Not measured |
+
+So put the islands of a site into one file, unless most pages need only a small one. Parts that share much data belong into one island, because each has its own state. That is why the example has one. To tell another island about a single change, blood-web has `c.broadcast`, which we have not tried.
+
 ### Under load
 
 ```sh
