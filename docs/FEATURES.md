@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are a layout that pages share, pages that read a visitor's session, and faster moves between pages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites are pages that read a visitor's session, an upload and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 

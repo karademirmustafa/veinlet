@@ -113,7 +113,7 @@ def check_store(folder):
     link.symlink_to(store)
     ports, running, links = [free_port(), free_port()], [], []
     try:
-        refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "PORT": str(ports[0]), "PUBLIC_URL": "example.com"}, stderr=subprocess.DEVNULL, timeout=10)
+        refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "PICTURES": str(ROOT / "examples/addresses/server"), "PORT": str(ports[0]), "PUBLIC_URL": "example.com"}, stderr=subprocess.DEVNULL, timeout=10)
         expect("an origin without https", refused.returncode != 0, True)
         for port, home in zip(ports, (folder, folder / "next")):
             running.append(start(home / "page", port, ASSET_STORE=str(link)))
@@ -126,6 +126,8 @@ def check_store(folder):
         (folder / "secret").write_text("x")
         (store / ".hidden").write_text("x")
         (store / "blood-boot.000000000000.js").write_text("x")
+        for picture in re.findall(r'/assets/(hills[^ "]+) ', request(ports[0], "GET", "/cities")[2].decode()):
+            (store / picture).rename(store / picture.replace("hills", "older"))
         for port, other, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
             status, headers, data = request(port, "GET", other)
             expect("shared file", (status, headers.get_content_type(), data == (folder / home / "target/page.wasm").read_bytes()),
@@ -136,6 +138,8 @@ def check_store(folder):
                 expect(f"no file {name!r}", (status >= 400, "immutable" in (headers["Cache-Control"] or "")), (True, False))
             status, headers, data = request(port, "GET", "/assets/blood-boot.000000000000.js")
             expect("script of another version", (status, headers.get_content_type(), data), (200, "text/javascript", b"x"))
+            older = [request(port, "GET", f"/assets/{file.name}") for file in store.glob("older.*.jpg")]
+            expect("pictures of another version", [(status, headers.get_content_type(), "immutable" in headers["Cache-Control"]) for status, headers, _ in older], [(200, "image/jpeg", True)] * 3)
         stop(running[0])
         # Root may write anywhere, so this shows something only for other users.
         store.chmod(0o555)

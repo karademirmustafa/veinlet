@@ -22,10 +22,10 @@ test "a picture has one file for each width, and none wider than itself" {
     }
 }
 
-test "another file is no picture" {
+test "a file that is no picture is named" {
     provide { std.sys.MemFs } {
         std.sys.write_text("a.txt", "one")?
-        let p: Option<Picture> = try Picture.read("a.txt", "a.jpg", [100])
-        assert p is .None
+        let named = try { Picture.read("a.txt", "a.jpg", [100])?.src() } catch { NotAPicture { path, .. } => path, _ => "" }
+        assert named == "a.txt"
     }
 }

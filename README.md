@@ -127,11 +127,11 @@ The picture on `/cities` is 1,200 pixels wide. `veinlet.Picture.read` in `server
 | Small phone, 320 points wide with 1 dot per point | 400 pixels | 9 KB |
 | Large screen with 2 dots per point | 1,200 pixels | 78 KB |
 
-The page names the size of the picture, so nothing moves when it arrives. Each address has a hash, so browsers keep the file for good. `tools/test_browser.py` checks all of this in Chrome and prints the sizes.
+The page names the size of the picture, so nothing moves when it arrives. Each address has a hash, so browsers keep the file for good. `tools/test_browser.py` checks the sizes and the layout in Chrome and prints the bytes, and `tools/verify.py` the addresses.
 
 - Say in `sizes` how wide the page shows the picture. Without it the browser assumes the whole width of the window.
 - Set `priority: true` only for the picture at the top. The others wait until the visitor comes near them.
-- The service makes the files when it starts. With this picture it answered after 0.06 s on a 4-core Linux container, and with one of 6,000 pixels after 0.3 s. So give it files that are not much wider than the widest you need, and measure the start when you have many.
+- The service makes the files when it starts. On a 4-core Linux container, this picture made the start 0.016 s longer (0.055 s in all) and took 6.5 MB more memory. One of 6,000 pixels made the start 0.27 s longer. So give it files that are not much wider than the widest you need, and measure the start when you have many.
 - The result is always a JPEG, in which transparent parts turn black. What the camera wrote into the file is left out, also how it was held: turn the picture upright before you add it.
 
 ## Update a page
@@ -484,7 +484,7 @@ It sends requests to a release build of the page service with [oha](https://gith
 | `/directory` with 100 addresses, kept | 50,900 (50,200 to 51,500) | 0.42 ms (0.38 to 0.42) |
 | The WebAssembly file, 74 KB compressed | 36,800 (33,000 to 37,400) | 0.34 ms (0.33 to 0.36) |
 
-At 2,000 per second every `/` had its list. As fast as possible, 68% had it (66 to 69%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page.
+At 2,000 per second every `/` had its list. As fast as possible, 68% had it (66 to 69%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page. That was before the example had a picture, which takes 6.5 MB more.
 
 The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 22 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
 

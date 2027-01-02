@@ -13,8 +13,8 @@ priv fn cities_top(links: Links) -> Vec<u8> {
     let p = links.hills
     let first = top(cities_head(links), "/cities")
     first.append_move(web.render_chunk { v =>
-        // `main` is 32rem wide inside, or as wide as the screen.
-        v.sized_img(p.src(), "Green hills in front of a mountain range", p.width, p.height, web.ImageOptions { priority: true, srcset: p.srcset(), sizes: "(min-width: 34rem) 32rem, calc(100vw - 2rem)" })
+        // `main` is 34rem wide inside, or as wide as the screen without its edges of 1rem.
+        v.sized_img(p.src(), "Green hills in front of a mountain range", p.width, p.height, web.ImageOptions { priority: true, srcset: p.srcset(), sizes: "(min-width: 36rem) 34rem, calc(100vw - 2rem)" })
     })
     first
 }
