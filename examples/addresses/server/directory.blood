@@ -8,7 +8,7 @@ priv fn directory(path: str, api_url: str) -> http.Response needs { http.Client,
     let addresses = if city is .Some(c) { all.filter({ a => a.city == c }) } else { all }
     if city is .Some(_) && addresses.is_empty() { return http.Response.status(404) }
     let title = city ?? "Directory"
-    web.http.page(web.Head { title: title.clone() }, .Static) { v =>
+    let page = web.http.page(head(title), .Static) { v =>
         v.main { v =>
             v.h1 { v => v.text(title) }
             v.ul { v =>
@@ -18,6 +18,7 @@ priv fn directory(path: str, api_url: str) -> http.Response needs { http.Client,
             }
         }
     }
+    page.with_header("Content-Security-Policy", static_csp())
 }
 
 priv fn city_of(path: str) -> Option<str> {

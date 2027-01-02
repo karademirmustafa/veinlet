@@ -30,12 +30,12 @@ priv fn unknown() -> http.Response {
 }
 
 priv fn problem_page(status: u16, title: str, text: str) -> http.Response {
-    let page = web.page_bytes(web.Head { title }) { v =>
+    let page = web.page_bytes(head(title)) { v =>
         v.main { v =>
             v.h1 { v => v.text(title) }
             v.p { v => v.text(text) }
             v.p { v => v.link("/") { v => v.text("Show the form and the list") } }
         }
     }
-    web.http.html_bytes_response(status, move page, .Static)
+    web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", static_csp())
 }
