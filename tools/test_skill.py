@@ -112,6 +112,33 @@ def check_watch(project, compiler):
         expect_backend(port, f"http://localhost:{port + 1}")
 
 
+def check_add_page(project, compiler, port):
+    """Two pages more, and the project still passes its own checks."""
+    def add(name):
+        return subprocess.run([sys.executable, "add_page.py", name], cwd=project, text=True, stderr=subprocess.PIPE)
+
+    for name in ("opening-hours", "about"):
+        expect(f"add {name}", add(name).returncode, 0)
+    files = {path: path.read_bytes() for path in (project / "site").iterdir()}
+    for name in ("about", "home", "kept", "Two words", "../out"):
+        expect(f"add {name}", add(name).returncode, 1)
+    main = project / "site/main.blood"
+    main.write_text(main.read_text().replace("match path {", "match  path {"))
+    refused = add("other")
+    expect("another layout", (refused.returncode, "Add this line by hand" in refused.stderr), (1, True))
+    main.write_bytes(files[main])
+    expect("nothing changed", {path: path.read_bytes() for path in (project / "site").iterdir()} == files, True)
+    run("sh", "check.sh", cwd=project, BLOOD=str(compiler), CHECK_PORT=str(port))
+    server = start(project / "target/server", port, folder=project)
+    try:
+        for name, title in (("opening-hours", "Opening hours"), ("about", "About")):
+            status, _, page = request(port, "GET", f"/{name}")
+            expect(name, (status, f"<h1>{title}</h1>".encode() in page), (200, True))
+        stop(server)
+    finally:
+        server.kill()
+
+
 def main(compiler):
     version = json.loads((ROOT / "tools/toolchain.json").read_text())["version"]
     expect("pinned compiler", re.findall(r'toolchain: "(.+?)"', (SKILL / "template/workspace.blood").read_text()), [version])
@@ -156,6 +183,7 @@ def main(compiler):
             stop(server)
         finally:
             server.kill()
+        check_add_page(project, compiler, port)
         check_watch(project, compiler)
     print("The skill's template works as a project of its own")
 
