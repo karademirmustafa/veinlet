@@ -62,7 +62,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 
 ## Work queue
 
-Work on one open issue per PR and link it. Claim it first as described in [CONTRIBUTING.md](CONTRIBUTING.md#choose-where-to-start). When fewer than 8 tasks are unused, add real ones to `tools/backlog.json` in a reviewed PR. Never open an issue by hand, which makes more than 27: put the task into the list. Never invent tasks to fill the list, reuse a key, or close a valid report to reach 27.
+Work on one open issue per PR and link it, except for a small fix. Claim it first as described in [CONTRIBUTING.md](CONTRIBUTING.md#choose-where-to-start). When fewer than 8 tasks are unused, add real ones to `tools/backlog.json` in a reviewed PR. Maintainers and their agents never open an issue by hand, because that makes more than 27: put the task into the list. Reports from others stay welcome. Never invent tasks to fill the list, reuse a key, or close a valid report to reach 27.
 
 ## Commit and review
 
