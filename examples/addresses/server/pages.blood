@@ -44,18 +44,20 @@ priv fn no_page() -> http.Response { problem_page(404, "Page not found", "There 
 /// Says what went wrong and leads back to the start.
 priv fn problem_page(status: u16, title: str, text: str) -> http.Response {
     let page = web.page_bytes(head(title)) { v =>
+        navigation(mut v, "")
         v.main { v =>
             v.h1 { v => v.text(title) }
             v.p { v => v.text(text) }
             v.p { v => v.link("/") { v => v.text("Show the form and the list") } }
         }
     }
-    web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", static_csp())
+    with_rules(web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", static_csp()))
 }
 
 /// A streamed page up to its heading, with `main` still open.
-priv fn top(head: web.Head) -> Vec<u8> {
+priv fn top(head: web.Head, path: str) -> Vec<u8> {
     let page = web.PageStream.new(head)
+    page.chunk { v => navigation(mut v, path) }
     page.open_tag("main")
     page.chunk { v => v.h1 { v => v.text(head.title) } }
     let out = std.bytes.Bytes.new()

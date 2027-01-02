@@ -97,6 +97,12 @@ The first entry that fits counts. Browsers remember a move for an hour, and sear
 
 `described` in `server/search.blood` gives a page its description, its one address and what a message with a link to it shows, all through `web.Head`. `PUBLIC_URL` names the origin that visitors use. With it, the service also answers `/robots.txt` and `/sitemap.xml`, which lists the city pages too. The sitemap is a kept page: a visitor after a quiet time gets the last copy while a new one is made, and the last copy stays when the API is down. Cities whose address Blood's router refuses are left out. When you add a page, add it to the list in `sitemap_of`.
 
+## Load the next page early
+
+Every page of the example sends a `Speculation-Rules` header, which leads to the rules of blood-web's `web.http.speculation_rules_response`. Chrome and browsers built on it then load the page behind a link while the visitor points at it, without any script. Others ignore the header. [It saves about 0.1 s](#links). `server/navigation.blood` has the links and the header.
+
+The visitor gets the page as it was when the pointer came, at most five minutes before. A link that changes something when it is opened must be left out: the rules skip `/api/*`, `/auth/*`, `/logout*`, `/admin/*`, `/checkout/*` and links with `rel="nofollow"` or `data-no-prefetch`, and the function takes more paths.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
@@ -314,6 +320,7 @@ Paths are relative to `examples/addresses`.
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
+| The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
@@ -338,7 +345,7 @@ python3 tools/test_backends.py .blood-toolchain/blood
 python3 tools/test_update.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. `test_browser.py` also checks that the page behind a link is there before the click. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
@@ -350,8 +357,8 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.18 s (0.17 to 0.18) | 0.76 s (0.75 to 0.76) | 84 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML |
-| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.20) | 3 KB HTML, the rest comes from the browser's cache |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 85 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML |
+| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
 
@@ -360,6 +367,19 @@ The page names the WebAssembly file in its head, so the browser requests it toge
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run before the example had a style, the HTML took 3 KB and the list showed after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
 The look of the example is part of its HTML, from `style.blood`. The browser draws the first picture after 0.20 s (0.18 to 0.20). With the same style as a file, it waited for one more answer and drew it after 0.34 s (0.33 to 0.34), in 3 first visits each. Later visits can take such a file from the cache. For a large stylesheet on many pages, a file that `veinlet.Asset` serves is better, because the browser keeps it.
+
+### Links
+
+`measure_links.py` opens the directory over the same kind of connection, points at a link for 0.3 s and clicks. Chrome starts to load the page after 0.2 s. Time from the click, median and range of 5 visits:
+
+| Next page | | First picture after | List shows after |
+|---|---|---|---|
+| `/cities` | Loaded early | 0.08 s (0.08 to 0.09) | 0.07 s (0.07 to 0.07) |
+| | Without the rules | 0.19 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
+| `/` | Loaded early | 0.09 s (0.08 to 0.09) | 0.07 s (0.07 to 0.07) |
+| | Without the rules | 0.19 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
+
+The list counts when it is in the page, just before it is drawn. Who waits longer before the click gains up to the whole delay. Each click took one request for the page either way, and each link that is pointed at but not clicked costs one more, with what the page asks of the API. The rules are one small request every five minutes. On a phone nobody points, so the gain there is smaller. That was not measured.
 
 ### On a slow processor
 
