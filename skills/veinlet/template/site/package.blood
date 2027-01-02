@@ -1,4 +1,4 @@
-// `package.lock` keeps the exact commit of `veinlet` until you run `blood pkg update`.
+// `package.lock` keeps the exact commit of `veinlet`. For a newer one, change `tag` if there is one, then run `blood pkg update`.
 Package {
     name: "site"
     entry: "site.main"

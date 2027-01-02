@@ -1,6 +1,6 @@
 # Contribute a small, testable change
 
-Veinlet is at the feasibility stage. Bug reports, reproducible measurements, documentation fixes and work on open issues are all useful now.
+Veinlet is a preview. Bug reports, reproducible measurements, documentation fixes and work on open issues are all useful now.
 
 **License** · Veinlet uses the [MIT License](LICENSE). Contributions are accepted under the same license.
 

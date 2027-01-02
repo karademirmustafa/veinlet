@@ -5,7 +5,7 @@ description: Build or change a web page in the Blood language with Veinlet, on t
 
 # Veinlet
 
-Veinlet serves web pages written in Blood. The page and the backend are separate programs that share only paths, types and errors. It is at the feasibility stage: names can change, and only Blood 0.0.30 is supported.
+Veinlet serves web pages written in Blood. The page and the backend are separate programs that share only paths, types and errors. It is a preview: names can change, and only Blood 0.0.30 is supported.
 
 ## Before you write code
 
@@ -13,12 +13,18 @@ Veinlet serves web pages written in Blood. The page and the backend are separate
 2. The browser part needs `wasm-ld`: `clang lld` on Ubuntu, `llvm lld` from Homebrew on macOS.
 3. Do not guess Blood syntax. Run `blood guide` once, and search `blood guide http` for routes instead of reading it whole.
 4. Read signatures from the version the project uses, not from memory: `blood map --sig 'veinlet.*'`, `blood map --sig 'web.View.*'` or `blood show veinlet.serve`.
-5. `veinlet --help` must work too. It is one program without dependencies that starts, runs, extends and checks projects. If it is missing, build it next to `blood`:
+5. `veinlet --help` must work too. It is one program without dependencies that starts, runs, extends and checks projects. If it is missing, download it next to `blood`:
 
    ```sh
-   source=$(mktemp -d)
-   git clone --depth 1 https://github.com/karademirmustafa/veinlet.git "$source"
-   (cd "$source/cli" && blood build veinlet.cli.main -o ~/.blood/bin/veinlet)
+   (
+     set -e
+     file="veinlet-$(uname -s)-$(uname -m).tar.gz"
+     from=https://github.com/karademirmustafa/veinlet/releases/download/v0.1.0-alpha.1
+     cd "$(mktemp -d)"
+     curl -fsSLO "$from/$file" -O "$from/SHA256SUMS"
+     grep "$file" SHA256SUMS | shasum -a 256 -c
+     tar -xzf "$file" -C ~/.blood/bin veinlet
+   )
    ```
 
 ## Start a project

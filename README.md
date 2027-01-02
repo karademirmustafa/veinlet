@@ -2,7 +2,7 @@
 
 Web pages in Blood for any backend that speaks HTTP. The page and the backend are built, deployed, scaled and stopped on their own, and share one small contract.
 
-**Status** · Feasibility stage. No release yet. Veinlet is a working name.
+**Status** · Preview. [0.1.0-alpha.1](CHANGELOG.md) is the first version to build your own projects on. Names may still change, also Veinlet's own.
 
 Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood team's own experimental web framework, pinned to one commit. Nothing from it is copied or rewritten here. [Blood Boot](https://github.com/karademirmustafa/blood-boot) explores the backend side of the same idea. Neither project needs the other.
 
@@ -343,14 +343,21 @@ On a 4-core Linux container with Blood 0.0.30, an open page showed a change to t
 
 ## Start your own project
 
-You need Git, curl and `wasm-ld`, as [above](#run-it), and no Python. Install [Blood](https://github.com/anomalyco/blood#get-started) and the version that Veinlet needs, then build `veinlet`. It is one file without dependencies and takes a few seconds:
+You need Git, curl and `wasm-ld`, as [above](#run-it), and no Python. Install [Blood](https://github.com/anomalyco/blood#get-started) and the version that Veinlet needs, then download `veinlet`. It is one file without dependencies, and projects that it starts use the package of the same version:
 
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 blood toolchain install 0.0.30
-git clone --depth 1 https://github.com/karademirmustafa/veinlet.git
-(cd veinlet/cli && blood build veinlet.cli.main -o ~/.blood/bin/veinlet)
+(
+  set -e
+  file="veinlet-$(uname -s)-$(uname -m).tar.gz"
+  from=https://github.com/karademirmustafa/veinlet/releases/download/v0.1.0-alpha.1
+  cd "$(mktemp -d)"
+  curl -fsSLO "$from/$file" -O "$from/SHA256SUMS"
+  grep "$file" SHA256SUMS | shasum -a 256 -c
+  tar -xzf "$file" -C ~/.blood/bin veinlet
+)
 ```
 
 The `export` lasts until you close the terminal. Now start a project:
@@ -361,7 +368,7 @@ cd my-site
 veinlet dev
 ```
 
-`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `veinlet new` also checks, tests and builds it, requests its pages and uses them in Chrome, if there is one. The project gets Veinlet at a fixed commit and does not need the clone.
+`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `veinlet new` also checks, tests and builds it, requests its pages and uses them in Chrome, if there is one. The project gets Veinlet at a fixed commit.
 
 Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.4 s. Until there is a backend, `veinlet dev` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there first, or name it with `--api`.
 
@@ -375,15 +382,15 @@ The last part of `veinlet check` follows the steps in `browser.txt` in Chrome: i
 
 ### Move a project to a newer Veinlet
 
-`blood pkg update` brings the newest package, but the `Dockerfile`, `browser.txt` and the other files of the template are yours. To get their changes too, build the newest `veinlet` as above, commit your work and run this in the project:
+`blood pkg update` brings the newest package, but the `Dockerfile`, `browser.txt` and the other files of the template are yours. To get their changes too, install the newest `veinlet` as above, commit your work and run this in the project:
 
 ```sh
 old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
 git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
-git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" HEAD | git apply --3way
+git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" "v$(veinlet --version)" | git apply --3way
 ```
 
-`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left:
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left, write the new version into `tag` in `site/package.blood`. A project that follows `branch: "main"` can change that to `tag: "v0.1.0-alpha.1"`. Then:
 
 ```sh
 blood pkg update

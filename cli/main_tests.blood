@@ -135,3 +135,12 @@ test "a project is the template's, or what veinlet.json names" {
         assert named.program == "server.main" && named.wasm is .None
     }
 }
+
+test "a released program pins the package of its version" {
+    for (path, text) in template() {
+        let pinned = pin(text, "1.2.3")
+        assert pin(text, "main") == text
+        assert !pinned.contains(BRANCH)
+        if path == "site/package.blood" { assert pinned.contains("veinlet.git\", tag: \"v1.2.3\", path: \"veinlet\"") }
+    }
+}
