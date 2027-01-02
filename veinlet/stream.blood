@@ -164,7 +164,7 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages, std.sys.Clock } 
         if late { wake() }
         if !wanted { continue }
         let rest = Pages.finish(path)
-        // Compressed once for all, and before the lock that the sending thread needs.
+        // Compressed once for all with the same first part, and before the lock that the sending thread needs.
         let small: Option<(Zipped, Vec<u8>)> = if zipped is .Some(first) { .Some((first, zip_rest(first, rest[..]))) } else { .None }
         f.open.with { o =>
             for id in visitors {

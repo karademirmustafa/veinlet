@@ -173,7 +173,10 @@ def check_slow_api(port, api_port):
 
 def answer(api, body):
     """One reply of a pretended API."""
-    connection = api.accept()[0]
+    reply(api.accept()[0], body)
+
+
+def reply(connection, body):
     connection.recv(4096)
     connection.sendall(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
     connection.close()
@@ -231,16 +234,18 @@ def check_stream(port, api_port):
             answer(api, b"[]")
             expect("rest of an empty list", b"<ul></ul>" in rest(response), True)
         # Eight pages can wait at a time. Those of visitors who left are not loaded.
-        waiting = [begin() for _ in range(8)]
-        time.sleep(0.2)
+        waiting, calls = [], []
+        for _ in range(8):
+            waiting.append(begin())
+            calls.append(api.accept()[0])  # The next visitor comes too late to share this one.
         gone = [begin() for _ in range(20)]
         for client, response in gone:
             client.close()
             response.close()
         time.sleep(0.2)
         expect("health while streams wait", request(port, "GET", "/healthz")[0], 200)
-        for _ in waiting:
-            answer(api, b"[]")
+        for call in calls:
+            reply(call, b"[]")
         for client, response in waiting:
             rest(response)
         for _ in range(8):
