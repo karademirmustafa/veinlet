@@ -1,0 +1,8 @@
+---
+import Addresses from "../../shared/Addresses";
+import Layout from "../Layout.astro";
+import { api, load } from "../load";
+---
+<Layout title="Addresses" description="Save an address and see all of them.">
+  <Addresses client:load api={api} first={await load()} />
+</Layout>
