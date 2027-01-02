@@ -1,4 +1,7 @@
-"""Measure requests per second, waiting time and memory of the page service. Needs https://github.com/hatoo/oha."""
+"""Measure requests per second, waiting time and memory of the page service. Needs https://github.com/hatoo/oha.
+
+With a number of megabytes as the last argument, the service runs in a container with that much memory and one
+processor core, and everything else runs on the other cores. Needs Linux and Docker."""
 import json
 import os
 import platform
@@ -8,13 +11,15 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from test_browser import build
 from verify import expect, free_port, request, start
 
-RUNS, SECONDS, CONNECTIONS = 3, "3s", "32"
+RUNS, SECONDS, CONNECTIONS = 3, "3s", os.environ.get("CONNECTIONS", "32")
 STEADY = "2000"  # Requests per second, far below the limit, so waiting time does not include a queue.
 ADDRESSES = 100
+IMAGE = "ubuntu:24.04"
 
 
 def fire(oha, url, *options):
@@ -35,7 +40,19 @@ def output(*command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def main(compiler, oha):
+def start_small(name, folder, port, api_url, memory):
+    """Gives the client of the container and the process id of the service in it."""
+    output("docker", "pull", "--quiet", IMAGE)
+    client = Path(folder, "small")
+    client.write_text(f"""#!/bin/sh
+exec docker run --rm --name {name} --network host --log-driver none --cpuset-cpus 0 --memory {memory}m --memory-swap {memory}m \\
+    -e PORT -e API_URL -v "{folder}:/app:ro" -w /app {IMAGE} /app/page""")
+    client.chmod(0o755)
+    page = start(client, port, stderr=subprocess.DEVNULL, API_URL=api_url)
+    return page, int(output("docker", "inspect", "--format", "{{.State.Pid}}", name))
+
+
+def main(compiler, oha, limit=None):
     with open("/proc/cpuinfo") as info:
         processor = re.search(r"model name\s*:\s*(.+)", info.read())
     setup = {"compiler": output(compiler, "--version"), "oha": output(oha, "--version"),
@@ -45,12 +62,21 @@ def main(compiler, oha):
         build(compiler, tmp)
         page_port, api_port = free_port(), free_port()
         origin = f"http://127.0.0.1:{page_port}"
-        page = start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")
+        api_url = f"http://localhost:{api_port}"
+        if limit:
+            setup.update(cores=1, memory_mb=limit)
+            os.sched_setaffinity(0, os.sched_getaffinity(0) - {0})
+            page, pid = start_small(f"veinlet-load-{os.getpid()}", tmp, page_port, api_url, limit)
+        else:
+            page = start(f"{tmp}/page", page_port, stderr=subprocess.DEVNULL, API_URL=api_url)
+            pid = page.pid
         running.append(page)
         without_list = len(request(page_port, "GET", "/")[2])
         running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
         for n in range(ADDRESSES):
             expect("add", request(api_port, "POST", "/v1/addresses", {"street": f"{n} Main St", "city": "Ankara"})[0], 201)
+        for _ in range(3):  # The crowd then finds the page in memory. Only 64 may wait for its first render.
+            request(page_port, "GET", "/directory")
         home = request(page_port, "GET", "/")[2].decode()
         with_list = len(request(page_port, "GET", "/", **{"Accept-Encoding": "gzip"})[2])
         paths = {"with_list": "/", "kept": "/directory", "file": re.search(r"/assets/page\.\w+\.wasm", home)[0]}
@@ -59,7 +85,7 @@ def main(compiler, oha):
             """Percent of the home pages that had the list. The others were sent while all threads were busy, and not compressed."""
             return 100 * (result["summary"]["sizePerRequest"] - without_list) / (with_list - without_list)
 
-        memory = {"start": megabytes(page.pid, "VmRSS")}
+        memory = {"start": megabytes(pid, "VmRSS")}
         most, p99, lists = {name: [] for name in paths}, {name: [] for name in paths}, {"most": [], "steady": []}
         for _ in range(RUNS):
             for name, path in paths.items():
@@ -70,8 +96,11 @@ def main(compiler, oha):
                 if path == "/":
                     lists["most"].append(share(fast))
                     lists["steady"].append(share(steady))
-        memory["peak"] = megabytes(page.pid, "VmHWM")
+        memory["peak"] = megabytes(pid, "VmHWM")
     finally:
+        if limit:
+            # Ending its client does not end a container. It is gone already if the service ran out of memory.
+            subprocess.run(["docker", "rm", "--force", f"veinlet-load-{os.getpid()}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         for process in running:
             process.kill()
             process.wait()
@@ -87,7 +116,6 @@ def main(compiler, oha):
 
 
 if __name__ == "__main__":
-    tools = [shutil.which(tool) for tool in sys.argv[1:]]
-    if len(tools) != 2 or None in tools:
-        sys.exit("Usage: python3 tools/load.py path/to/blood path/to/oha")
-    main(*map(os.path.abspath, tools))
+    if len(sys.argv) not in (3, 4) or None in (tools := [shutil.which(tool) for tool in sys.argv[1:3]]):
+        sys.exit("Usage: python3 tools/load.py path/to/blood path/to/oha [megabytes]")
+    main(*map(os.path.abspath, tools), *map(int, sys.argv[3:]))
