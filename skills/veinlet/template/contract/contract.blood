@@ -1,0 +1,16 @@
+/// The page and the backend are deployed on their own, so only add optional fields and new errors to
+/// version 1.
+namespace contract
+
+pub const PATH: str = "/v1/items"
+
+@derive(std.Json)
+pub struct Item {
+    pub id: i64
+    pub name: str
+}
+
+test "an item of a newer backend still decodes" {
+    let item = std.json.decode<Item>("{\"id\":1,\"name\":\"Tea\",\"added_later\":true}")?
+    assert item.id == 1 && item.name == "Tea"
+}

@@ -76,6 +76,24 @@ The API starts itself with Blood's `http` package and does not use `veinlet`. It
 
 The browser sends new addresses to the API directly. The first list comes with the page, which waits for it only briefly and keeps working when the API is down. Another repository can use the contract alone, as a Git dependency on `examples/addresses/contract` at a fixed commit.
 
+### With a Blood Boot backend
+
+`examples/boot-api` answers the same contract with [Blood Boot](https://github.com/karademirmustafa/blood-boot)'s modules. It is a workspace of its own that fetches both the modules and the contract with Git, as another repository would, so the first build needs access to GitHub. Its `package.lock` pins them, so after the next change to the contract, the new page is tested against a backend that still has the old one. Move it with `blood pkg update`. The page needs no change:
+
+```sh
+mkdir -p target
+(cd examples/boot-api && ../../.blood-toolchain/blood build app.main -o ../../target/boot-api)
+target/boot-api migrate
+target/boot-api      # port 8081, in place of the example API
+```
+
+It takes the [variables](#deploy-it) of the example API, and `HOST=0.0.0.0` to accept other machines. Without `DATABASE_PATH` it uses a file of its own, `boot-api.db`. Four things had to be written in the service, because `@derive(http.Api)` and Blood Boot do not do them yet:
+
+- Allow the page's origin to call the API.
+- Refuse a body that is not declared as JSON, so that an old browser cannot send one from another website without asking.
+- Send the contract's error with its details, through `http.Answered`. The page would otherwise only say that the address did not save.
+- Log why the database failed.
+
 ## Run it
 
 You need Git, curl, Python 3.9 or newer and `wasm-ld`: `sudo apt install clang curl lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
@@ -87,7 +105,18 @@ python3 tools/dev.py .blood-toolchain/blood
 
 Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and restarts only the service that changed, or both for a change in `contract`. If a test or a build fails, it prints the error and the last good version keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
-On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form 1.4 s after the save, tests included. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running.
+On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 1.5 s after the save, tests included. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
+
+## Start your own project
+
+With [Blood](https://github.com/anomalyco/blood) 0.0.30, Git, curl and `wasm-ld`:
+
+```sh
+git clone --depth 1 https://github.com/karademirmustafa/veinlet.git
+sh veinlet/skills/veinlet/new.sh my-site
+```
+
+`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it and requests its pages. `sh check.sh` in the project does the same after a change. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ## Use it with a coding agent
 
@@ -141,7 +170,7 @@ Paths are relative to `examples/addresses`.
 | To change | Edit | The compiler or a test then points at |
 |---|---|---|
 | A rule or an error | `contract/contract.blood` | Every `match` that misses the new error |
-| The path | `contract/contract.blood` | The tests that spell out the address |
+| The path | `contract/contract.blood`, and `app/main.blood` in `examples/boot-api` | The tests that spell out the address |
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
@@ -164,9 +193,10 @@ Old and new versions run side by side during a deployment. Only add optional fie
 python3 tools/verify.py .blood-toolchain/blood
 python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
+python3 tools/test_boot.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. Both use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_boot.py` sends the requests of `verify.py` to the Blood Boot API and reads its addresses on the pages. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 

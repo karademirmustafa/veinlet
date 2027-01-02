@@ -47,8 +47,8 @@ def free_port():
         return probe.getsockname()[1]
 
 
-def start(binary, port, **env):
-    server = subprocess.Popen([binary], cwd=Path(binary).parent, env={**os.environ, "PORT": str(port), **env})
+def start(binary, port, folder=None, stderr=None, **env):
+    server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "PORT": str(port), **env}, stderr=stderr)
     deadline = time.monotonic() + 5
     while True:
         try:
@@ -322,6 +322,7 @@ def check_directory(port, api, api_port, page):
 
 
 def check_api(port, origin):
+    """What every backend of version 1 keeps, older ones too. Check additions to the contract separately."""
     def api(method, body=None):
         status, headers, data = request(port, method, "/v1/addresses", body, Origin=origin)
         expect("CORS", headers["Access-Control-Allow-Origin"], origin)
