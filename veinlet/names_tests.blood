@@ -1,0 +1,79 @@
+namespace veinlet
+
+/// `/a` and `/b` show a city each, `/all` shows both and a strange name, and `/plain` names nothing.
+priv layer Cities(down: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
+    let renders: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn render(path: str) -> http.Response {
+        let n = renders.fetch_add(1, .SeqCst) + 1
+        let page = http.Response.text(if down.with({ d => d.load(.SeqCst) }) == 1 { 503 } else { 200 }, "$n")
+        match path {
+            "/a" => shows(move page, ["city:a"]),
+            "/b" => shows(move page, ["city:b"]),
+            "/all" => shows(move page, ["city:a", "city:b", "x, y\r\nSet-Cookie: 1"]),
+            _ => page,
+        }
+    }
+}
+
+priv fn shown_new() -> std.sync.Shared<Shown> fails { cache.Error } {
+    std.sync.Shared.new(Shown { pages: std.sync.Mutex.new(cache.Lru.new<Key, Vec<str>>(10)?), changes: std.sync.Atomic.new<u64>(0) })
+}
+
+priv fn ask_for(pages: cache.Loading<Key, Kept, Kept>, shown: std.sync.Shared<Shown>, query: str) -> bool needs { Pages, std.Log, std.sys.Clock } {
+    shown.with { s => renew_shown(pages, s, wanted_names(std.bytes.of_str(query)), { => 0 }) }
+}
+
+/// Which copies are new since `before`, which then holds the current ones.
+priv fn renewed(pages: cache.Loading<Key, Kept, Kept>, mut before: Vec<str>) -> Vec<str> needs { Pages, std.Log, std.sys.Clock } {
+    let paths = ["/a", "/b", "/all", "/plain"]
+    let now = paths.map({ path => body(pages, path, 0) })
+    let changed: Vec<str> = []
+    for i in 0..paths.len() { if before.is_empty() || now[i] != before[i] { changed.push(paths[i].clone()) } }
+    before = now
+    changed
+}
+
+test "one request renews every page that shows a name, and no other" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    let shown = shown_new()?
+    defer shown.release_with { move s => let _ = std.sync.Mutex.into_inner(move s.pages) }
+    provide { std.sys.Clock.Test, std.Log.Null, Cities(down) } {
+        provide { Named(shown, secret()) } {
+            let copies: Vec<str> = []
+            let _ = renewed(pages, mut copies)
+            assert ask_for(pages, shown, "shows=city:a") && renewed(pages, mut copies) == ["/a", "/all"]
+            assert ask_for(pages, shown, "shows=nothing&other=city:b") && renewed(pages, mut copies).is_empty()
+            assert ask_for(pages, shown, "shows=x%2C+y%0D%0ASet-Cookie%3A%201") && renewed(pages, mut copies) == ["/all"]
+            assert ask_for(pages, shown, "shows=city%3Aa&shows=city:b") && renewed(pages, mut copies) == ["/a", "/b", "/all"]
+            down.with { d => d.store(1, .SeqCst) }
+            assert !ask_for(pages, shown, "shows=city:b") && renewed(pages, mut copies).is_empty()
+            assert !page(pages, "/all", 0, { _ => false }).headers.contains("city")
+        }
+    }
+}
+
+/// Somebody asks for the city while its page renders for the first time.
+priv layer Busy(shown: std.sync.Shared<Shown>): Pages {
+    let renders: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn render(_path: str) -> http.Response {
+        let n = renders.fetch_add(1, .SeqCst) + 1
+        if n == 1 { shown.with { s => let _ = s.changes.fetch_add(1, .SeqCst) } }
+        shows(http.Response.text(200, "$n"), ["city:a"])
+    }
+}
+
+test "a page that renders during a request by name is rendered again" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let shown = shown_new()?
+    defer shown.release_with { move s => let _ = std.sync.Mutex.into_inner(move s.pages) }
+    provide { std.sys.Clock.Test, std.Log.Null, Busy(shown) } {
+        provide { Named(shown, secret()) } {
+            assert body(pages, "/a", 0) == "2"
+            assert body(pages, "/a", 0) == "2"
+        }
+    }
+}

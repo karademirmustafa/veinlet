@@ -16,7 +16,7 @@ pub struct IsrConfig {
     /// Streamed pages whose data can load at the same time. 64 more paths wait, and others get a 503.
     /// `Pages.begin` is not asked while it is 0.
     pub streams: u64 = 0
-    /// Whoever sends this as a bearer token may renew a page with a POST to its path. Nobody may
+    /// Whoever sends this as a bearer token may renew a page with a POST to its path, or every page that shows something with one to `RENEW_PATH`. Nobody may
     /// while it is empty.
     pub renew_key: str = ""
 }
@@ -149,7 +149,7 @@ priv fn may_renew(key: str, token: Option<str>) -> bool {
     !key.is_empty() && token is .Some(t) && std.crypto.ct_eq(std.bytes.of_str(t), std.bytes.of_str(key))
 }
 
-priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Known>, secret: std.crypto.SipKey, renew_key: str): http.WorkerHandler needs { Pages, std.Log, std.sys.Clock } {
+priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Known>, shown: std.sync.Shared<Shown>, secret: std.crypto.SipKey, renew_key: str): http.WorkerHandler needs { Pages, std.Log, std.sys.Clock } {
     // One at a time, so an older renewal never replaces a newer one.
     let turn: std.sync.Mutex<()> = std.sync.Mutex.new(())
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -167,7 +167,14 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
                 status = 401
                 return .Reply(http.Response.status(401).with_header("WWW-Authenticate", "Bearer"))
             }
-            let renewed = turn.with { _ => renew(pages, page, { => std.sys.Clock.now() }) }
+            let names = if path == RENEW_PATH { wanted_names(req.query()) } else { [] }
+            if path == RENEW_PATH && names.is_empty() {
+                status = 400
+                return .Reply(http.Response.status(400))
+            }
+            let renewed = turn.with { _ =>
+                if names.is_empty() { renew(pages, page, { => std.sys.Clock.now() }) } else { shown.with { s => renew_shown(pages, s, names, { => std.sys.Clock.now() }) } }
+            }
             status = if renewed { 204 } else { 502 }
             return .Reply(http.Response.status(status))
         }
@@ -295,13 +302,16 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     let paths = cache.Lru.new<Key, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
     let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths), added: std.sync.Atomic.new<u64>(0) })
     defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
+    let named = cache.Lru.new<Key, Vec<str>>(isr.max_pages) catch { _ => fail InvalidConfig {} }
+    let shown = std.sync.Shared.new(Shown { pages: std.sync.Mutex.new(move named), changes: std.sync.Atomic.new<u64>(0) })
+    defer shown.release_with { move s => let _ = std.sync.Mutex.into_inner(move s.pages) }
     let flights = flights_new()
     defer flights_release(move flights)
     // Each tick logs the counters.
     if server.tick_ms is .None { server.tick_ms = .Some(60_000) }
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
-    provide { http.SseHub.None, Isr(pages, known, secret, isr.renew_key) } {
+    provide { http.SseHub.None, Named(shown, secret), Isr(pages, known, shown, secret, isr.renew_key) } {
         scope {
             let renderers = fork { pool.run() }
             let copier = fork { kept.run() }

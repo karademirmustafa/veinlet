@@ -1,0 +1,86 @@
+/// Kept pages that name what they show, so one request renews every page with that name.
+namespace veinlet
+
+/// Give this path a `.Post` route with `http.BodyPlan.Worker`. A POST with the `renew_key` to
+/// `/renew-pages?shows=city:Ankara` renews the kept pages with that name. `shows` may be there several times.
+pub const RENEW_PATH: str = "/renew-pages"
+
+priv const SHOWS: str = "Veinlet-Shows"
+
+/// Names what a kept page shows, such as `city:Ankara`. Visitors do not get the names. A page for a record
+/// that does not exist can have them too, and appears once the record does.
+pub fn shows(move page: http.Response, names: Vec<str>) -> http.Response {
+    page.with_header(SHOWS, std.text.join(names.map({ n => encoded(n) }), ","))
+}
+
+priv fn encoded(name: str) -> str { std.enc.percent_encode(std.bytes.of_str(name), .Component) }
+
+/// The encoded names of a page, which leave its headers.
+priv fn take_names(mut page: http.Response) -> Vec<str> {
+    let names: Vec<str> = []
+    let others = ""
+    for line in page.headers.split("\r\n") {
+        if line.is_empty() { continue }
+        if line.starts_with("$SHOWS: ") { names = line["$SHOWS: ".len()..].clone().split(",") } else { others.push("$line\r\n") }
+    }
+    page.headers = others
+    names
+}
+
+/// The encoded names that a request asks for.
+priv fn wanted_names(query: [u8]) -> Vec<str> {
+    let names: Vec<str> = []
+    for part in std.text.from_utf8_lossy(query).split("&") {
+        if !part.starts_with("shows=") { continue }
+        let name = ""
+        std.enc.push_percent_decode_form_lossy(mut name, part["shows=".len()..])
+        names.push(encoded(name))
+    }
+    names
+}
+
+/// Which page shows what, for the `max_pages` that were rendered last.
+priv struct Shown {
+    pages: std.sync.Mutex<cache.Lru<Key, Vec<str>>>
+    /// Requests to renew by name, counted so a render that began before one does not miss it.
+    changes: std.sync.Atomic<u64>
+}
+
+priv fn shown_by(shown: Shown, names: Vec<str>) -> Vec<Key> {
+    shown.pages.with { p => p.keys_mru().filter({ k => p.peek(k) is .Some(has) && has.any({ n => names.contains(n) }) }) }
+}
+
+/// Keeps the names of each page that the application renders.
+priv layer Named(shown: std.sync.Shared<Shown>, secret: std.crypto.SipKey): Pages needs { Pages } {
+    fn render(path: str) -> http.Response {
+        for last in [false, true] {
+            let before = shown.with { s => s.changes.load(.SeqCst) }
+            let page = Pages.render(path)
+            let names = take_names(mut page)
+            if page.status >= 500 { return page }
+            let current = shown.with { s =>
+                s.pages.with { p => if names.is_empty() { let _ = p.remove(key(secret, path)) } else { let _ = p.put(key(secret, path), names.clone()) } }
+                // Read after the names are in place: a request from now on finds them.
+                s.changes.load(.SeqCst) == before
+            }
+            if current || names.is_empty() || last { return page }
+        }
+        http.Response.status(500)
+    }
+    fn answer(req: http.Request) -> Option<http.Response> { Pages.answer(req) }
+    fn begin(path: str) -> Option<Start> { Pages.begin(path) }
+    fn finish(path: str) -> Vec<u8> { Pages.finish(path) }
+    fn accepts_gzip(req: http.Request) -> bool { Pages.accepts_gzip(req) }
+}
+
+/// Renews every page with one of the names, one after another, or returns false when a render failed.
+priv fn renew_shown(pages: cache.Loading<Key, Kept, Kept>, shown: Shown, names: Vec<str>, now: () -> u64) -> bool needs { Pages, std.Log, std.sys.Clock } {
+    let _ = shown.changes.fetch_add(1, .SeqCst)
+    let failed: u64 = 0
+    for page in shown_by(shown, names) {
+        if !renew(pages, page, now) { failed += 1 }
+        // The backend is down. Each further page could wait for it in vain.
+        if failed == 3 { return false }
+    }
+    failed == 0
+}

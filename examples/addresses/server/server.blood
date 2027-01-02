@@ -9,6 +9,7 @@ priv const RENEW_CITY: u32 = 6
 priv const PLAIN_FORM: u32 = 7
 priv const SITEMAP: u32 = 8
 priv const ROBOTS: u32 = 9
+priv const RENEW_SHOWN: u32 = 10
 
 priv const SITEMAP_PATH: str = "/sitemap.xml"
 
@@ -23,6 +24,7 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>, public_url: st
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
         b.add_with_plan(.Post, "/directory/{city}", RENEW_CITY, .Worker {})?
+        b.add_with_plan(.Post, veinlet.RENEW_PATH, RENEW_SHOWN, .Worker {})?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
