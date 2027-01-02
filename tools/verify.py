@@ -101,6 +101,7 @@ def check_page(port, api_url, wasm):
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
     expect("page may call the API", f"connect-src 'self' {api_url};" in headers["Content-Security-Policy"], True)
     # Follow the page's own links, so a broken one fails here and not in a browser.
+    expect("file to fetch early", re.findall(r'<link rel="preload" href="([^"]+)"', page.decode()), [island(page)])
     status, headers, data = request(port, "GET", island(page))
     expect("wasm", (status, headers.get_content_type(), data == wasm), (200, "application/wasm", True))
     expect("wasm is kept", "immutable" in headers["Cache-Control"], True)

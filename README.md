@@ -177,12 +177,14 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.20) | 0.94 s (0.93 to 0.97) | 90 KB: 71 KB WebAssembly, 17 KB scripts, 1 KB HTML |
-| Next | 0.17 s (0.17 to 0.18) | 0.2 s (0.19 to 0.21) | 1 KB HTML, the rest comes from the browser's cache |
+| First | 0.17 s (0.17 to 0.17) | 0.78 s (0.78 to 0.79) | 90 KB: 71 KB WebAssembly, 17 KB scripts, 1 KB HTML |
+| Next | 0.17 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 1 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 1.11 s on a first visit and 0.36 s on the next.
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without compression of the WebAssembly file the first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run of 3 visits, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
+The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit.
+
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run of 3 visits, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
 ### Under load
 

@@ -28,7 +28,7 @@ pub layer Site(wasm: veinlet.Asset): http.App {
 priv fn gone() -> http.Response { http.Response.status(404).with_header("Cache-Control", "no-store") }
 
 priv fn home(wasm_url: str) -> http.Response {
-    let head = web.Head { title: "Home", more: [web.Head.Tag.script(web.runtime.boot_url())] }
+    let head = web.Head { title: "Home", preload: wasm_url.clone(), more: [web.Head.Tag.script(web.runtime.boot_url())] }
     web.http.page(head, .Island) { v =>
         v.main { v =>
             v.h1 { v => v.text("Home") }
