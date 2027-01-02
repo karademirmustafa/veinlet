@@ -1,0 +1,6 @@
+/// What the page and the backend share. It depends on nothing, so a backend in Blood can use it too.
+Package {
+    name: "contract"
+    version: "1.0.0"
+    caps: []
+}

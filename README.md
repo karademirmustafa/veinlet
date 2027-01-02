@@ -89,6 +89,17 @@ Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and rest
 
 On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form 1.4 s after the save, tests included. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running.
 
+## Start your own project
+
+With [Blood](https://github.com/anomalyco/blood) 0.0.30, Git, curl and `wasm-ld`:
+
+```sh
+git clone --depth 1 https://github.com/karademirmustafa/veinlet.git
+sh veinlet/skills/veinlet/new.sh my-site
+```
+
+`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it and requests its pages. `sh check.sh` in the project does the same after a change. The project gets Veinlet at a fixed commit and does not need the clone.
+
 ## Use it with a coding agent
 
 The [Veinlet skill](skills/veinlet/SKILL.md) teaches an agent to start a site, choose how a page is rendered and avoid common mistakes. It follows the open [Agent Skills](https://agentskills.io) format, which Codex, Claude Code, Gemini CLI, Cursor, GitHub Copilot and others read:

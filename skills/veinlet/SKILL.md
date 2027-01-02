@@ -16,26 +16,23 @@ Veinlet serves web pages written in Blood. The page and the backend are separate
 
 ## Start a project
 
-Copy the [template](template) next to this file. It has a page with an island, a kept page and a test.
+One command copies the [template](template) next to this file, then checks, tests and builds it and requests its pages:
 
 ```sh
-cp -r <this skill>/template my-site
-cd my-site
-blood pkg lock
-blood test
-blood build site.main -o server
-blood build site.bw_call -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
-./server
+sh <this skill>/new.sh my-site
+cd my-site && ./target/server
 ```
 
-Open <http://localhost:8080>. Commit `package.lock`. The server reads `target/page.wasm` when it starts, so build both files and restart after a change. `PORT` changes the port. Only this machine can connect unless you pass `--public`.
+Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. Without a backend the page says that the items did not load. `API_URL` names the backend, `http://localhost:8081` by default. It must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
+
+Run `sh check.sh` in the project after each change, and start the server again. Commit `package.lock`. `BLOOD` names another compiler than `blood`. `PORT` changes the server's port, `CHECK_PORT` the one that `check.sh` uses. Only this machine can connect unless you pass `--public`.
 
 ## Choose how a page is rendered
 
 | The content | Use | Example |
 |---|---|---|
 | Differs per visitor or request | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
-| Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `counter.blood` in the template |
+| Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `items.blood` in the template |
 | Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
 | Must be current, is slow to load and depends on the path alone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
@@ -66,4 +63,4 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 ## Finish
 
-Run `blood check`, `blood lint` and `blood test`, build both files, start the server and request each changed page. Test an island with `web.TestApp`, as in `counter.blood`. For a container, adapt the `page` stages of the [Dockerfile](https://github.com/karademirmustafa/veinlet/blob/main/Dockerfile). `blood pkg update` moves to the newest Veinlet: read what changed first.
+Run `sh check.sh`, or `blood check`, `blood lint` and `blood test` in a project without it. Start the server and request each changed page. Test an island with `web.TestApp`, as in `items.blood`. For a container, adapt the `page` stages of the [Dockerfile](https://github.com/karademirmustafa/veinlet/blob/main/Dockerfile). `blood pkg update` moves to the newest Veinlet: read what changed first.
