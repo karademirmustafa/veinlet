@@ -18,6 +18,7 @@ python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the pa
 python3 tools/test_backends.py .blood-toolchain/blood # after a change to another backend in examples/, the contract or the pages
 python3 tools/test_update.py .blood-toolchain/blood   # after a change to how the page service starts, stops or answers
 python3 tools/test_static.py http://localhost:8080     # after a change to examples/static, with its container running
+python3 tools/test_proxy.py                           # after a change to compose.yaml or Caddyfile, with a fresh `docker compose up`
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files
@@ -41,6 +42,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/python-api` | The same API in Python, without Blood |
 | `examples/static` | Static generation with blood-web's site builder, and the nginx settings for its container |
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
+| `compose.yaml`, `Caddyfile` | Both services behind one https address |
 | `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |
 | `docs/CONTRACT.md` | The example contract in HTTP and JSON, for backends in other languages |
