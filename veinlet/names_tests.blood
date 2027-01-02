@@ -109,6 +109,19 @@ test "a request by name gives up when the backend is down" {
     }
 }
 
+test "a page that is visited keeps its names while others come and go" {
+    let shown = shown_new()?
+    defer shown.release_with { move s => let _ = std.sync.Mutex.into_inner(move s.pages) }
+    shown.with { s =>
+        for n in 0..30 {
+            s.pages.with { p => let _ = p.put(of("/$n"), ["a"]) }
+            shown_visit(s, of("/0"))
+        }
+        let left = shown_by(s, ["a"])
+        assert left.len() == 10 && left.contains(of("/0")) && !left.contains(of("/1"))
+    }
+}
+
 test "names do not reach the headers, and none is none" {
     let page = shows(shows(http.Response.text(200, "").with_header("X-Own", "1"), ["a", "b c"]), ["d"])
     assert take_names(mut page) == ["a", "b%20c", "d"] && page.headers == "X-Own: 1\r\n"

@@ -56,6 +56,9 @@ priv fn shown_by(shown: Shown, names: Vec<str>) -> Vec<Key> {
     shown.pages.with { p => p.keys_mru().filter({ k => p.peek(k) is .Some(has) && has.any({ n => names.contains(n) }) }) }
 }
 
+/// Random paths cannot push out the names of a page that people visit.
+priv fn shown_visit(shown: Shown, page: Key) { shown.pages.with { p => let _ = p.promote(page) } }
+
 /// Keeps the names of each page that the application renders.
 priv layer Named(shown: std.sync.Shared<Shown>, secret: std.crypto.SipKey): Pages needs { Pages } {
     fn render(path: str) -> http.Response {

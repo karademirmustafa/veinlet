@@ -182,7 +182,7 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
         })
         known.with { k => known_update(k, page, v) }
-        if v.kept { shown.with { s => s.pages.with { p => let _ = p.promote(page) } } }
+        if v.kept { shown.with { s => shown_visit(s, page) } }
         status = v.reply.status
         if status >= 500 && !v.rendered { cause = "no copy to serve" }
         .Reply(move v.reply)
