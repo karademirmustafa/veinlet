@@ -303,6 +303,22 @@ The page names the WebAssembly file in its head, so the browser requests it toge
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run with 99 more added at the start, the HTML takes 3 KB and the list shows after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
+### What the WebAssembly file contains
+
+Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`:
+
+| Island | Size | With gzip |
+|---|---|---|
+| One button | 107 KB | 46 KB |
+| A button and a list that arrives as plain text | 116 KB | 49 KB |
+| A button and a list of a type of the contract | 143 KB | 61 KB |
+| That, a typed save and a text field in a form | 165 KB | 69 KB |
+| The example's form | 179 KB | 74 KB |
+
+Reading JSON into types is the largest step, and every request after the first shares it. The form's own rules and messages are the last 5 KB. None of its parts that we took out on trial saved 1 KB, so they stay.
+
+Two things that help elsewhere are not used. `wasm-opt -Oz` saves 2% after compression and would be one more tool to install. Brotli at its highest level saves 15%, but the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip.
+
 ### Under load
 
 ```sh
