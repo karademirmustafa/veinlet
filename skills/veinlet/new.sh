@@ -17,4 +17,5 @@ cp -R "$(dirname "$0")/template" "$1"
 cd "$1"
 echo target/ > .gitignore
 sh check.sh
-echo "Ready. Start it in $1 with ./target/server, and run sh check.sh after each change."
+echo "Ready. Run python3 watch.py in $1 and open http://localhost:8080: the page follows each save."
+echo "Run sh check.sh before you commit or deploy. It leaves the program in target/server."

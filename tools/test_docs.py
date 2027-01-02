@@ -56,7 +56,9 @@ def stale(root, files):
         for block in re.findall(r"^ *```(?:sh|bash|shell) *\n(.*?)^ *```", (root / file).read_text(encoding="utf-8"), re.M | re.S):
             for line in re.sub(r" +#.*", "", block.replace("\\\n", " ")).splitlines():
                 for script, options in re.findall(r"python3 ([^\s;&|]+\.py)([^;&|]*)", line):
-                    code = (root / script).read_text() if (root / script).exists() else ""
+                    # A new project has the files of the template.
+                    found = [p / script for p in (root, root / "skills/veinlet/template") if (p / script).exists()]
+                    code = found[0].read_text() if found else ""
                     if not code:
                         yield f"{file}: {script} does not exist"
                     yield from (f"{file}: {script} has no {o}" for o in re.findall(r"--[\w-]+", options) if code and f'"{o}"' not in code)
@@ -83,11 +85,11 @@ def self_test():
         (root / "a.md").write_text("# Top\n" + "\n".join(f"[![x](docs)]({link})" for link in wrong) + "\n[y]: gone-too.md\n")
         found = list(broken(root, ["a.md"]))
         assert [line.split()[1] for line in found] == [*wrong, "gone-too.md"], found
-        for path, text in (("Dockerfile", "FROM x AS api\n"), ("examples/a.blood", 'env("PORT")'), ("tools/a.py", '"--fast"')):
-            (root / path).parent.mkdir(exist_ok=True)
+        for path, text in (("Dockerfile", "FROM x AS api\n"), ("examples/a.blood", 'env("PORT")'), ("tools/a.py", '"--fast"'), ("skills/veinlet/template/d.py", "x")):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text)
         commands = "```sh\npython3 tools/%s.py --%s x && cat --other   # --comment\ndocker build --target %s -t y .\ndocker run \\\n  -e %s=1 y\n```\n"
-        (root / "a.md").write_text(commands % ("a", "fast", "api", "PORT"))
+        (root / "a.md").write_text(commands % ("a", "fast", "api", "PORT") + "```sh\npython3 d.py\n```\n")
         assert list(stale(root, ["a.md"])) == []
         (root / "a.md").write_text(commands % ("a", "slow", "ap", "POR") + commands % ("b", "fast", "api", "PORT"))
         assert [line.split()[-1] for line in stale(root, ["a.md"])] == ["--slow", "ap", "POR", "exist"]

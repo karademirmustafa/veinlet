@@ -26,6 +26,44 @@ def publish(folder):
     run("git", "-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "-qm", "test", cwd=folder)
 
 
+def check_watch(project, compiler):
+    """The page follows a save, and the program ends with its server."""
+    wrong = subprocess.run([sys.executable, "watch.py"], cwd=project, text=True, stderr=subprocess.PIPE, timeout=60,
+                           env={**os.environ, "BLOOD": str(compiler), "PORT": "65534"})
+    expect("port out of range", wrong.stderr, "PORT must be a number from 1 to 65533.\n")
+    optimized = (project / "target/page.wasm").read_bytes()
+    port = free_port()
+    watch = subprocess.Popen([sys.executable, "watch.py"], cwd=project, text=True, stdout=subprocess.PIPE,
+                             env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "PORT": str(port)})
+
+    def wait(text):
+        for line in watch.stdout:
+            print(line, end="", file=sys.stderr)
+            if text in line:
+                return
+            if "waiting for a fix" in line:
+                break
+        raise SystemExit(f"watch.py did not reach: {text}")
+
+    try:
+        wait("page: tested and running")
+        expect("reload script", b"/__dev/reload.js" in request(port, "GET", "/")[2], True)
+        main = project / "site/main.blood"
+        main.write_text(main.read_text().replace('v.text("Home")', 'v.text("Changed")'))
+        wait("page: tested and running")
+        expect("changed page", b"<h1>Changed</h1>" in request(port, "GET", "/")[2], True)
+        expect("optimized file is kept", (project / "target/page.wasm").read_bytes() == optimized, True)
+    finally:
+        # Killed at once, it would leave its server behind.
+        stop(watch)
+    for used in (port, port + 2):
+        try:
+            request(used, "GET", "/healthz")
+        except ConnectionRefusedError:
+            continue
+        raise SystemExit(f"Port {used} is still in use")
+
+
 def main(compiler):
     version = json.loads((ROOT / "tools/toolchain.json").read_text())["version"]
     expect("pinned compiler", re.findall(r'toolchain: "(.+?)"', (SKILL / "template/workspace.blood").read_text()), [version])
@@ -63,6 +101,7 @@ def main(compiler):
             stop(server)
         finally:
             server.kill()
+        check_watch(project, compiler)
     print("The skill's template works as a project of its own")
 
 
