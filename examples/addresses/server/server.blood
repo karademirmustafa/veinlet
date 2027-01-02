@@ -47,7 +47,7 @@ priv fn own_authorities() -> Option<std.bytes.Bytes> needs { std.sys.Env, std.sy
 priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.clone() }
 
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
-    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.awslc.Sys, tls.awslc.Live, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
         let api_url = without_slash(std.os.env("API_URL") ?? "http://localhost:8081")
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)

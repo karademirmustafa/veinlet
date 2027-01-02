@@ -275,6 +275,29 @@ def check_renewal(folder, api_port):
         page.kill()
 
 
+def check_log(folder):
+    """Each request and each render has one line, without the query."""
+    port = free_port()
+    with open(folder / "log", "w+") as log:
+        page = start(folder / "page", port, stderr=log, API_URL=f"http://localhost:{free_port()}")
+        try:
+            for path in ("/", "/directory?secret=1", "/directory", "/nope?secret=1"):
+                request(port, "GET", path)
+            stop(page)
+        finally:
+            page.kill()
+        log.seek(0)
+        text = log.read()
+    lines = [json.loads(line) for line in text.splitlines()]
+    expect("log without the query", "secret" in text, False)
+    expect("log", sorted((line["msg"], line["fields"]["path"], line["fields"]["status"], line["level"]) for line in lines if line.get("target") == "veinlet"
+                          and line["fields"]["path"] != "/healthz"), [
+        ("render", "/directory", 503, "error"), ("request", "/", 200, "info"), ("request", "/directory", 503, "error"),
+        ("request", "/directory", 503, "error"), ("request", "/nope", 404, "info")])
+    expect("causes", [(line["fields"]["path"], "refused" in line["fields"]["cause"]) for line in lines if line["msg"] == "no list"],
+           [("/", True), ("/directory", True)])
+
+
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
     def wait_for(text, path="/directory"):
@@ -362,6 +385,7 @@ def main(compiler):
         ]))
         check_size(wasm.stat().st_size)
         check_https(Path(tmp))
+        check_log(Path(tmp))
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.

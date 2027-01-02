@@ -61,6 +61,18 @@ Like a kept page, it depends on its path alone. Unlike one, it asks the backend 
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it.
 
+## Read the log
+
+`veinlet.serve` tells `std.Log` about each request and each render of a kept page. The application decides where that goes: `std.Log.Null` drops it, `log.Stderr` from Blood's `log` package writes it, and `otel.http.LogSink` sends it to OpenTelemetry. The example writes JSON, and adds why a page has no list:
+
+```json
+{"ts":"2027-01-02T02:11:55.333941456Z","level":"error","kind":"event","msg":"no list","fields":{"path":"/directory","cause":"GET http://localhost:9/v1/addresses: connect: 127.0.0.1:9: Connection refused"}}
+{"ts":"2027-01-02T02:11:55.333958108Z","level":"error","kind":"event","target":"veinlet","msg":"render","fields":{"path":"/directory","status":503,"ms":0}}
+{"ts":"2027-01-02T02:11:55.33397323Z","level":"error","kind":"event","target":"veinlet","msg":"request","fields":{"path":"/directory","status":503,"ms":1}}
+```
+
+A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time of a streamed page ends when its last part was sent or the visitor left. Requests that Blood refuses before it knows their path have no line. `log.Filter.By` can drop events by level or target.
+
 ## The example
 
 An address list in `examples/addresses`:

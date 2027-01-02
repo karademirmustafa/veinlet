@@ -82,8 +82,10 @@ priv fn key(secret: std.crypto.SipKey, path: str) -> Key {
     Key { path: path.clone(), hash: secret.hash13(std.bytes.of_str(path)) }
 }
 
-priv fn load(path: str) -> std.Result<Kept, Kept> needs { Pages } {
+priv fn load(path: str) -> std.Result<Kept, Kept> needs { Pages, std.Log, std.sys.Clock } {
+    let start = std.sys.Clock.now()
     let page = Kept.from_response(Pages.render(path))
+    log_done("render", path, page.status, start)
     if page.status >= 500 { .Err(page) } else { .Ok(page) }
 }
 
@@ -106,7 +108,7 @@ priv struct Visit {
 }
 
 /// `has` tells whether the visitor already holds the copy with this ETag.
-priv fn visit(pages: cache.Loading<Key, Kept, Kept>, page: Key, now_ns: u64, has: str -> bool) -> Visit needs { Pages } {
+priv fn visit(pages: cache.Loading<Key, Kept, Kept>, page: Key, now_ns: u64, has: str -> bool) -> Visit needs { Pages, std.Log, std.sys.Clock } {
     let rendered = false
     let found = pages.get(page.clone(), now_ns, { k =>
         rendered = true
@@ -123,7 +125,7 @@ priv fn visit(pages: cache.Loading<Key, Kept, Kept>, page: Key, now_ns: u64, has
 }
 
 /// Renders a page now and replaces its copy, or returns false and leaves the copy when that fails.
-priv fn renew(pages: cache.Loading<Key, Kept, Kept>, page: Key, now: () -> u64) -> bool needs { Pages } {
+priv fn renew(pages: cache.Loading<Key, Kept, Kept>, page: Key, now: () -> u64) -> bool needs { Pages, std.Log, std.sys.Clock } {
     let .Ok(fresh) = load(page.path) else { return false }
     for _ in 0u64..3 {
         // This also drops a render that began before the change and has not ended yet.
@@ -141,21 +143,28 @@ priv fn may_renew(key: str, token: Option<str>) -> bool {
     !key.is_empty() && token is .Some(t) && std.crypto.ct_eq(std.bytes.of_str(t), std.bytes.of_str(key))
 }
 
-priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Known>, secret: std.crypto.SipKey, renew_key: str): http.WorkerHandler needs { Pages, std.sys.Clock } {
+priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Known>, secret: std.crypto.SipKey, renew_key: str): http.WorkerHandler needs { Pages, std.Log, std.sys.Clock } {
     // One at a time, so an older renewal never replaces a newer one.
     let turn: std.sync.Mutex<()> = std.sync.Mutex.new(())
-    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
+        let status: u16 = 200
+        defer log_done("request", path, status, meta.start_ns)
         let page = key(secret, path)
         if req.method() == .Post {
-            if !may_renew(renew_key, req.bearer()) { return .Reply(http.Response.status(401).with_header("WWW-Authenticate", "Bearer")) }
+            if !may_renew(renew_key, req.bearer()) {
+                status = 401
+                return .Reply(http.Response.status(401).with_header("WWW-Authenticate", "Bearer"))
+            }
             let renewed = turn.with { _ => renew(pages, page, { => std.sys.Clock.now() }) }
-            return .Reply(http.Response.status(if renewed { 204 } else { 502 }))
+            status = if renewed { 204 } else { 502 }
+            return .Reply(http.Response.status(status))
         }
         let v = visit(pages, page, std.sys.Clock.now(), { etag =>
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
         })
         known.with { k => known_update(k, page, v) }
+        status = v.reply.status
         .Reply(move v.reply)
     }
 }
@@ -177,7 +186,7 @@ priv fn known_update(k: Known, page: Key, v: Visit) {
 }
 
 /// Gives kept pages a worker of their own, so visitors who wait for a first render do not delay them.
-priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.Shared<Known>, secret: std.crypto.SipKey): http.WorkerLane needs { http.SseHub } {
+priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.Shared<Known>, secret: std.crypto.SipKey): http.WorkerLane needs { http.SseHub, std.Log, std.sys.Clock } {
     fn is_active() -> bool { true }
     fn is_closed() -> bool {
         provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.is_closed() }
@@ -197,7 +206,9 @@ priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.
     fn try_submit(reactor_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move body: http.CompletedBody) -> std.Result<(), (http.Overloaded, http.Request)> {
         let pool = if req.method() != .Post && known.with({ k => known_has(k, secret, req.path()) }) { kept.share() } else { first.share() }
         defer pool.release()
-        provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
+        let sent = provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
+        if sent is .Err((_, refused)) { log_done("request", std.text.from_utf8_lossy(refused.path()), 503, meta.start_ns) }
+        move sent
     }
     fn drain_into(reactor_id: u64, mut out: Vec<http.OffloadResult<http.Outcome>>) -> u64 {
         let n = provide { http.WorkerLane.FromPool(first) } { http.WorkerLane.drain_into(reactor_id, mut out) }
@@ -224,7 +235,7 @@ pub fn server_config(default_port: u16) -> http.ServerConfig needs { std.sys.Env
 /// Serves `http.App` until SIGINT or SIGTERM arrives. Pages render on worker threads, so a slow backend does
 /// not hold up routes without the `.Worker` plan.
 pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
-    needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Random, std.tasks.Tasks }
+    needs { http.App, Pages, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Random, std.tasks.Tasks, std.Log }
     fails { std.sys.IoError, http.RouteConflict, InvalidConfig }
 {
     let signals = std.sys.Signals.open([.Int, .Term])?

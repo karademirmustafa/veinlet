@@ -24,7 +24,7 @@ test "the first part leaves before the rest exists, and a long rest leaves in pi
     defer flights_release(move flights)
     flights.with { f =>
         assert begun(f, 1, "/slow") && begun(f, 2, "/left")
-        land(f, 2)
+        let _ = land(f, 2)
         let out = std.bytes.Bytes.new()
         assert next_part(f, 1, mut out) is .Wait && std.text.from_utf8_lossy(out.view_of()) == "first "
         assert next_part(f, 1, mut out) is .Wait && out.len() == 6
@@ -37,7 +37,7 @@ test "the first part leaves before the rest exists, and a long rest leaves in pi
         let pieces: u64 = 1
         while next_part(f, 1, mut out) is .More { pieces += 1 }
         assert pieces == 4 && out.view_of() == long_rest()[..]
-        land(f, 1)
+        let _ = land(f, 1)
         assert f.open.with { o => o.is_empty() }
     }
 }
@@ -62,7 +62,7 @@ test "a page that is useful without its data does not wait for a turn" {
         assert next_part(f, 1, mut out) is .Wait
         out.clear()
         assert next_part(f, 2, mut out) is .Done && std.text.from_utf8_lossy(out.view_of()) == "first other"
-        land(f, 1)
+        let _ = land(f, 1)
         f.jobs.close()
         provide { Slow } { finish_pages(f, { => () }) }
         assert !begun(f, 3, "/slow", other) // A thread is free again, and only the closed queue refuses.

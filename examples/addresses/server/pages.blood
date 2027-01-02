@@ -11,7 +11,7 @@ pub struct Links {
     pub wasm_url: str
 }
 
-pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.sys.Stdio } {
+pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log } {
     let without_list: Vec<u8> = home_rest(links, "")
 
     fn render(path: str) -> http.Response { directory(path, links.api_internal_url) }
@@ -53,4 +53,7 @@ priv fn fetch(api_url: str, total_ms: u64 = 2_000) -> Vec<address_contract.Addre
     reply.filter_status_ok()?.json<Vec<address_contract.Address>>()?
 }
 
-priv fn log_failure(e: http.ClientError) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("address_server: ${e.describe()}") }
+/// Veinlet logs the page itself. This tells why it has no list.
+priv fn log_failure(path: str, e: http.ClientError) needs { std.Log } {
+    std.Log.error("no list", [.Str("path", path), .Str("cause", e.describe())])
+}

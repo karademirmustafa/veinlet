@@ -17,6 +17,9 @@ pub struct Start {
 }
 
 priv struct Flight {
+    path: str
+    status: u16
+    start_ns: u64
     body: std.bytes.Bytes
     sent: u64 = 0
     finished: bool = false
@@ -76,26 +79,26 @@ priv fn zip_rest(first: Zipped, rest: [u8]) -> Vec<u8> {
 priv enum TakeOff { Full, Plain, Gzip }
 
 /// `.Full` when too many visitors wait already.
-priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzip: bool = false) -> TakeOff {
+priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzip: bool = false, start_ns: u64 = 0) -> TakeOff {
     if start.otherwise is .Some(rest) && f.loading.load(.SeqCst) >= streams {
         let body = std.bytes.Bytes.from_vec(start.first.clone())
         body.push_bytes(rest[..])
-        f.open.with { o => let _ = o.put(id, Flight { body: body.clone(), finished: true }) }
+        f.open.with { o => let _ = o.put(id, Flight { path: path.clone(), status: start.head.status, start_ns, body: body.clone(), finished: true }) }
         return .Plain
     }
     let zip = gzip && start.first.len() <= MAX_STORED
     let body = if zip { zip_first(start.first[..]) } else { std.bytes.Bytes.from_vec(start.first.clone()) }
     let zipped: Option<Zipped> = if zip { .Some(Zipped { crc: std.hash.crc32(start.first[..]), len: start.first.len() }) } else { .None }
-    f.open.with { o => let _ = o.put(id, Flight { body: body.clone() }) }
+    f.open.with { o => let _ = o.put(id, Flight { path: path.clone(), status: start.head.status, start_ns, body: body.clone() }) }
     let _ = f.loading.fetch_add(1, .SeqCst)
     if f.jobs.try_send(Job { id, path: path.clone(), zipped }) is .Ok(()) { return if zip { .Gzip } else { .Plain } }
     let _ = f.loading.fetch_sub(1, .SeqCst)
-    land(f, id)
+    let _ = land(f, id)
     .Full
 }
 
-priv fn land(f: Flights, id: u64) {
-    f.open.with { o => let _ = o.remove(id) }
+priv fn land(f: Flights, id: u64) -> Option<Flight> {
+    f.open.with { o => o.remove(id) }
 }
 
 /// What the visitor can have now. `.Wait` also sends it right away.
@@ -131,7 +134,7 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages } {
 }
 
 /// `http.Exchange.FromApp` plus the streamed pages.
-priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exchange needs { http.App, Pages } {
+priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exchange needs { http.App, Pages, std.Log, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -139,8 +142,12 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
             if Pages.begin(path) is .Some(start) {
                 let gzip = Pages.accepts_gzip(req)
                 // Blood sends only the head to a HEAD request, so there is nothing to load.
-                let taken: TakeOff = if req.method() == .Head { .Plain } else { flights.with { f => take_off(f, meta.request_id, path, start, streams, gzip) } }
-                if taken is .Full { return .Reply(http.Response.status(503).with_header("Retry-After", "1")) }
+                let taken: TakeOff = if req.method() == .Head { .Plain } else { flights.with { f => take_off(f, meta.request_id, path, start, streams, gzip, meta.start_ns) } }
+                if taken is .Full {
+                    log_done("request", path, 503, meta.start_ns)
+                    return .Reply(http.Response.status(503).with_header("Retry-After", "1"))
+                }
+                if req.method() == .Head { log_done("request", path, start.head.status, meta.start_ns) }
                 let head = start.head.clone()
                 let _ = try {
                     head.headers.append("Vary", "Accept-Encoding")?
@@ -149,7 +156,9 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
                 return .Pull { head, flight: http.FlightId.new(meta.request_id) }
             }
         }
-        .Reply(http.App.handle(mut req))
+        let reply = http.App.handle(mut req)
+        log_done("request", std.text.from_utf8_lossy(req.path()), reply.status, meta.start_ns)
+        .Reply(move reply)
     }
 
     fn pull(_meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
@@ -157,6 +166,6 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
     }
 
     fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
-        if streams > 0 { flights.with { f => land(f, meta.request_id) } }
+        if streams > 0 && flights.with({ f => land(f, meta.request_id) }) is .Some(f) { log_done("request", f.path, f.status, f.start_ns) }
     }
 }
