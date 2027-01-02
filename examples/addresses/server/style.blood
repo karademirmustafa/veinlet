@@ -7,7 +7,7 @@ priv const STYLE: str = "
 @media (prefers-color-scheme: dark) { :root { --page: #191617; --text: #eee8ea; --accent: #ff8fa0; --line: #474044 } }
 body { margin: 0; font: 1.0625rem/1.5 system-ui, sans-serif; background: var(--page); color: var(--text) }
 main { max-width: 34rem; margin: 0 auto; padding: 2rem 1rem }
-h1 { margin: 0 0 1.5rem; line-height: 1.2 }
+h1 { margin: 0 0 1.5rem; line-height: 1.2; overflow-wrap: anywhere }
 a { color: var(--accent) }
 form { display: grid; gap: 1rem; margin-bottom: 1rem }
 label { display: grid; gap: .25rem; font-weight: 600 }
