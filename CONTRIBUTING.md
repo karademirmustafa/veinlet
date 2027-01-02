@@ -2,7 +2,7 @@
 
 Veinlet is at the feasibility stage. Bug reports, reproducible measurements, documentation fixes and work on open issues are all useful now.
 
-**License** · Veinlet uses the [Apache License 2.0](LICENSE). Contributions are accepted under the same license.
+**License** · Veinlet uses the [MIT License](LICENSE). Contributions are accepted under the same license.
 
 **Conduct** · Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 

@@ -374,4 +374,4 @@ More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the s
 
 ## Contribute
 
-Read the [contribution guide](CONTRIBUTING.md). Coding agents start with [AGENTS.md](AGENTS.md). Veinlet is licensed under the [Apache License 2.0](LICENSE).
+Read the [contribution guide](CONTRIBUTING.md). Coding agents start with [AGENTS.md](AGENTS.md). Veinlet is licensed under the [MIT License](LICENSE).
