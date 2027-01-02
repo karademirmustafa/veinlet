@@ -1,5 +1,7 @@
 """Draw the pictures of the example in the README again, for light and dark pages on GitHub."""
 import base64
+import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -11,7 +13,8 @@ ADDRESSES = [("12 Harbour St", "Izmir"), ("4 Station Rd", "Ankara"), ("27 Garden
 
 
 def main(compiler):
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+    tmp = tempfile.mkdtemp()
+    try:
         build(compiler, tmp, "--dev")
         page_port, api_port = free_port(), free_port()
         origin = f"http://localhost:{page_port}"
@@ -37,7 +40,9 @@ def main(compiler):
             for process in running:
                 process.kill()
                 process.wait()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else "blood")
