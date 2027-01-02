@@ -45,7 +45,7 @@ COPY examples/static examples/static
 RUN blood run static_site.main && python3 examples/static/nginx.py target/site/_headers > /nginx.conf \
     && rm target/site/_headers target/site/.bw-manifest
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6 AS site
+FROM nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03 AS site
 COPY --from=build-site /nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build-site /src/target/site /usr/share/nginx/html
 

@@ -36,8 +36,13 @@ def main(origin):
     status, headers, _ = get(origin + style)
     both = {**wanted["/*"], **wanted["/assets/*"]}
     expect("headers of a file with a hash", (status, {name: headers[name] for name in both}), (200, both))
+    _, headers, _ = get(origin + style, **{"Accept-Encoding": "gzip"})
+    # Cloudflare's local server leaves `Vary` out.
+    if headers["Server"] == "nginx":
+        expect("a cache keeps compressed files apart", (headers["Content-Encoding"], headers["Vary"]), ("gzip", "Accept-Encoding"))
     status, headers, body = get(f"{origin}/assets/missing.css")
     expect("a missing file is not kept", (status, b"Not found" in body, "immutable" in (headers["Cache-Control"] or "")), (404, True, False))
+    expect("headers of a missing file", {name: headers[name] for name in wanted["/*"]}, wanted["/*"])
     print(f"{origin} sends the headers of the build")
 
 

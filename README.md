@@ -214,6 +214,21 @@ Over `https`, the page service checks the API's certificate and its host name, a
 
 `tls.awslc` links the C library AWS-LC, so its package needs `allow_ffi: true`, the first build downloads that library from `anoma.ly` with `curl`, and the package cannot be built for the browser. That is why the island and the page service are two packages.
 
+### Static pages
+
+`blood run static_site.main` writes `target/site` with a `_headers` file: security headers for everything, and a year in the browser's cache for files with a hash in their name. Cloudflare Pages and Netlify read that file, so there the folder is all you upload, for example with `npx wrangler pages deploy target/site`. Keep the `/404.html` page. Without one, Cloudflare Pages answers a missing file with the home page and lets browsers keep it for a year.
+
+Without such a host, serve the pages from a container. `examples/static/nginx.py` translates the same `_headers` file for nginx, so there is one place to change a header. It stops at a rule that it cannot translate:
+
+```sh
+docker build --target site -t address-site .
+docker run -p 8080:8080 address-site
+```
+
+CI compares the headers of both with the file, using Cloudflare's local server in place of its network. Netlify is not tested. nginx speaks plain HTTP here, so put your proxy for HTTPS in front of it.
+
+blood-web's rules include `Strict-Transport-Security` with `includeSubDomains`: whoever visits the site over HTTPS cannot open any of its subdomains over plain HTTP for a year. `site.header` in `site.blood` overrides it. The folder also holds `.bw-manifest`, a list of its files. Leave it out of the upload if a page must stay unlisted.
+
 ## Change it
 
 Paths are relative to `examples/addresses`.
@@ -239,19 +254,6 @@ Nothing is generated from the contract, because both sides already use its path 
 Consider it for an API whose errors need no details, or when a new Blood version keeps the error type on both sides.
 
 Old and new versions run side by side during a deployment. Only add optional fields and new errors to version 1 of the contract, and deploy the API first. An older page ignores a new field and shows a general message for an error it does not know. Both cases have a test. Anything else needs a version 2 path. Once version 1 is deployed, add the new path next to the old one, and remove the old one when no page uses it.
-
-### Static pages
-
-`blood run static_site.main` writes `target/site` with a `_headers` file: security headers for everything, and a year in the browser's cache for files with a hash in their name. Cloudflare Pages and Netlify read that file, so there the folder is all you upload, for example with `npx wrangler pages deploy target/site`. Keep the `/404.html` page. Without one, Cloudflare Pages answers a missing file with the home page and lets browsers keep it for a year.
-
-Without such a host, serve the pages from a container. `examples/static/nginx.py` translates the same `_headers` file for nginx, so there is one place to change a header:
-
-```sh
-docker build --target site -t address-site .
-docker run -p 8080:8080 address-site
-```
-
-CI compares the headers of both with the file, using Cloudflare's local server in place of its network. Netlify is not tested. nginx speaks plain HTTP here, so put your proxy for HTTPS in front of it.
 
 ## Check it
 
