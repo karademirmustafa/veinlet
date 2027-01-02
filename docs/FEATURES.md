@@ -42,7 +42,7 @@ Needed by most sites. These come first.
 | Images in several sizes | Yes | Yes | – | blood-web writes the HTML and Blood can resize; making the files is missing | VL-105 |
 | Own fonts that load early | Yes | Yes | – | blood-web | VL-106 |
 | Load the next page before the click | Yes | Yes | – | blood-web | VL-107 |
-| Redirects of old addresses | Yes | Yes | Yes | Tested | |
+| Redirects of old addresses | Yes | Yes | Yes | Missing | VL-108 |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Missing | VL-127 |
 | File upload | Yes | Guide | Yes | blood-web in the browser; no server side | VL-109 |
 | Browser tests in a new project | Guide | Guide | Yes | Missing in the template | VL-110 |

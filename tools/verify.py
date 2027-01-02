@@ -190,21 +190,6 @@ def save_form(port, body=b"street=2+Main+St&city=Ankara", site="same-origin"):
     return request(port, "POST", "/", body, "application/x-www-form-urlencoded", **{"Sec-Fetch-Site": site})
 
 
-def check_moved(port):
-    """Old addresses lead to the new ones, and what a visitor adds stays part of the path."""
-    city = urllib.parse.quote("İzmir <b>&")
-    for path, target in (("/list", "/directory"), ("/list?a=1&b=%0d%0a", "/directory?a=1&b=%0d%0a"), (f"/list/{city}", f"/directory/{city}"),
-                         ("/list/%0d%0aX-Bad:1", "/directory/%0d%0aX-Bad:1"), ("/list//example.com", "/directory//example.com")):
-        status, headers, _ = request(port, "GET", path)
-        expect(f"moved {path}", (status, headers["Location"], headers["X-Bad"], headers["Cache-Control"]), (308, target, None, "public, max-age=3600"))
-    status, headers, _ = request(port, "GET", "/map")
-    expect("moved for now", (status, headers["Location"], headers["Cache-Control"]), (307, "/cities", "no-store"))
-    expect("moved for a visitor with a copy", request(port, "GET", "/list", **{"If-None-Match": "*"})[0], 308)
-    expect("moved with a backslash", request(port, "GET", "/list/\\example.com")[0], 400)
-    expect("moved form", request(port, "POST", "/list")[0], 308)
-    expect_problem(port, "/listing", 404, "Page not found")
-
-
 def check_search(port, url):
     """Each page describes itself and names its one address, and the sitemap lists them all. `url` is what the service was told."""
     strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
@@ -677,7 +662,6 @@ def main(compiler):
             check_page(page_port, api_url, wasm.read_bytes())
             check_update(page_port, Path(tmp))
             check_store(Path(tmp))
-            check_moved(page_port)
             check_slow_api(page_port, api_port)
             check_slow_save(page_port, api_port)
             check_home(page_port, api_port)
