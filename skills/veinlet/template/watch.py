@@ -295,17 +295,52 @@ def main(compiler, project, port=8080):
 
 
 class Sample(BaseHTTPRequestHandler):
-    """Answers GET requests from a file with an answer for each path, read again each time."""
+    """Answers from a file with an answer for each path, read again each time. A POST adds to a list until this program ends."""
 
     def do_GET(self):
-        try:
-            answers = json.loads(self.server.file.read_text(encoding="utf-8"))
-            if not isinstance(answers, dict):
-                raise ValueError("It needs an object with an answer for each path.")
-            status, answer = (200, answers[self.path]) if self.path in answers else (404, None)
-        except (OSError, ValueError) as error:
-            print(f"{self.server.file.name}: {error}", flush=True)
-            status, answer = 500, None
+        self.answer(lambda found: (200, found))
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+
+        def add(found):
+            if not isinstance(found, list):
+                return 405, None
+            try:
+                sent = json.loads(body)
+            except ValueError:
+                sent = None
+            if not isinstance(sent, dict):
+                return 400, None
+            ids = [entry["id"] for entry in found if isinstance(entry, dict) and isinstance(entry.get("id"), int)]
+            new = {**sent, "id": max(ids) + 1} if ids else sent
+            self.server.added.setdefault(self.path, []).append(new)
+            return 201, new
+
+        self.answer(add)
+
+    def do_OPTIONS(self):
+        """A browser asks before it sends JSON to another origin."""
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST")
+        self.send_header("Access-Control-Allow-Headers", self.headers.get("Access-Control-Request-Headers", ""))
+        self.end_headers()
+
+    def answer(self, reply):
+        """Gives `reply` what the file and earlier saves have for the path."""
+        with self.server.turn:
+            try:
+                answers = json.loads(self.server.file.read_text(encoding="utf-8"))
+                if not isinstance(answers, dict):
+                    raise ValueError("It needs an object with an answer for each path.")
+                found = answers.get(self.path)
+                if isinstance(found, list):
+                    found = found + self.server.added.get(self.path, [])
+                status, answer = reply(found) if self.path in answers else (404, None)
+            except (OSError, ValueError) as error:
+                print(f"{self.server.file.name}: {error}", flush=True)
+                status, answer = 500, None
         body = json.dumps(answer).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -334,7 +369,7 @@ def sample(file, port):
         server = ThreadingHTTPServer(("127.0.0.1", port), Sample)
     except OSError as error:
         sys.exit(f"Port {port}: {error.strerror}")
-    server.file = file
+    server.file, server.added, server.turn = file, {}, threading.Lock()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"{file.name} answers at {url}. To use a backend, start it first or set API_URL, and run watch.py again.", flush=True)
 
