@@ -32,7 +32,8 @@ priv fn read_posts(folder: str) -> Vec<Post> needs { std.sys.Fs } fails { std.sy
 
 priv fn read_post(file: str, name: str, raw: str) -> Post fails { BadPost } {
     if name.is_empty() || web.docs.slug_of(name) != name { fail bad(file, 1, "Name it with small letters, digits and single hyphens.") }
-    let text = "${raw.replace("\r\n", "\n")}\n"
+    let text = raw.replace("\r\n", "\n")
+    if !text.ends_with("\n") { text.push("\n") }
     let (title, description, date) = ("", "", "")
     let (n, body) = (0u64, 0u64)
     for line in text.lines() {
@@ -163,7 +164,7 @@ test "a mistake names the file and the line" {
     for (text, line) in [
         ("", 1u64),
         ("Hello", 1),
-        ("---\ntitle: One\n", 3),
+        ("---\ntitle: One\n", 2),
         ("---\ntitle One\n---\n", 2),
         ("---\nauthor: Ada\n---\n", 2),
         ("---\ntitle: One\ntitle: Two\n---\n", 3),
