@@ -51,12 +51,12 @@ def main(compiler):
                     raise SystemExit("The open page did not reload")
                 time.sleep(0.02)
 
-        def note():
+        def wait_for_note(*parts):
             deadline = time.monotonic() + 10
-            while not (text := chrome.run("document.getElementById('veinlet-dev')?.textContent")):
-                expect("note about the tests", time.monotonic() < deadline, True)
+            while not all(part in (text := chrome.run("document.getElementById('veinlet-dev')?.textContent") or "") for part in parts):
+                if time.monotonic() > deadline:
+                    raise SystemExit(f"The page shows {text!r} instead of {parts}")
                 time.sleep(0.02)
-            return text
 
         dev = start()
         # A read from a hung Chrome would never end.
@@ -75,6 +75,7 @@ def main(compiler):
                  "pub fn check(a: NewAddress) -> Option<AddressError> {\n    if a.city == \"Atlantis\" { return .Some(.Closed) }\n")
             wait("waiting for a fix")
             expect("old API keeps running", add(8081, "Atlantis"), 201)
+            wait_for_note("The newest version did not build", "Closed")
             edit(page, "        .Duplicate =>", "        .Closed => \"Closed.\",\n        .Duplicate =>")
             wait("api and page: tested and running")
             expect("new rule in the API", add(8081, "Atlantis"), 422)
@@ -90,19 +91,23 @@ def main(compiler):
             directory.write_text(directory.read_text().replace('"Directory"', '"All addresses"') + '\n@timeout(ms: 500) test "added later" { assert "new" == "old" }\n')
             wait("waiting for a fix")
             chrome.wait_for("All addresses")
-            expect("failed test on the page", "added later" in note(), True)
+            wait_for_note("The tests of this version failed.", "added later")
             edit(directory, "namespace address_server", "namespace address_server\n)")
             wait("waiting for a fix")
-            expect("failed test after a failed build", "added later" in note(), True)
+            wait_for_note("The newest version did not build", "unmatched closing delimiter")
             chrome.run("window.old = true")
             directory.write_text(directory.read_text().replace("namespace address_server\n)", "namespace address_server").replace('"new" ==', '"old" =='))
             wait("page: tested and running")
             reloaded()
             chrome.wait_for("All addresses")
-            expect("no failed test on the page", chrome.run("!!document.getElementById('veinlet-dev')"), False)
+            expect("no failure on the page", chrome.run("!!document.getElementById('veinlet-dev')"), False)
             chrome.run("window.old = true")
             stop()
+            edit(directory, "namespace address_server", "namespace address_server\n)")
             dev = start()
+            wait("waiting for a fix")
+            wait_for_note("The newest version did not build")  # Also before anything was built.
+            edit(directory, "namespace address_server\n)", "namespace address_server")
             wait("api and page: tested and running")
             reloaded()
             chrome.wait_for("All addresses")
