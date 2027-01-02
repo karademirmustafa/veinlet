@@ -221,8 +221,8 @@ Lock {
       name: "web.docs"
       url: "https://github.com/anomalyco/blood-web.git"
       version: "0.1.0"
-      commit: "82f253588b2507700c68ff769baf4e6ac2604cb1"
-      hash: "blake3:838471bdbcd72d9a63cb9f0a99bcf4433b7f7b689edb41ce3f49017327954df8"
+      commit: "0b4820770c07a131d49128dc3cd8c3894ae253cb"
+      hash: "blake3:ed14dfdb795e7f4d81fb5af1291c978d10357b71502c62c1af2a819a61f66843"
       path: "pkg/web/docs"
       deps: ["md", "syntax", "web"]
     }
