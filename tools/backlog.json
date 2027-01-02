@@ -54,5 +54,11 @@
 ["VL-053", "Try the form with real screen readers", "NVDA or VoiceOver reads the labels, errors and results of the example. Record what was heard and fix what was wrong."],
 ["VL-054", "Style the example with its own stylesheet", "The page is readable on a phone and in dark mode. The stylesheet has an address with its hash and passes the content security policy."],
 ["VL-055", "Test a stop while many streamed pages wait", "The service stops within the time a container gets, with a silent API and a full queue, and no visitor sees half a page without an explanation."],
-["VL-056", "Change an address", "A visitor can change an address. When two people change the same one, the second learns of it instead of overwriting the first."]
+["VL-056", "Change an address", "A visitor can change an address. When two people change the same one, the second learns of it instead of overwriting the first."],
+["VL-057", "Show a change before its tests finish", "The open page shows a change as soon as it is built, and says when a test fails afterwards. Record the time next to the 1.5 s of docs/DEV-LOOP.md."],
+["VL-058", "Keep the scroll position after a reload during development", "After a save, the page opens at the place where the developer was, also on a long list. Today only text in fields stays."],
+["VL-059", "Run the README's container commands in CI", "The commands under \"Deploy it\" run as written. An address saved through the API's container appears on the page of the other one."],
+["VL-060", "Log why a database statement failed", "The log names the failed SQL statement, without its values, and the cause. Today a missing table only shows as `Error.Usage`."],
+["VL-061", "Describe the contract in JSON from its types", "The examples in docs/CONTRACT.md come from the contract's own types, so a changed field or error cannot leave them behind."],
+["VL-062", "Put two islands on one page", "Two interactive parts of a page react independently. Record what the second one adds to the download and the start, or why one island is better."]
 ]
