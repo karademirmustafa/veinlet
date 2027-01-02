@@ -1,0 +1,8 @@
+---
+import List from "../../shared/List";
+import Layout from "../Layout.astro";
+import { load } from "../load";
+---
+<Layout title="Directory" description="Every saved address.">
+  <List addresses={await load()} />
+</Layout>
