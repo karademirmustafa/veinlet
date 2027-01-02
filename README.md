@@ -176,7 +176,21 @@ That command needs Node.js 22.20 or newer. Without it, copy `skills/veinlet` int
 
 ## Deploy it
 
-Each service is one image:
+The page and the API behind one https address, on one machine with Docker:
+
+```sh
+docker compose up --build
+```
+
+Open <https://localhost>. The browser warns, because Caddy signs that certificate itself. For a public address, point its name at the machine and open ports 80 and 443. Caddy then gets a real certificate. Anyone who finds the address can add entries, because the example has no sign-in:
+
+```sh
+SITE=addresses.example.com docker compose up --build -d
+```
+
+`compose.yaml` holds the settings of both services, and `Caddyfile` sends `/v1/*` to the API and the rest to the page. Nothing else needs a setting: streamed pages keep arriving in parts, and the headers and compression of the page service pass through. Another proxy has to do the same. The page service sends `X-Accel-Buffering: no` with streamed pages, which nginx follows, but only Caddy is tested. Each service can still be built, replaced and moved on its own.
+
+Without the proxy, each service is one image:
 
 ```sh
 docker build --target api -t address-api .
@@ -265,7 +279,7 @@ python3 tools/test_backends.py .blood-toolchain/blood
 python3 tools/test_update.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
