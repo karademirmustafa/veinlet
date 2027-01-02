@@ -14,6 +14,8 @@ Vite and Next.js are about 45 to 65 times faster, and it feels immediate. They s
 
 `dev.py` shows a page as soon as it is built, and says on the page when a test fails afterwards. An agent waits for the line `tested and running` instead. Waiting for the tests first, and looking for changes five times per second instead of twenty, took 1.78 s (1.62 to 1.92) in the same hour. For trying out colors and distances by eye, it is still slow. Most of the time goes to the build of the page service, about 0.9 s, and to its start, about 0.26 s, in which it compresses the large WebAssembly file of a development build.
 
+A small project shows a change sooner. In a new one from `new.sh`, the server had a changed button 0.65 s after the save, without the time of the browser (median of 10 saves, 0.63 to 1.33 s).
+
 ## Repeat it
 
 `tools/save_time.py` works with any development server whose page has a form with two text fields and a button. It needs Chrome. It opens the page, types into the form, and then changes the button's text in the file ten times. Veinlet reloads the page, so the last argument makes it wait until the form reacts. The other two replace the form while it runs:

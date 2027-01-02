@@ -26,6 +26,37 @@ def publish(folder):
     run("git", "-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "-qm", "test", cwd=folder)
 
 
+def check_watch(project, compiler):
+    """The page follows a save, and the program ends with its server."""
+    port = free_port()
+    watch = subprocess.Popen([sys.executable, "watch.py"], cwd=project, text=True, stdout=subprocess.PIPE,
+                             env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "PORT": str(port)})
+
+    def wait(text):
+        for line in watch.stdout:
+            print(line, end="", file=sys.stderr)
+            if text in line:
+                return
+        raise SystemExit(f"watch.py ended before: {text}")
+
+    try:
+        wait("page: tested and running")
+        expect("reload script", b"/__dev/reload.js" in request(port, "GET", "/")[2], True)
+        main = project / "site/main.blood"
+        main.write_text(main.read_text().replace('v.text("Home")', 'v.text("Changed")'))
+        wait("page: tested and running")
+        expect("changed page", b"<h1>Changed</h1>" in request(port, "GET", "/")[2], True)
+        stop(watch)
+    finally:
+        watch.kill()
+    for used in (port, port + 2):
+        try:
+            request(used, "GET", "/healthz")
+        except ConnectionRefusedError:
+            continue
+        raise SystemExit(f"Port {used} is still in use")
+
+
 def main(compiler):
     version = json.loads((ROOT / "tools/toolchain.json").read_text())["version"]
     expect("pinned compiler", re.findall(r'toolchain: "(.+?)"', (SKILL / "template/workspace.blood").read_text()), [version])
@@ -63,6 +94,7 @@ def main(compiler):
             stop(server)
         finally:
             server.kill()
+        check_watch(project, compiler)
     print("The skill's template works as a project of its own")
 
 

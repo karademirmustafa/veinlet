@@ -12,7 +12,7 @@ Python 3.9 or newer, no packages to install. Run from the repository root:
 git config core.hooksPath .githooks   # once per clone: check every commit
 python3 tools/toolchain.py install .blood-toolchain   # once: the pinned compiler
 python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real requests
-python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py, needs Chrome
+python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py or watch.py, needs Chrome
 python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills/ or veinlet
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
 python3 tools/test_backends.py .blood-toolchain/blood # after a change to another backend in examples/, the contract or the pages

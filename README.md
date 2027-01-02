@@ -169,7 +169,7 @@ python3 tools/dev.py .blood-toolchain/blood
 
 Open <http://localhost:8080>. After each save, `dev.py` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If one fails, `dev.py` prints the error and open pages show it at the bottom. If a build fails, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
-On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 1.3 s after the save, and its tests ended about 0.2 s later. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
+On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 1.3 s after the save, and its tests ended about 0.2 s later. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` runs the `watch.py` that a [new project](#start-your-own-project) gets, with the folders of the example. It keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
 
 ## Start your own project
 
@@ -180,7 +180,13 @@ git clone --depth 1 https://github.com/karademirmustafa/veinlet.git
 sh veinlet/skills/veinlet/new.sh my-site
 ```
 
-`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it and requests its pages. `sh check.sh` in the project does the same after a change. The project gets Veinlet at a fixed commit and does not need the clone.
+`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it and requests its pages. Then, in `my-site`:
+
+```sh
+python3 watch.py
+```
+
+Open <http://localhost:8080> and change a file: the page follows each save, after about 0.7 s on a 4-core Linux container, and shows a test that fails. This needs Python 3.9 or newer. Until a backend answers at `API_URL`, `http://localhost:8081` by default, the page says that its items did not load. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ## Use it with a coding agent
 

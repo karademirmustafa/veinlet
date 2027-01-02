@@ -20,12 +20,14 @@ One command copies the [template](template) next to this file, then checks, test
 
 ```sh
 sh <this skill>/new.sh my-site
-cd my-site && ./target/server
+cd my-site && python3 watch.py
 ```
 
 Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. Without a backend the page says that the items did not load. `API_URL` names the backend, `http://localhost:8081` by default. It must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
 
-Run `sh check.sh` in the project after each change, and start the server again. Commit `package.lock`. `BLOOD` names another compiler than `blood`. `PORT` changes the server's port, `CHECK_PORT` the one that `check.sh` uses. Only this machine can connect unless you pass `--public`.
+`watch.py` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It needs Python 3.9. Run `sh check.sh` when you are done: it also checks the style, builds the optimized `target/server` and requests its pages.
+
+Commit `package.lock`. `BLOOD` names another compiler than `blood`. `PORT` changes the port of the server and of `watch.py`, which also uses the second port after it. `CHECK_PORT` changes the one that `check.sh` uses. Only this machine can connect unless you pass `--public` to the server.
 
 ## Choose how a page is rendered
 

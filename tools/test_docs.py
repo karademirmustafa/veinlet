@@ -56,7 +56,9 @@ def stale(root, files):
         for block in re.findall(r"^ *```(?:sh|bash|shell) *\n(.*?)^ *```", (root / file).read_text(encoding="utf-8"), re.M | re.S):
             for line in re.sub(r" +#.*", "", block.replace("\\\n", " ")).splitlines():
                 for script, options in re.findall(r"python3 ([^\s;&|]+\.py)([^;&|]*)", line):
-                    code = (root / script).read_text() if (root / script).exists() else ""
+                    # A new project has the files of the template.
+                    found = [p / script for p in (root, root / "skills/veinlet/template") if (p / script).exists()]
+                    code = found[0].read_text() if found else ""
                     if not code:
                         yield f"{file}: {script} does not exist"
                     yield from (f"{file}: {script} has no {o}" for o in re.findall(r"--[\w-]+", options) if code and f'"{o}"' not in code)

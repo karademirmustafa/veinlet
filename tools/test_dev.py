@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from dev import update
+from dev import PROJECT, watch
 from test_browser import FILL, SUBMIT, Chrome, find_chrome
 from verify import ROOT, expect, request
 
@@ -22,7 +22,7 @@ def edit(path, old, new):
 
 def main(compiler):
     binary = find_chrome()
-    expect("tests that fail without a word", update("/usr/bin/false", [], {}, lambda: None), "The compiler ended with 1.")
+    expect("tests that fail without a word", watch.update("/usr/bin/false", PROJECT, [], {}, lambda: None), "The compiler ended with 1.")
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(shutil.copytree(ROOT, Path(tmp, "web"), ignore=shutil.ignore_patterns("target", "*.db*", ".git", ".blood-toolchain")))
         chrome, profile = None, tempfile.mkdtemp()
