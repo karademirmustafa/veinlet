@@ -167,7 +167,7 @@ python3 tools/toolchain.py install .blood-toolchain
 python3 tools/dev.py .blood-toolchain/blood
 ```
 
-Open <http://localhost:8080>. After each save, `dev.py` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If one fails, `dev.py` prints the error and open pages show it at the bottom. If a build fails, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
+Open <http://localhost:8080>. After each save, `dev.py` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If a build or a test fails, `dev.py` prints the error and open pages show it at the bottom. After a failed build, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
 On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 0.8 s after the save, and its tests ended about 0.3 s later. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` runs the `watch.py` that a [new project](#start-your-own-project) gets, with the folders of the example. It keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
 
@@ -186,7 +186,7 @@ sh veinlet/skills/veinlet/new.sh my-site
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows a test that fails. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ## Use it with a coding agent
 
