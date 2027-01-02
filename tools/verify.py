@@ -138,8 +138,8 @@ def check_store(folder):
                 expect(f"no file {name!r}", (status >= 400, "immutable" in (headers["Cache-Control"] or "")), (True, False))
             status, headers, data = request(port, "GET", "/assets/blood-boot.000000000000.js")
             expect("script of another version", (status, headers.get_content_type(), data), (200, "text/javascript", b"x"))
-            older = [request(port, "GET", f"/assets/{file.name}") for file in store.glob("older.*.jpg")]
-            expect("pictures of another version", [(status, headers.get_content_type(), "immutable" in headers["Cache-Control"]) for status, headers, _ in older], [(200, "image/jpeg", True)] * 3)
+            older = [request(port, "GET", f"/assets/{file.name}") for file in sorted(store.glob("older.*"), key=lambda file: file.suffix)]
+            expect("pictures and font of another version", [(status, headers.get_content_type(), "immutable" in headers["Cache-Control"]) for status, headers, _ in older], [(200, "image/jpeg", True)] * 3 + [(200, "font/woff2", True)])
         stop(running[0])
         # Root may write anywhere, so this shows something only for other users.
         store.chmod(0o555)

@@ -3,7 +3,7 @@
 namespace address_server
 
 /// The style of the heading, which has a font of its own. Until the file is there, the browser shows Arial, stretched to the same width and height,
-/// so nothing moves. The numbers are for this font: README, "Use a font of your own".
+/// so nothing moves. Android has no Arial and shows its own font. The numbers are for this font: README, "Use a font of your own".
 priv fn heading_font(url: str) -> str {
     "
 @font-face { font-family: Figtree; font-weight: 700; font-display: swap; src: url($url) format(\"woff2\") }

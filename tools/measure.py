@@ -71,11 +71,11 @@ def visit_cities(chrome, url, *blocked):
     chrome.send("Page.enable")
     chrome.send("Page.addScriptToEvaluateOnNewDocument", source="""window.moved = 0;
 new PerformanceObserver(l => l.getEntries().forEach(e => moved += e.value)).observe({ type: 'layout-shift', buffered: true });
-new PerformanceObserver(l => l.getEntries().forEach(e => window.largest = e.startTime)).observe({ type: 'largest-contentful-paint', buffered: true });
-document.fonts.ready.then(() => window.font = performance.now())""")
+new PerformanceObserver(l => l.getEntries().forEach(e => window.largest = e.startTime)).observe({ type: 'largest-contentful-paint', buffered: true })""")
     chrome.send("Page.navigate", url=url)
     chrome.wait_until("document.readyState === 'complete' && window.largest && document.fonts.status === 'loaded'")
     time.sleep(0.3)
+    expect("own font", chrome.run("[...document.fonts][0].status"), "error" if blocked else "loaded")
     result = json.loads(chrome.run("""JSON.stringify({ first_ms: performance.getEntriesByName('first-contentful-paint')[0].startTime, picture_ms: largest,
   font_ms: performance.getEntriesByType('resource').find(e => e.name.includes('figtree'))?.responseEnd ?? 0, moved })"""))
     chrome.send("Page.close")

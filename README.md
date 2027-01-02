@@ -99,7 +99,7 @@ Each visit asks the API. When only a few values make sense, give each one a kept
 
 Start with the fonts of the visitor's system, as every page of the example but one does. They cost nothing and are there at once. A font of your own is worth it when it carries your brand, and then often in the headings alone.
 
-The heading of `/cities` uses Figtree, from a file of 11 KB. Measured by `tools/measure.py` with an empty cache on a connection with 150 ms and 1.6 Mbit/s, median of 5 visits in Chrome. The first row is the same page with the file blocked:
+The heading of `/cities` uses Figtree, from a file of 11 KB. Measured by `tools/measure.py` with an empty cache on a connection with 150 ms and 1.6 Mbit/s, median of 5 visits in Chrome. The first row is the same page with the file blocked, and for the last one we added `preload_fonts` to `cities_head`:
 
 | `/cities` | Text is there | Font is there | Picture is there | Moves |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ To add one, follow `heading_font` in `server/cities.blood`:
 1. Take a WOFF2 file with only the characters and the weight you need, and keep its license next to it. A Turkish text needs `latin-ext` as well: give that file an `@font-face` of its own with a `unicode-range`, and only pages with such letters load it.
 2. Read it with `veinlet.Asset.read`, which gives it an address with its hash, so browsers keep it for good. Answer for it in `handle`, and add it to the store.
 3. Leave it out of `preload_fonts` while the style is part of the HTML. The browser finds the file early enough, and with `preload_fonts` Chrome waits up to 0.1 s for it before it shows any text.
-4. Name a font of the system that looks the same size until the file is there, so that no line breaks anew. `size-adjust` is the width of a text in your font divided by its width in Arial, in the same weight. `ascent-override` and `descent-override` are the values of your font file divided by that number. `tools/test_browser.py` compares the heading before and after.
+4. Name a font of the system that looks the same size until the file is there, so that no line breaks anew. `size-adjust` is the width of a text such as "The quick brown fox jumps over the lazy dog" in your font divided by its width in Arial, in the same weight. `ascent-override` and `descent-override` are the values of your font file divided by that number. `tools/test_browser.py` compares that text before and after. Android has no Arial: there the heading shows in the system's font at its own width first, and a long one can break anew.
 
 ## One rule for many pages
 
