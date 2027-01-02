@@ -52,11 +52,12 @@ def main(compiler, oha):
         for n in range(ADDRESSES):
             expect("add", request(api_port, "POST", "/v1/addresses", {"street": f"{n} Main St", "city": "Ankara"})[0], 201)
         home = request(page_port, "GET", "/")[2].decode()
+        with_list = len(request(page_port, "GET", "/", **{"Accept-Encoding": "gzip"})[2])
         paths = {"with_list": "/", "kept": "/directory", "file": re.search(r"/assets/page\.\w+\.wasm", home)[0]}
 
         def share(result):
-            """Percent of the home pages that had the list. The others were sent while all threads were busy."""
-            return 100 * (result["summary"]["sizePerRequest"] - without_list) / (len(home.encode()) - without_list)
+            """Percent of the home pages that had the list. The others were sent while all threads were busy, and not compressed."""
+            return 100 * (result["summary"]["sizePerRequest"] - without_list) / (with_list - without_list)
 
         memory = {"start": megabytes(page.pid, "VmRSS")}
         most, p99, lists = {name: [] for name in paths}, {name: [] for name in paths}, {"most": [], "steady": []}

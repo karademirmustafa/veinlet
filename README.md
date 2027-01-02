@@ -51,10 +51,11 @@ To add such a page:
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
 3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded.
+4. Let `accepts_gzip` return `web.http.accepts_gzip(req)` to send the rest compressed. The first part stays as it is, because it leaves before there is anything else to compress.
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
 
-Like a kept page, it depends on its path alone. Unlike one, it asks the backend for every visit, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page, and the HTML is not compressed.
+Like a kept page, it depends on its path alone. Unlike one, it asks the backend for every visit, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
 
 ## Update a page
 
@@ -184,7 +185,7 @@ When the browser loaded the list itself, it showed after 0.94 s on a first visit
 
 The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit.
 
-The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run of 3 visits, the HTML takes 13 KB, the list shows after 0.21 s, and the form of a next visit reacts after 0.25 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
+The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run, the HTML takes 3 KB and the list shows after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
 ### Under load
 
@@ -196,13 +197,13 @@ It sends requests to a release build of the page service with [oha](https://gith
 
 | Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|
-| `/` with 100 addresses, asks the API for each request | 15,700 (12,700 to 15,800) | 2.31 ms (2.02 to 2.42) |
-| `/directory` with 100 addresses, kept | 47,500 (45,200 to 48,700) | 0.83 ms (0.81 to 0.93) |
-| The WebAssembly file, 69 KB compressed | 27,000 (25,000 to 30,200) | 0.70 ms (0.66 to 0.71) |
+| `/` with 100 addresses, asks the API for each request | 17,000 (16,800 to 19,100) | 2.28 ms (2.04 to 2.30) |
+| `/directory` with 100 addresses, kept | 49,300 (46,600 to 50,100) | 0.80 ms (0.79 to 0.85) |
+| The WebAssembly file, 69 KB compressed | 31,100 (27,200 to 31,300) | 0.64 ms (0.55 to 0.71) |
 
-At 2,000 per second every `/` had its list. As fast as possible, 36% had it (32 to 38%), and the others were sent without it because all threads were busy. The service used 6.8 MB of memory after the start and 8.0 MB at most over all three, with one kept page.
+At 2,000 per second every `/` had its list. As fast as possible, 27% had it (24 to 27%), and the others were sent without it because all threads were busy. The service used 7.2 MB of memory after the start and 11.2 MB at most over all three, with one kept page.
 
-The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 15 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
+The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
 
 ## Known gaps
 
