@@ -542,7 +542,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 85 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML, 1 KB rules for links |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 84 KB: 63 KB WebAssembly, 17 KB scripts, 3 KB HTML, 1 KB rules for links |
 | Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
@@ -585,7 +585,7 @@ On this connection, a first visit spends most of its time on the download, and t
 
 ### What the WebAssembly file contains
 
-Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`, before an update of blood-web that made the form 0.7 KB larger:
+Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`, before updates of blood-web that made the form 4 KB smaller:
 
 | Island | Size | With gzip |
 |---|---|---|
