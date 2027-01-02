@@ -1,4 +1,4 @@
-"""Check dev.py on a copy: a broken contract change, its fix in the page, an open page that follows, and a clean stop."""
+"""Check dev.py on a copy: a broken contract change, its fix in the page, an open page that follows and names a failed test, and a clean stop."""
 import json
 import os
 import shutil
@@ -9,6 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from dev import update
 from test_browser import FILL, SUBMIT, Chrome, find_chrome
 from verify import ROOT, expect, request
 
@@ -21,6 +22,7 @@ def edit(path, old, new):
 
 def main(compiler):
     binary = find_chrome()
+    expect("tests that fail without a word", update("/usr/bin/false", [], {}, lambda: None), "The compiler ended with 1.")
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(shutil.copytree(ROOT, Path(tmp, "web"), ignore=shutil.ignore_patterns("target", "*.db*", ".git", ".blood-toolchain")))
         chrome, profile = None, tempfile.mkdtemp()
@@ -48,6 +50,13 @@ def main(compiler):
                 if time.monotonic() > deadline:
                     raise SystemExit("The open page did not reload")
                 time.sleep(0.02)
+
+        def note():
+            deadline = time.monotonic() + 10
+            while not (text := chrome.run("document.getElementById('veinlet-dev')?.textContent")):
+                expect("note about the tests", time.monotonic() < deadline, True)
+                time.sleep(0.02)
+            return text
 
         dev = start()
         # A read from a hung Chrome would never end.
@@ -80,9 +89,17 @@ def main(compiler):
             directory = copy / "examples/addresses/server/directory.blood"
             directory.write_text(directory.read_text().replace('"Directory"', '"All addresses"') + '\n@timeout(ms: 500) test "added later" { assert "new" == "old" }\n')
             wait("waiting for a fix")
-            edit(directory, '"new" ==', '"old" ==')
-            wait("page: tested and running")
             chrome.wait_for("All addresses")
+            expect("failed test on the page", "added later" in note(), True)
+            edit(directory, "namespace address_server", "namespace address_server\n)")
+            wait("waiting for a fix")
+            expect("failed test after a failed build", "added later" in note(), True)
+            chrome.run("window.old = true")
+            directory.write_text(directory.read_text().replace("namespace address_server\n)", "namespace address_server").replace('"new" ==', '"old" =='))
+            wait("page: tested and running")
+            reloaded()
+            chrome.wait_for("All addresses")
+            expect("no failed test on the page", chrome.run("!!document.getElementById('veinlet-dev')"), False)
             chrome.run("window.old = true")
             stop()
             dev = start()
