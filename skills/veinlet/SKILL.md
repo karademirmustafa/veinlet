@@ -67,4 +67,4 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 ## Finish
 
-Run `sh check.sh`, or `blood check`, `blood lint` and `blood test` in a project without it. Start the server and request each changed page. Test an island with `web.TestApp`, as in `items.blood`. For a container, adapt the `page` stages of the [Dockerfile](https://github.com/karademirmustafa/veinlet/blob/main/Dockerfile). `blood pkg update` moves to the newest Veinlet: read what changed first.
+Run `sh check.sh`, or `blood check`, `blood lint` and `blood test` in a project without it. Start the server and request each changed page. Test an island with `web.TestApp`, as in `items.blood`. For a container, `docker build -t my-site .` uses the `Dockerfile` of the project, and `API_URL` names the backend as the browser reaches it when the container starts. `blood pkg update` moves to the newest Veinlet: read what changed first.
