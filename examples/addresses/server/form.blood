@@ -28,14 +28,3 @@ priv fn not_saved(status: u16, why: str) -> http.Response {
 priv fn unknown() -> http.Response {
     problem_page(503, "The address may not be saved", "The service gave no clear answer. Look at the list before you try again.")
 }
-
-priv fn problem_page(status: u16, title: str, text: str) -> http.Response {
-    let page = web.page_bytes(head(title)) { v =>
-        v.main { v =>
-            v.h1 { v => v.text(title) }
-            v.p { v => v.text(text) }
-            v.p { v => v.link("/") { v => v.text("Show the form and the list") } }
-        }
-    }
-    web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", static_csp())
-}

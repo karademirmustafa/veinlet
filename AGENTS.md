@@ -20,6 +20,7 @@ python3 tools/test_update.py .blood-toolchain/blood   # after a change to how th
 python3 tools/test_static.py http://localhost:8080     # after a change to examples/static, with its container running
 python3 tools/test_proxy.py                           # after a change to compose.yaml or Caddyfile, with a fresh `docker compose up`
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
+python3 tools/picture.py .blood-toolchain/blood       # after a change to the look of the example, needs Chrome
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files
 python3 tools/backlog.py --self-test                    # after a change to the task list

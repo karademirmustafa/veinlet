@@ -6,6 +6,20 @@ Web pages in Blood for any backend that speaks HTTP. The page and the backend ar
 
 Veinlet builds on [blood-web](https://github.com/anomalyco/blood-web), the Blood team's own experimental web framework, pinned to one commit. Nothing from it is copied or rewritten here. [Blood Boot](https://github.com/karademirmustafa/blood-boot) explores the backend side of the same idea. Neither project needs the other.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/example-dark.png">
+  <img src="docs/example-light.png" width="420" alt="The example: a form with a street and a city, and three saved addresses below it">
+</picture>
+
+See this example run, with Git and Docker:
+
+```sh
+git clone --depth 1 https://github.com/karademirmustafa/veinlet.git && cd veinlet
+docker compose up --build
+```
+
+Open <https://localhost>. The browser warns, because the certificate [is made on your machine](#deploy-it). Or [start your own project](#start-your-own-project).
+
 ## Rendering modes
 
 | Mode | Status |
@@ -24,7 +38,7 @@ The example's `/directory` page, and one page per city such as `/directory/Ankar
 
 To add such a page:
 
-1. Render it in a `veinlet.Pages` layer, as in `server/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page.
+1. Render it in a `veinlet.Pages` layer, as in `server/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page. Veinlet tells browsers and CDNs not to keep a page with status 400 or more. `problem_page` in `server/pages.blood` gives both the look of the site and a way back to the start. `server/server.blood` uses it for an address that does not exist, and there `problem_page` itself forbids keeping it.
 2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?`. Each path is a page of its own. Blood's router refuses a value that contains a slash or ends in a dot or a space.
 3. Start the server with `veinlet.serve(veinlet.server_config(8080)?)`. It reads `PORT` and `--public`, and stops cleanly on SIGINT and SIGTERM.
 

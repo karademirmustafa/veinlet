@@ -150,6 +150,14 @@ def expect_style(headers, page, island=False):
     expect("style is allowed", (policy, len(headers.get_all("Content-Security-Policy"))), (wanted, 1))
 
 
+def expect_problem(port, path, status, title):
+    """An error page that leads back to the start and that nobody keeps."""
+    found, headers, page = request(port, "GET", path)
+    expect(f"error page of {path}", (found, headers.get_content_type(), f"<h1>{title}</h1>".encode() in page, b'href="/"' in page, "no-store" in headers["Cache-Control"]),
+           (status, "text/html", True, True, True))
+    expect_style(headers, page)
+
+
 def check_page(port, api_url, wasm):
     status, headers, page = request(port, "GET", "/")
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
@@ -185,6 +193,7 @@ def check_slow_api(port, api_port):
             expect("still waiting", waiting.done(), False)
         # The closed socket ends the wait.
         expect("directory without a copy", waiting.result()[0], 503)
+    expect_problem(port, "/directory", 503, "Not available")
 
 
 def check_slow_save(port, api_port):
@@ -478,7 +487,12 @@ def check_directory(port, api, api_port, page):
         expect(f"directory of {city}", (status, b"<title>Izmir</title>" in body, b"1 Main St, Izmir" in body, b"Ankara" in body),
                (200, True, True, False))
     strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
-    expect("unknown city", request(port, "GET", strange)[0], 404)
+    expect_problem(port, strange, 404, "No addresses in İzmir &lt;b&gt;&amp;")
+    expect_problem(port, "/nope", 404, "Page not found")
+    status, headers, body = request(port, "HEAD", "/nope")
+    expect("only the head", (status, headers.get_content_type(), body), (404, "text/html", b""))
+    status, headers, _ = request(port, "DELETE", "/directory")
+    expect("another method", (status, headers["Allow"] is not None), (405, True))
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "İzmir <b>&"})[0], 201)
     wait_for("<title>İzmir &lt;b&gt;&amp;</title>".encode(), strange)
     expect("markup in a city", b"<b>" in request(port, "GET", strange)[2], False)
