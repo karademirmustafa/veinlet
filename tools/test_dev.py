@@ -78,9 +78,9 @@ def main(compiler):
             chrome.open("http://localhost:8080/directory")
             chrome.wait_for("Directory")
             directory = copy / "examples/addresses/server/directory.blood"
-            directory.write_text(directory.read_text().replace('"Directory"', '"All addresses"') + '\ntest "added later" {\n    assert false\n}\n')
+            directory.write_text(directory.read_text().replace('"Directory"', '"All addresses"') + '\n@timeout(ms: 500) test "added later" { assert "new" == "old" }\n')
             wait("waiting for a fix")
-            edit(directory, "assert false", "assert true")
+            edit(directory, '"new" ==', '"old" ==')
             wait("page: tested and running")
             chrome.wait_for("All addresses")
             chrome.run("window.old = true")

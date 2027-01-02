@@ -130,7 +130,7 @@ class Proxy(BaseHTTPRequestHandler):
 
 def snapshot():
     seen = {}
-    for path in [*ROOT.glob("veinlet/[!.]*.blood"), *ROOT.glob("examples/addresses/*/[!.]*.blood")]:
+    for path in [*ROOT.glob("veinlet/**/[!.]*.blood"), *ROOT.glob("examples/addresses/**/[!.]*.blood")]:
         try:
             seen[path] = path.stat().st_mtime_ns
         except FileNotFoundError:  # An editor is replacing it.
@@ -139,8 +139,8 @@ def snapshot():
 
 
 def affected(paths):
-    changed = {p.parent.relative_to(ROOT).as_posix() for p in paths}
-    return {name for name, packages in PACKAGES.items() if changed & {CONTRACT, *packages}}
+    changed = {parent for path in paths for parent in path.parents}
+    return {name for name, packages in PACKAGES.items() if changed & {ROOT / p for p in (CONTRACT, *packages)}}
 
 
 def healthy(name):
@@ -167,11 +167,17 @@ def restart(name, running):
 
 def tests(packages):
     """The tests in these packages by name. Given a package, the compiler spends seconds on looking for more tests."""
-    found = []
-    for path in sorted(path for package in packages for path in (ROOT / package).glob("[!.]*.blood")):
-        text = path.read_text()
-        if namespace := re.search(r"^namespace (\S+)", text, re.M):
-            found += [f"{namespace[1]}.{name}" for name in re.findall(r'^test "(.*)"', text, re.M)]
+    found, namespace = [], ""
+    for path in sorted(path for package in packages for path in (ROOT / package).rglob("[!.]*.blood")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:  # An editor is replacing it, which is the next change.
+            continue
+        for kind, name in re.findall(r'^[ \t]*(?:@.*[ \t])?(namespace [\w.]+|test "((?:[^"\\]|\\.)*)")', text, re.M):
+            if kind.startswith("test"):
+                found.append(f"{namespace}.{name}")
+            else:
+                namespace = kind.split()[1]
     return found
 
 
