@@ -1,0 +1,13 @@
+Package {
+    name: "app"
+    entry: "app.main"
+    deps: [
+        Dep { name: "address_contract", source: .Git { url: "https://github.com/karademirmustafa/veinlet.git", branch: "main", path: "examples/addresses/contract" }, caps: [] }
+        Dep { name: "boot.data", source: .Git { url: "https://github.com/karademirmustafa/blood-boot.git", branch: "main", path: "packages/data" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "boot.web", source: .Git { url: "https://github.com/karademirmustafa/blood-boot.git", branch: "main", path: "packages/web" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "config", source: .Blood, caps: [.Env, .Fs] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "sql", source: .Blood, caps: [.Clock] }
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+    ]
+}

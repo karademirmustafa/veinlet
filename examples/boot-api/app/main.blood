@@ -1,0 +1,99 @@
+/// The address API as a Blood Boot service. It answers the same contract as `examples/addresses/api`.
+namespace app
+
+@derive(config.Config)
+struct Settings {
+    @config.Config(env: "HOST") host: str = "127.0.0.1",
+    @config.Config(env: "PORT") port: u16 = 8081,
+    @config.Config(env: "WEB_ORIGIN") web_origin: str = "http://localhost:8080",
+}
+
+@derive(config.Config)
+struct Storage { @config.Config(env: "DATABASE_PATH") path: str = "addresses.db" }
+
+@derive(sql.Row)
+struct Row { id: i64, street: str, city: str }
+
+@derive(http.Api)
+service Api {
+    @http.get(path: "/v1/addresses")
+    fn list() -> Vec<address_contract.Address> fails { boot.data.Database }
+
+    @http.post(path: "/v1/addresses", status: 201)
+    @http.body(input)
+    fn add(input: address_contract.NewAddress) -> address_contract.Address fails { http.Answered, boot.data.Database }
+}
+
+layer Api.Live: Api needs { sql.Db } {
+    fn list() -> Vec<address_contract.Address> fails { boot.data.Database } {
+        boot.data.stored(try sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>())?.map(address)
+    }
+
+    fn add(input: address_contract.NewAddress) -> address_contract.Address fails { http.Answered, boot.data.Database } {
+        if address_contract.check(input) is .Some(why) { fail refused(422, why) }
+        let added = try sql"INSERT INTO addresses(street, city) VALUES(${input.street}, ${input.city}) RETURNING id, street, city".returning_one<Row>()
+        if added is .Err(.UniqueViolation) { fail refused(409, .Duplicate) }
+        address(boot.data.stored(move added)?)
+    }
+}
+
+/// An error type of its own would lose its reason: the server sends only the status of those.
+fn refused(status: u16, why: address_contract.AddressError) -> http.Answered {
+    http.Answered { answer: http.Response.json(status, why) }
+}
+
+fn address(r: Row) -> address_contract.Address {
+    address_contract.Address { id: r.id, street: r.street.clone(), city: r.city.clone() }
+}
+
+/// Lets the page, which has another origin, call the API. Blood Boot has no module for this yet.
+layer Cors(web_origin: str): http.App needs { http.App } fails { http.RouteConflict } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let cors = http.CorsConfig { allow_origins: [web_origin.clone()], allow_headers: "Content-Type", max_age_secs: .Some(600) }
+        if req.cors_preflight(cors) is .Some(answer) { return answer }
+        // CORS hides the reply from other websites but would still run their request.
+        if (req.header("Origin") ?? web_origin) != web_origin { return http.Response.status_problem(403) }
+        // An old browser may leave out Origin. It still asks first when the body is declared as JSON.
+        let kind = (req.header("Content-Type") ?? "").lower()
+        let json = kind == "application/json" || kind.starts_with("application/json;")
+        let reply = if req.head.method == .Post && !json { http.Response.status_problem(415) } else { http.App.handle(mut req) }
+        req.apply_cors(mut reply, cors)
+        reply
+    }
+}
+
+fn migrations() -> Vec<sql.Migration> {
+    [
+        sql.Migration {
+            version: 1,
+            name: "create_addresses",
+            up: "CREATE TABLE addresses(id INTEGER PRIMARY KEY, street TEXT NOT NULL, city TEXT NOT NULL, UNIQUE(street, city))",
+        },
+    ]
+}
+
+@derive(Copy)
+struct UnknownCommand {}
+
+/// `app migrate` updates the database once per release. `app` serves.
+pub fn main() fails { UnknownCommand, config.Error, std.Malformed, std.sys.IoError, http.RouteConflict, sql.Error } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() > 0 && args != ["migrate"] { fail UnknownCommand {} }
+        let storage = config.Loader.new().with_env_keys(["DATABASE_PATH"]).decode<Storage>()?
+        provide { sql.sqlite.Open(storage.path, .{}) } {
+            if args.len() > 0 {
+                let _ = sql.migrate(migrations())?
+                return
+            }
+            let settings = config.Loader.new().with_env_keys(["HOST", "PORT", "WEB_ORIGIN"]).decode<Settings>()?
+            // An origin has no path, and "http://host/" would never equal one.
+            let web_origin = std.text.strip_suffix(settings.web_origin, "/") ?? settings.web_origin.clone()
+            provide { Api.Live, Api.Http.App, Cors(web_origin), boot.web.Health } {
+                boot.web.serve(settings.host, settings.port)?
+            }
+        }
+    }
+}
