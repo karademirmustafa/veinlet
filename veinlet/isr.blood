@@ -61,8 +61,9 @@ priv fn Kept.from_response(move r: http.Response) -> Kept {
         etag = "\"${etag}\""
     }
     // The browser and shared caches ask again each time, because only this server knows when a copy
-    // is replaced.
-    let reply = r.with_header("Cache-Control", "no-cache")
+    // is replaced. They do not keep an error at all.
+    let keep = if r.status >= 400 { "no-store" } else { "no-cache" }
+    let reply = r.with_header("Cache-Control", keep)
     if !etag.is_empty() { reply = reply.with_header("ETag", etag) }
     Kept { status: reply.status, content_type: reply.content_type.clone(), headers: reply.headers.clone(), etag, body }
 }

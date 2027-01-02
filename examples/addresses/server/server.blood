@@ -20,7 +20,9 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
     }
 
     fn handle(mut req: http.Request) -> http.Response {
-        if http.unmatched_response(req) is .Some(r) { return r }
+        if http.unmatched_response(req) is .Some(r) {
+            return if r.status == 404 { problem_page(404, "Page not found", "There is no page at this address.") } else { r }
+        }
         match req.route_id {
             ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? other_version(store, req) ?? gone(),
             _ => http.Response.text(200, "ok"),

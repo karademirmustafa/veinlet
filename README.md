@@ -24,7 +24,7 @@ The example's `/directory` page, and one page per city such as `/directory/Ankar
 
 To add such a page:
 
-1. Render it in a `veinlet.Pages` layer, as in `server/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page.
+1. Render it in a `veinlet.Pages` layer, as in `server/directory.blood`. Return a status of 500 or more when it fails, and 404 for a value that does not exist. A 404 is kept and renewed like any other page. Browsers and CDNs never keep an answer of 400 or more. `problem_page` in `server/pages.blood` gives both the look of the site and a way back to the start, and `server/server.blood` uses it for an address that does not exist.
 2. Give its route the `.Worker {}` plan: `b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?`. Each path is a page of its own. Blood's router refuses a value that contains a slash or ends in a dot or a space.
 3. Start the server with `veinlet.serve(veinlet.server_config(8080)?)`. It reads `PORT` and `--public`, and stops cleanly on SIGINT and SIGTERM.
 
