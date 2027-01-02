@@ -102,7 +102,7 @@ Median of 5 visits on the machine of the service, on a 4-core Linux container: `
 `/directory` is the same for everyone, so it is [kept](#regenerate-a-page). Its line "Signed in as ada" is not part of the copy: the page has a place for it, and the browser loads it from `/session/visitor`. To add such a part, follow `server/visitor.blood`:
 
 1. Give an element `data-part="/address"`, and put into it what everyone may see until the part is there, such as a link to sign in. It stays there without JavaScript, when the visitor is not signed in and when the API is down.
-2. Put `veinlet.PART_SCRIPT` into the head as a script of `type="module"`, and allow it with `script-src ${veinlet.part_script_hash()}` and `connect-src 'self'`, as `part_csp` does. It has 0.5 KB and serves all parts of a page.
+2. Put `veinlet.PART_SCRIPT` into the head as a script of `type="module"`, and allow it with `script-src ${veinlet.part_script_hash()}` and `connect-src 'self'`, as `part_csp` does. It has 0.4 KB and serves all parts of a page.
 3. Answer the address from `answer` with `veinlet.part`, or `veinlet.no_part()` to leave the page as it is. Both send `Cache-Control: no-store`. Only an answer with status 200 is shown, and never one from a redirect, such as a sign-in page. It goes into the page as HTML, so write it with `web.render_chunk`, which escapes names.
 4. Keep the part as high as what it replaces, so that nothing below it moves.
 
