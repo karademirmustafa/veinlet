@@ -496,7 +496,7 @@ On a small server, one core and 128 MB, measured before waiting visitors shared 
 | `/directory`, kept | 49,200 (48,900 to 49,400) | 0.43 ms (0.42 to 0.44) |
 | The WebAssembly file | 23,200 (23,100 to 23,200) | 0.44 ms (0.41 to 0.48) |
 
-As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most.
+As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most, before the example had a picture. With it, add 6.5 MB here and to the limits below.
 
 More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB and answered 99% of `/` within 62 ms, and with 16 MB it did not survive. With 32 connections 16 MB was enough, and 8 MB slowed `/` down and often left out its list. Add the size of your kept pages, up to `max_pages` of them.
 

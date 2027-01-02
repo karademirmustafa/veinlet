@@ -127,7 +127,7 @@ def check_store(folder):
         (store / ".hidden").write_text("x")
         (store / "blood-boot.000000000000.js").write_text("x")
         for picture in re.findall(r'/assets/(hills[^ "]+) ', request(ports[0], "GET", "/cities")[2].decode()):
-            (store / picture).rename(store / picture.replace("hills", "older"))
+            shutil.copy(store / picture, store / picture.replace("hills", "older"))
         for port, other, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
             status, headers, data = request(port, "GET", other)
             expect("shared file", (status, headers.get_content_type(), data == (folder / home / "target/page.wasm").read_bytes()),
