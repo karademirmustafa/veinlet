@@ -322,16 +322,18 @@ The services run on the same machine as Chrome, and its processor is faster than
 
 ### On a slow processor
 
-`measure.py` repeats the visits with Chrome's main thread slowed down 6 times, and types 18 letters into the form on each visit. A letter counts from the key press until the next frame is drawn. Result in the same environment, median and range of 5 visits:
+`measure.py` repeats the visits with Chrome's main thread slowed down 6 times, and types 18 letters into the form on each visit. A letter counts from the key press until the next frame is drawn. Result in the same environment, median and range of 5 visits, and of their 90 letters:
 
 | Visit | List shows after | Form reacts after | A letter shows after |
 |---|---|---|---|
-| First | 0.18 s (0.17 to 0.19) | 0.79 s (0.78 to 0.81) | 12 ms (5 to 17) |
-| First, 6 times slower | 0.23 s (0.22 to 0.28) | 0.86 s (0.86 to 0.92) | 14 ms (3 to 42) |
-| Next | 0.18 s (0.17 to 0.19) | 0.21 s (0.19 to 0.24) | 12 ms (3 to 21) |
-| Next, 6 times slower | 0.25 s (0.22 to 0.26) | 0.43 s (0.37 to 0.54) | 15 ms (8 to 37) |
+| First | 0.17 s (0.17 to 0.17) | 0.78 s (0.78 to 0.78) | 11 ms (2 to 17) |
+| First, 6 times slower | 0.21 s (0.21 to 0.22) | 0.86 s (0.85 to 0.87) | 12 ms (8 to 24) |
+| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (2 to 16) |
+| Next, 6 times slower | 0.22 s (0.19 to 0.23) | 0.35 s (0.34 to 0.38) | 12 ms (8 to 18) |
 
-On a first visit the connection takes most of the time, so a smaller download helps a slow phone more than less work in the form. A list of 100 addresses in the page did not slow down the letters much: 16 ms (12 to 31). Even 20 times slower, the form reacted after about 1.1 s and the slowest letter took 109 ms, where [200 ms](https://web.dev/articles/inp) counts as good. Both were separate runs with 3 visits. Chrome slows down only the main thread. It compiles the WebAssembly file on other threads at full speed, so a real slow phone needs longer before the form reacts.
+On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
+
+"6 times slower" is relative to this machine and does not stand for a certain phone. Chrome slows down only the main thread. It compiles the WebAssembly file on other threads at full speed, so a real slow phone needs longer before the form reacts.
 
 ### What the WebAssembly file contains
 

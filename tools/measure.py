@@ -22,7 +22,8 @@ WATCH = """new MutationObserver(() => {
   if (document.querySelector('[data-bw-hydrated]')) window.reacted ??= performance.now();
 }).observe(document, { subtree: true, childList: true, attributes: true });
 window.keys = [];
-addEventListener('keydown', e => requestAnimationFrame(() => setTimeout(() => keys.push(performance.now() - e.timeStamp))), true)"""
+addEventListener('keydown', e => window.pressed = e.timeStamp, true);
+addEventListener('input', () => requestAnimationFrame(() => setTimeout(() => keys.push(performance.now() - pressed))), true)"""
 RESULT = """JSON.stringify({
   list_ms: Math.round(window.listed),
   form_ms: Math.round(window.reacted),
@@ -48,10 +49,16 @@ def visit(chrome, url, slower=1):
     chrome.run("document.querySelector('input').focus()")
     for i, letter in enumerate(TYPED, 1):
         chrome.press(letter, ord(letter.upper()), letter)
+        deadline = time.monotonic() + 10
         while chrome.run("keys.length") < i:
+            if time.monotonic() > deadline:
+                raise SystemExit(f"Letter {i} of {TYPED!r} did not show. Errors: {chrome.errors}")
             time.sleep(0.01)
     expect("typed", chrome.run("document.querySelector('input').value"), TYPED)
-    return json.loads(chrome.run(RESULT))
+    result = json.loads(chrome.run(RESULT))
+    # An open tab that is slowed down keeps a processor busy and disturbs the next visit.
+    chrome.send("Page.close")
+    return result
 
 
 def summary(visits):
