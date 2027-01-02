@@ -17,6 +17,7 @@ python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
 python3 tools/test_backends.py .blood-toolchain/blood # after a change to another backend in examples/, the contract or the pages
 python3 tools/test_update.py .blood-toolchain/blood   # after a change to how the page service starts, stops or answers
+python3 tools/test_static.py http://localhost:8080     # after a change to examples/static, with its container running
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files
@@ -38,7 +39,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/server` | The page service: delivers the island and renders the pages that need the API's data |
 | `examples/boot-api` | The same API on Blood Boot, in a workspace of its own |
 | `examples/python-api` | The same API in Python, without Blood |
-| `examples/static` | Static generation with blood-web's site builder |
+| `examples/static` | Static generation with blood-web's site builder, and the nginx settings for its container |
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
 | `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |

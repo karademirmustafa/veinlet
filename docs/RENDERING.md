@@ -29,7 +29,7 @@ Start the example with its two services as in [Run it](../README.md#run-it) and 
 
 | Way | Try | Code |
 |---|---|---|
-| Static | `.blood-toolchain/blood run static_site.main`, then open `target/site/index.html`. Its list is in `examples/static/addresses.json`. | `examples/static/site.blood` |
+| Static | `.blood-toolchain/blood run static_site.main`, then open `target/site/index.html`. Its list is in `examples/static/addresses.json`. [Two ways to serve it](../README.md#static-pages). | `examples/static/site.blood` |
 | Kept | `curl -i localhost:8080/directory` | `examples/addresses/server/directory.blood` |
 | Server, streamed | `curl -N localhost:8080/`. The list is in the HTML. `/cities` streams the number of addresses per city, without a browser part. | `examples/addresses/server/home.blood`, `cities.blood` |
 | Browser | Add another address in the form. The browser sends it, loads the list again and draws it. | `examples/addresses/page/page.blood` |
