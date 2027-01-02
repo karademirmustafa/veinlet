@@ -1,5 +1,5 @@
 #!/bin/sh
-# Check, test and build everything, then start the server and request its pages.
+# Check, test and build everything, then start the server, request its pages and use them in Chrome.
 set -eu
 cd "$(dirname "$0")"
 blood=${BLOOD:-blood}
@@ -36,3 +36,4 @@ home=$(get /)
 get /kept > /dev/null
 # The page names the file, and the browser gets what was built.
 get "$(echo "$home" | grep -o '/assets/page\.[0-9a-f]*\.wasm' | head -n 1)" | cmp - target/page.wasm
+python3 browser_test.py
