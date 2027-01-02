@@ -48,10 +48,10 @@ new EventSource("/__dev/updates" + new URL(document.currentScript.src).search).o
 
 
 class Updates:
-    """The time of the last update, so that a page from before a restart of this program is old too."""
+    """The time of the last update, so that a page from before a restart of this program is old too, or 0 before the first."""
 
     def __init__(self):
-        self.last, self.changed = time.time_ns(), threading.Condition()
+        self.last, self.changed = 0, threading.Condition()
 
     def add(self):
         with self.changed:
@@ -60,7 +60,7 @@ class Updates:
 
     def wait_after(self, seen):
         with self.changed:
-            self.changed.wait_for(lambda: str(self.last) != seen)
+            self.changed.wait_for(lambda: self.last and str(self.last) != seen)
 
 
 class Proxy(BaseHTTPRequestHandler):
@@ -87,22 +87,32 @@ class Proxy(BaseHTTPRequestHandler):
     def forward(self):
         version = self.server.updates.last
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        # The script can only be added to HTML that is not compressed.
-        headers = {name: value for name, value in self.headers.items() if name.lower() not in ("accept-encoding", "connection")}
+        script = f'<script src="/__dev/reload.js?{version}"></script>'.encode()
+        # The script can only be added to HTML that is not compressed, and a 304 would bring back an old one.
+        left_out = {"accept-encoding", "connection", "if-none-match"}
+        headers = {name: value for name, value in self.headers.items() if name.lower() not in left_out}
         page = http.client.HTTPConnection("127.0.0.1", PORTS["page"])
         try:
             page.request(self.command, self.path, body, headers)
             answer = page.getresponse()
         except OSError:
-            return self.send_error(502, "The page service is not running")
-        is_html = answer.headers.get_content_type() == "text/html"
+            self.start(502, [("Content-Type", "text/html")])
+            self.wfile.write(b"The page service is not running yet." + script)
+            return
+        headers = answer.headers
+        is_html = headers.get_content_type() == "text/html"
         # The end of the connection ends the body.
-        left_out = {"connection", "transfer-encoding", *(["content-length"] if is_html else [])}
-        self.start(answer.status, [(name, value) for name, value in answer.headers.items() if name.lower() not in left_out])
+        left_out = {"connection", "transfer-encoding"}
+        if is_html:
+            left_out |= {"content-length", "etag"}
+            if policy := headers["Content-Security-Policy"]:
+                # Pages without an island allow no script. Where the policy has these rules, the first ones count.
+                headers.replace_header("Content-Security-Policy", f"{policy}; script-src 'self'; connect-src 'self'")
+        self.start(answer.status, [(name, value) for name, value in headers.items() if name.lower() not in left_out])
         while part := answer.read1(65536):
             self.wfile.write(part)
         if is_html and self.command != "HEAD":
-            self.wfile.write(f'<script src="/__dev/reload.js?{version}"></script>'.encode())
+            self.wfile.write(script)
         page.close()
 
     do_HEAD = do_POST = forward
@@ -176,7 +186,7 @@ def main(compiler):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     (ROOT / "target/next").mkdir(parents=True, exist_ok=True)
     try:
-        proxy = ThreadingHTTPServer(("", PROXY), Proxy)
+        proxy = ThreadingHTTPServer(("127.0.0.1", PROXY), Proxy)
     except OSError as error:
         raise SystemExit(f"Port {PROXY}: {error.strerror}")
     proxy.updates = Updates()

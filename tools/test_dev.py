@@ -24,7 +24,13 @@ def main(compiler):
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(shutil.copytree(ROOT, Path(tmp, "web"), ignore=shutil.ignore_patterns("target", "*.db*", ".git", ".blood-toolchain")))
         chrome, profile = None, tempfile.mkdtemp()
-        dev = subprocess.Popen([sys.executable, "tools/dev.py", compiler], cwd=copy, text=True, stdout=subprocess.PIPE)
+
+        def start():
+            return subprocess.Popen([sys.executable, "tools/dev.py", compiler], cwd=copy, text=True, stdout=subprocess.PIPE)
+
+        def stop():
+            dev.send_signal(signal.SIGTERM)
+            dev.wait(timeout=15)
 
         def wait(text):
             for line in dev.stdout:
@@ -36,6 +42,17 @@ def main(compiler):
         def add(port, city):
             return request(port, "POST", "/v1/addresses", {"street": "1 Main St", "city": city})[0]
 
+        def reloaded():
+            deadline = time.monotonic() + 10
+            while chrome.run("window.old"):
+                if time.monotonic() > deadline:
+                    raise SystemExit("The open page did not reload")
+                time.sleep(0.02)
+
+        dev = start()
+        # A read from a hung Chrome would never end.
+        signal.signal(signal.SIGALRM, lambda *_: sys.exit("The test took over 5 minutes"))
+        signal.alarm(300)
         try:
             wait("api and page: tested and running")
             (copy / "examples/addresses/page/.#page.blood").symlink_to("missing")  # What Emacs leaves next to an unsaved file.
@@ -52,26 +69,33 @@ def main(compiler):
             edit(page, "        .Duplicate =>", "        .Closed => \"Closed.\",\n        .Duplicate =>")
             wait("api and page: tested and running")
             expect("new rule in the API", add(8081, "Atlantis"), 422)
-            deadline = time.monotonic() + 10
-            while chrome.run("window.old"):
-                if time.monotonic() > deadline:
-                    raise SystemExit("The open page did not reload")
-                time.sleep(0.02)
+            reloaded()
             chrome.wait_to_react()
             # Only the new page knows this rule, and it gets here only with the text from before the reload.
             chrome.run(SUBMIT)
             chrome.wait_for("Closed.")
-            edit(copy / "examples/addresses/server/server.blood", 'text(200, "ok")', 'text(200, "fine")')
+            # This page has no island, and its policy allows no script.
+            chrome.open("http://localhost:8080/directory")
+            chrome.wait_for("Directory")
+            edit(copy / "examples/addresses/server/directory.blood", '"Directory"', '"All addresses"')
             wait("page: tested and running")
-            expect("new page service", request(8080, "GET", "/healthz")[2], b"fine")
+            chrome.wait_for("All addresses")
+            chrome.run("window.old = true")
+            stop()
+            dev = start()
+            wait("api and page: tested and running")
+            reloaded()
+            chrome.wait_for("All addresses")
+            # The browser would ask whether its copy, with the old script, is still good.
+            expect("ETag of a page with the script", request(8080, "GET", "/directory")[1]["ETag"], None)
         finally:
             if chrome:
                 chrome.process.kill()
                 chrome.process.wait()
             # Chrome may still be writing to its profile.
             shutil.rmtree(profile, ignore_errors=True)
-            dev.send_signal(signal.SIGTERM)
-            dev.wait(timeout=15)
+            stop()
+            signal.alarm(0)
         for port in (8080, 8081, 8082):
             try:
                 request(port, "GET", "/healthz")
