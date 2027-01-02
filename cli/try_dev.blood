@@ -56,13 +56,12 @@ fn Loop.wait(mut l: Loop, text: str) needs { std.sys.Stdio } fails { Refused } {
 /// `veinlet dev` may wait five seconds for each of its servers.
 fn Loop.stop(move l: Loop) needs { std.sys.Process } {
     let Loop { child, .. } = move l
-    ends_cleanly(mut child) ?? ()
+    if (child.try_wait() ?? .None) is .None { ends_cleanly(mut child) ?? () }
     (move child).abort()
 }
 
 /// Asks the program to stop. It must finish its work and report success.
 fn ends_cleanly(mut child: std.sys.IoChild) needs { std.sys.Process } fails { Refused } {
-    if !((child.try_wait() ?? .None) is .None) { return }
     std.sys.Process.kill(child.pid().to_u64(), 15) ?? ()
     let end = child.wait_within(15_000_000_000) ?? .None
     if !(end is .Some(.Code { code: 0 })) { fail Refused { reason: "A stopped program did not end cleanly: $end" } }
