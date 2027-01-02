@@ -25,7 +25,7 @@ WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--dev"]
 class Service:
     port: int
     packages: list  # Folders with its code.
-    files: dict  # What to build in `target`, with the compiler's arguments. The one with the service's name is its program.
+    files: dict  # What to build, with the compiler's arguments. The one with the service's name is its program.
 
 
 @dataclass
@@ -33,6 +33,7 @@ class Project:
     root: Path
     shared: str  # The folder of the package that all services use.
     services: dict  # Browsers see the one called `page`.
+    target: str = "target"  # The folder for what is built. Services get it as TARGET.
 
 
 # Text in named fields survives the reload. blood-web takes it over when the island starts, or hears the event.
@@ -146,7 +147,7 @@ class Proxy(BaseHTTPRequestHandler):
             self.wfile.write(script)
         page.close()
 
-    do_HEAD = do_POST = forward
+    do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = do_OPTIONS = forward
 
     def start(self, status, headers):
         self.send_response_only(status)
@@ -198,7 +199,7 @@ def restart(project, name, running):
     if healthy(port):
         return f"{name}: port {port} is used by another program"
     running[name] = server = subprocess.Popen(
-        [project.root / "target" / name], cwd=project.root, env={**os.environ, "PORT": str(port)})
+        [project.root / project.target / name], cwd=project.root, env={**os.environ, "PORT": str(port), "TARGET": project.target})
     deadline = time.monotonic() + 5
     while not healthy(port):
         if server.poll() is not None or time.monotonic() > deadline:
@@ -224,7 +225,7 @@ def tests(project, packages):
 
 def update(compiler, project, names, running, shown):
     """Calls `shown` when every service runs its new version. Returns an error, or None when its tests passed too."""
-    target = project.root / "target"
+    target = project.root / project.target
     files = {file: args for name in names for file, args in project.services[name].files.items()}
 
     def run(name, args):
@@ -236,8 +237,8 @@ def update(compiler, project, names, running, shown):
 
     with ThreadPoolExecutor() as pool:
         tested = pool.submit(run, "test", ["test", *tests(project, [project.shared, *(package for name in names for package in project.services[name].packages)])])
-        # Files stay in target/next until every build passes, so a failed one leaves the last ones that were built in place.
-        for error in pool.map(lambda file: run(file, ["build", *files[file], "-o", f"target/next/{file}"]), files):
+        # Files stay in `next` until every build passes, so a failed one leaves the last ones that were built in place.
+        for error in pool.map(lambda file: run(file, ["build", *files[file], "-o", f"{project.target}/next/{file}"]), files):
             if error:
                 return error
         for file in files:
@@ -250,7 +251,7 @@ def update(compiler, project, names, running, shown):
 
 def main(compiler, project, port=8080):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
-    (project.root / "target/next").mkdir(parents=True, exist_ok=True)
+    (project.root / project.target / "next").mkdir(parents=True, exist_ok=True)
     try:
         proxy = ThreadingHTTPServer(("127.0.0.1", port), Proxy)
     except OSError as error:
@@ -294,7 +295,11 @@ if __name__ == "__main__":
     blood = shutil.which(os.environ.get("BLOOD") or "blood")
     if not blood:
         sys.exit("Blood was not found. BLOOD can name its path.")
-    port = int(os.environ.get("PORT") or 8080)
-    # The port after PORT is free for a backend.
+    port = os.environ.get("PORT") or "8080"
+    if not re.fullmatch("[0-9]{1,5}", port) or not 0 < int(port) < 65534:
+        sys.exit("PORT must be a number from 1 to 65533.")
+    port = int(port)
+    # The port after PORT is free for a backend. New packages of the site go next to `site`.
+    # A folder of its own keeps the optimized files of check.sh.
     main(os.path.abspath(blood), Project(Path(__file__).resolve().parent, "contract", {"page": Service(port + 2, ["site"], {
-        "page": ["site.main", "--dev"], "page.wasm": ["site.bw_call", *WASM]})}), port)
+        "page": ["site.main", "--dev"], "page.wasm": ["site.bw_call", *WASM]})}, "target/dev"), port)

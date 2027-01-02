@@ -186,7 +186,7 @@ sh veinlet/skills/veinlet/new.sh my-site
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save, after about 0.7 s on a 4-core Linux container, and shows a test that fails. This needs Python 3.9 or newer. Until a backend answers at `API_URL`, `http://localhost:8081` by default, the page says that its items did not load. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows a test that fails. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until a backend answers at `API_URL`, `http://localhost:8081` by default, the page says that its items did not load. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ## Use it with a coding agent
 

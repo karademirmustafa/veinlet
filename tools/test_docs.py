@@ -85,11 +85,11 @@ def self_test():
         (root / "a.md").write_text("# Top\n" + "\n".join(f"[![x](docs)]({link})" for link in wrong) + "\n[y]: gone-too.md\n")
         found = list(broken(root, ["a.md"]))
         assert [line.split()[1] for line in found] == [*wrong, "gone-too.md"], found
-        for path, text in (("Dockerfile", "FROM x AS api\n"), ("examples/a.blood", 'env("PORT")'), ("tools/a.py", '"--fast"')):
-            (root / path).parent.mkdir(exist_ok=True)
+        for path, text in (("Dockerfile", "FROM x AS api\n"), ("examples/a.blood", 'env("PORT")'), ("tools/a.py", '"--fast"'), ("skills/veinlet/template/d.py", "x")):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text)
         commands = "```sh\npython3 tools/%s.py --%s x && cat --other   # --comment\ndocker build --target %s -t y .\ndocker run \\\n  -e %s=1 y\n```\n"
-        (root / "a.md").write_text(commands % ("a", "fast", "api", "PORT"))
+        (root / "a.md").write_text(commands % ("a", "fast", "api", "PORT") + "```sh\npython3 d.py\n```\n")
         assert list(stale(root, ["a.md"])) == []
         (root / "a.md").write_text(commands % ("a", "slow", "ap", "POR") + commands % ("b", "fast", "api", "PORT"))
         assert [line.split()[-1] for line in stale(root, ["a.md"])] == ["--slow", "ap", "POR", "exist"]
