@@ -25,3 +25,12 @@ test "a file that gzip would not shrink is sent as it is" {
         assert !reply.headers.contains("Content-Encoding")
     }
 }
+
+test "a store repairs a file that differs" {
+    provide { std.sys.MemFs } {
+        let store = Store.open("store")?
+        std.sys.write_text("store/a.2.js", "half")?
+        store.add_named("a.2.js", b"half and half")?
+        assert std.sys.Fs.read("store/a.2.js")? == std.bytes.of_str("half and half")
+    }
+}

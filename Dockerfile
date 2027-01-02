@@ -37,7 +37,7 @@ FROM packages AS build-page
 COPY veinlet veinlet
 COPY examples/addresses/page examples/addresses/page
 COPY examples/addresses/server examples/addresses/server
-RUN blood build address_server.main -o /out/server
+RUN mkdir /store && blood build address_server.main -o /out/server
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS service
 WORKDIR /app
@@ -52,4 +52,5 @@ VOLUME /app/data
 
 FROM service AS page
 COPY --from=build-page /out /app
+COPY --from=build-page --chown=nonroot /store /app/store
 COPY --from=build-island /out /app/target

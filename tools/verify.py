@@ -99,6 +99,44 @@ def check_update(port, folder):
         newer.kill()
 
 
+def check_store(folder):
+    """With a shared folder, each version also sends the files of the other, even after that one stopped."""
+    store, link = folder / "store", folder / "store-link"
+    store.mkdir()
+    link.symlink_to(store)
+    ports, running, links = [free_port(), free_port()], [], []
+    try:
+        for port, home in zip(ports, (folder, folder / "next")):
+            running.append(start(home / "page", port, ASSET_STORE=str(link)))
+            links.append(island(request(port, "GET", "/")[2]))
+        script, = re.findall(r'<script[^>]* src="/assets/([^"]+)"', request(ports[0], "GET", "/")[2].decode())
+        expect("shared script", (store / script).read_bytes() == request(ports[0], "GET", f"/assets/{script}")[2], True)
+        (folder / "secret").write_text("x")
+        (store / ".hidden").write_text("x")
+        (store / "blood-boot.000000000000.js").write_text("x")
+        for port, other, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
+            status, headers, data = request(port, "GET", other)
+            expect("shared file", (status, headers.get_content_type(), data == (folder / home / "target/page.wasm").read_bytes()),
+                   (200, "application/wasm", True))
+            expect("shared file is kept", "immutable" in headers["Cache-Control"], True)
+            for name in ("page.0000000000000000.wasm", "..%2Fsecret", "%2E%2E%2Fsecret", ".hidden", ""):
+                status, headers, _ = request(port, "GET", f"/assets/{name}")
+                expect(f"no file {name!r}", (status >= 400, "immutable" in (headers["Cache-Control"] or "")), (True, False))
+            status, headers, data = request(port, "GET", "/assets/blood-boot.000000000000.js")
+            expect("script of another version", (status, headers.get_content_type(), data), (200, "text/javascript", b"x"))
+        stop(running[0])
+        # Root may write anywhere, so this shows something only for other users.
+        store.chmod(0o555)
+        running[0] = start(folder / "page", ports[0], ASSET_STORE=str(link))
+        store.chmod(0o755)
+        stop(running[0])
+        expect("file of a stopped version", request(ports[1], "GET", links[0])[0], 200)
+        stop(running[1])
+    finally:
+        for server in running:
+            server.kill()
+
+
 def check_page(port, api_url, wasm):
     status, headers, page = request(port, "GET", "/")
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
@@ -369,6 +407,7 @@ def main(compiler):
         try:
             check_page(page_port, api_url, wasm.read_bytes())
             check_update(page_port, Path(tmp))
+            check_store(Path(tmp))
             check_slow_api(page_port, api_port)
             check_home(page_port, api_port)
             check_stream(page_port, api_port)
