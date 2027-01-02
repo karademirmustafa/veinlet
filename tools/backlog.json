@@ -60,5 +60,13 @@
 ["VL-059", "Run the README's container commands in CI", "The commands under \"Deploy it\" run as written. An address saved through the API's container appears on the page of the other one."],
 ["VL-060", "Log why a database statement failed", "The log names the failed SQL statement, without its values, and the cause. Today a missing table only shows as `Error.Usage`."],
 ["VL-061", "Describe the contract in JSON from its types", "The examples in docs/CONTRACT.md come from the contract's own types, so a changed field or error cannot leave them behind."],
-["VL-062", "Put two islands on one page", "Two interactive parts of a page react independently. Record what the second one adds to the download and the start, or why one island is better."]
+["VL-062", "Put two islands on one page", "Two interactive parts of a page react independently. Record what the second one adds to the download and the start, or why one island is better."],
+["VL-063", "Give up on a save that gets no answer", "With an API that accepts the request and stays silent, the form says so after a fixed time and offers another try. Today it says \"Saving...\" without end, because blood-web's `Endpoint` has no time limit by default."],
+["VL-064", "Load the list again without a page reload", "After the list did not load, the visitor can ask for it again in the page and keeps the text in the form."],
+["VL-065", "Put the form on a static page", "A static host delivers a page whose form reacts and saves to the API on another origin, without the page service. The content security policy allows only that API."],
+["VL-066", "Follow one request through both services", "The page service passes an ID to the API, and both logs show it, so that a slow or failed page leads to the API request behind it. An ID from a visitor cannot forge a log line."],
+["VL-067", "Use Blood Boot's own CORS module", "`examples/boot-api` replaces its copy of the CORS rules by `boot.web.Cors`, and tools/test_backends.py still passes."],
+["VL-068", "Learn of newer base images and actions", "Dockerfile and workflows pin digests and commits that nobody checks. A scheduled check reports outdated ones without a paid service, or a decision records another way."],
+["VL-069", "Render dropped pages apart from kept ones", "A page that is over the limit of kept pages is rendered by the same single worker that copies kept pages out of memory. Measure how much slow renders delay the kept pages, and separate them if they do."],
+["VL-070", "Test the headers that nginx cannot translate", "Each refusal of examples/static/nginx.py has a test, and a rule for `/*.wasm` other than its type is refused instead of dropped."]
 ]
