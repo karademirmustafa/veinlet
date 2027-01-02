@@ -42,7 +42,7 @@ def main(compiler):
         expect("veinlet sources", text.count("https://github.com/karademirmustafa/veinlet.git"), 1)
         manifest.write_text(text.replace("https://github.com/karademirmustafa/veinlet.git", source.as_uri()))
         port = free_port()
-        run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=os.path.relpath(compiler, temporary), CHECK_PORT=str(port))
+        run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=os.path.relpath(compiler, os.path.realpath(temporary)), CHECK_PORT=str(port))
         again = subprocess.run(["sh", skill / "new.sh", project], stderr=subprocess.DEVNULL)
         expect("existing directory", again.returncode, 2)
         lost = subprocess.run(["sh", skill / "new.sh", f"{project}2"], stderr=subprocess.DEVNULL, env={**os.environ, "BLOOD": "missing"})
