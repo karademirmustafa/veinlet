@@ -284,6 +284,16 @@ def check_slow_api(port, api_port):
         expect("directory without a copy", waiting.result()[0], 503)
     expect_problem(port, "/directory", 503, "Not available")
     expect_problem(port, "/search?city=Ankara", 503, "Not available")
+    expect_problem(port, "/pictures/Ankara", 503, "Not available")
+    with ThreadingHTTPServer(("127.0.0.1", api_port), BaseHTTPRequestHandler) as api, ThreadPoolExecutor() as pool:
+        pool.submit(api.serve_forever)
+        try:
+            expect_problem(port, "/pictures/Ankara", 503, "Not available")  # This one answers, but with a 501.
+        finally:
+            api.shutdown()
+    form = b'--XX\r\nContent-Disposition: form-data; name="picture"; filename="a"\r\n\r\n\xff\xd8\xff\r\n--XX--'
+    answer = request(port, "POST", "/pictures/Ankara", form, "multipart/form-data; boundary=XX", **{"Sec-Fetch-Site": "same-origin"})
+    expect("upload without the API", (answer[0], b"before you try again" in answer[2]), (503, True))
 
 
 def check_slow_save(port, api_port):
@@ -511,6 +521,56 @@ def check_password(folder, api_port):
         page.kill()
 
 
+def check_upload(port, api_port):
+    """A file reaches the API as the visitor sent it, or the visitor reads what is wrong with it."""
+    limit = 2_000_000
+    def send(data, path="/pictures/Ankara", kind="multipart/form-data; boundary=XX", site="same-origin", name="picture"):
+        body = b'--XX\r\nContent-Disposition: form-data; name="%s"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n%s\r\n--XX--\r\n' % (name.encode(), data)
+        return request(port, "POST", path, body, kind, **{"Sec-Fetch-Site": site})
+
+    picture = (ROOT / "examples/addresses/server/hills.jpg").read_bytes()
+    expect("no picture yet", b"There is none yet." in request(port, "GET", "/pictures/Ankara")[2], True)
+    for name, status, text, answer in (
+            ("text", 415, b"not a JPEG, PNG or WebP", send(b"<script>alert(1)</script>")),
+            ("nothing", 422, b"Choose a file.", send(b"")),
+            ("another field", 422, b"Choose a file.", send(picture, name="other")),
+            ("too much", 413, b"too large", send(picture.ljust(limit + 1))),
+            ("half a form", 400, b"did not arrive whole", request(port, "POST", "/pictures/Ankara", b"--XX\r\nContent-Disposition", "multipart/form-data; boundary=XX", **{"Sec-Fetch-Site": "same-origin"})),
+            ("another website", 403, b"another website", send(picture, site="cross-site")),
+            ("unknown city", 404, b"Save an address in Nowhere first.", send(picture, path="/pictures/Nowhere"))):
+        expect(f"upload of {name}", (answer[0], text in answer[2], "no-store" in answer[1]["Cache-Control"]), (status, True, True))
+    expect("a photo from a phone", send(picture.ljust(4 * limit))[0], 413)
+    head = b"POST /pictures/Ankara HTTP/1.1\r\nHost: x\r\nSec-Fetch-Site: same-origin\r\nContent-Type: multipart/form-data; boundary=XX\r\nContent-Length: %d\r\n\r\n"
+    form = b'--XX\r\nContent-Disposition: form-data; name="picture"; filename="a"\r\n\r\n\x89PNG\r\n\x1a\n\r\n--XX--'
+    for name, pieces, answer in (("far beyond the limit", [head % (5 * limit + 1)], b"HTTP/1.1 413 "),
+                                 ("in small pieces", [head % len(form), *(form[n:n + 3] for n in range(0, len(form), 3))], b"HTTP/1.1 303 ")):
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as visitor:
+            visitor.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            for piece in pieces:
+                visitor.sendall(piece)
+                time.sleep(0.001)
+            expect(f"upload {name}", visitor.recv(13), answer)
+    for data, kind in ((picture.ljust(limit), "image/jpeg"), (b"\x89PNG\r\n\x1a\n\r\n--X", "image/png"), (b"RIFF\x04\0\0\0WEBPVP8 ", "image/webp")):
+        status, headers, _ = send(data)
+        expect(f"saved {kind}", (status, headers["Location"]), (303, "/pictures/Ankara"))
+        page = request(port, "GET", "/pictures/Ankara")
+        address = re.search(r'<img src="(http://[^/"]*)(/v1/pictures/Ankara)"', page[2].decode())
+        expect("policy for the picture", address[1] in re.search("img-src ([^;]*)", page[1]["Content-Security-Policy"])[1].split(), True)
+        status, headers, got = request(api_port, "GET", address[2])
+        expect(f"stored {kind}", (status, headers.get_content_type(), headers["X-Content-Type-Options"], got == data), (200, kind, "nosniff", True))
+    city = "İzmir <b>&"
+    path = "/pictures/" + urllib.parse.quote(city)
+    status, headers, _ = send(picture, path)
+    expect("upload for a name with other letters", (status, headers["Location"]), (303, path))
+    page = request(port, "GET", path)[2].decode()
+    expect("page for it", (f"<h1>Picture of {html.escape(city)}</h1>" in page, f'action="{path}"' in page, f'/v1{path}"' in page), (True, True, True))
+    expect("stored for it", request(api_port, "GET", f"/v1{path}")[2] == picture, True)
+    for name, status, data in (("text", 415, b"text"), ("too much", 413, picture.ljust(limit + 1))):
+        expect(f"API with {name}", request(api_port, "PUT", "/v1/pictures/Ankara", data, "image/jpeg")[0], status)
+    expect("API from another website", request(api_port, "PUT", "/v1/pictures/Ankara", picture, "image/jpeg", Origin="https://example.com")[0], 403)
+    expect("link to the picture", b'href="/pictures/Ankara"' in request(port, "GET", "/directory/Ankara")[2], True)
+
+
 def check_log(folder):
     """Each request and each render has one line, without the query, and each failure a cause."""
     port, api_port = free_port(), free_port()
@@ -642,6 +702,7 @@ def check_directory(port, api, api_port, page):
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "İzmir <b>&"})[0], 201)
     wait_for("<title>İzmir &lt;b&gt;&amp;</title>".encode(), strange)
     expect("markup in a city", b"<b>" in request(port, "GET", strange)[2], False)
+    check_upload(port, api_port)
     for city in ("A/B", "Washington D.C.", "Ankara "):  # No address leads to a page of these.
         expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": city})[0], 201)
     sitemap = check_search(port, f"http://localhost:{port}")

@@ -6,6 +6,18 @@ namespace address_contract
 pub const PATH: str = "/v1/addresses"
 pub const MAX_LEN: u64 = 80
 
+/// `PUT /v1/pictures/{city}` stores the picture of a city that has an address, and `GET` sends it. The body is the file itself.
+pub const PICTURES: str = "/v1/pictures"
+pub const MAX_PICTURE: u64 = 2_000_000
+
+/// The type of a picture that every browser shows, by its first bytes. The name and the type that a visitor sends can claim anything.
+pub fn picture_type(bytes: [u8]) -> Option<str> {
+    if std.bytes.starts_with(bytes, b"\xff\xd8\xff") { return .Some("image/jpeg") }
+    if std.bytes.starts_with(bytes, b"\x89PNG\r\n\x1a\n") { return .Some("image/png") }
+    if bytes.len() > 12 && bytes[..4] == b"RIFF" && bytes[8..12] == b"WEBP" { return .Some("image/webp") }
+    .None
+}
+
 @derive(std.Json)
 pub struct Address {
     pub id: i64

@@ -16,6 +16,7 @@ priv fn directory(path: str, links: Links) -> http.Response needs { http.Client,
             v.h1 { v => v.text(title) }
             search_form(mut v, city ?? "")
             address_list(mut v, addresses)
+            if city is .Some(c) { v.p { v => v.link(picture_path(c)) { v => v.text("Picture of $c") } } }
         }
     }
     with_rules(page.with_header("Content-Security-Policy", static_csp()))

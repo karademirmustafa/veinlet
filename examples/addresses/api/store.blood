@@ -8,6 +8,7 @@ pub fn create_table() needs { sql.Db } fails { sql.Error } {
         id INTEGER PRIMARY KEY, street TEXT NOT NULL, city TEXT NOT NULL,
         UNIQUE (street, city)
     )".exec()?
+    let _ = sql"CREATE TABLE IF NOT EXISTS pictures (city TEXT PRIMARY KEY, bytes BLOB NOT NULL)".exec()?
 }
 
 pub fn all_addresses() -> Vec<address_contract.Address> needs { std.Log, sql.Db } fails { sql.Error } {
@@ -21,6 +22,18 @@ pub fn all_addresses() -> Vec<address_contract.Address> needs { std.Log, sql.Db 
 pub fn insert(a: address_contract.NewAddress) -> i64 needs { std.Log, sql.Db } fails { sql.Error } {
     let add = sql"INSERT INTO addresses (street, city) VALUES (${a.street}, ${a.city}) RETURNING id"
     logged(try add.scalar<i64>(), add)?
+}
+
+pub fn picture(city: str) -> Option<Vec<u8>> needs { std.Log, sql.Db } fails { sql.Error } {
+    let select = sql"SELECT bytes FROM pictures WHERE city = $city"
+    logged(try select.scalar_opt<Vec<u8>>(), select)?
+}
+
+/// Replaces the one that is there, and returns false when the city has no address.
+pub fn set_picture(city: str, bytes: Vec<u8>) -> bool needs { std.Log, sql.Db } fails { sql.Error } {
+    let set = sql"INSERT INTO pictures (city, bytes) SELECT $city, $bytes WHERE EXISTS (SELECT 1 FROM addresses WHERE city = $city)
+        ON CONFLICT (city) DO UPDATE SET bytes = excluded.bytes"
+    logged(try set.exec(), set)? > 0
 }
 
 /// `sql.Error` only has a kind, such as `Usage` for a missing table, so the log needs the statement.

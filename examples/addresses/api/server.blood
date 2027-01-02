@@ -3,12 +3,16 @@ namespace address_api
 priv const LIST: u32 = 0
 priv const ADD: u32 = 1
 priv const HEALTH: u32 = 2
+priv const PICTURE: u32 = 3
+priv const SET_PICTURE: u32 = 4
 
 pub layer Api(web_origin: str): http.App needs { std.Log, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, address_contract.PATH, LIST)?
         b.add(.Post, address_contract.PATH, ADD)?
         b.add(.Get, "/healthz", HEALTH)?
+        b.add(.Get, "${address_contract.PICTURES}/{city}", PICTURE)?
+        b.add(.Put, "${address_contract.PICTURES}/{city}", SET_PICTURE, http.RoutePolicy { max_body: .Some(address_contract.MAX_PICTURE) })?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -35,7 +39,12 @@ priv fn answer(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
         .None => .None,
     }
     let span = std.Log.span_at(.Info, "", caller, "request")
-    let reply = if req.route_id == ADD { add(req) } else { list() }
+    let reply = match req.route_id {
+        ADD => add(req),
+        PICTURE => send_picture(req),
+        SET_PICTURE => save_picture(req),
+        _ => list(),
+    }
     span.end_with(if reply.status >= 500 { .Error } else { .Ok }, [.Str("method", req.method().name()), .Uint("status", reply.status.to_u64())])
     reply
 }
@@ -60,6 +69,26 @@ priv fn add(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
         _ => return http.Response.status_problem(500),
     }
     http.Response.json(201, address_contract.Address { id, street: a.street.clone(), city: a.city.clone() })
+}
+
+/// The router gives the part of the address as it was sent.
+priv fn city_in(req: http.Request) -> str {
+    let city = ""
+    std.enc.push_percent_decode_lossy(mut city, req.param(0) ?? "")
+    city
+}
+
+priv fn send_picture(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+    let bytes = (picture(city_in(req)) catch { _ => return http.Response.status_problem(500) }) ?? return http.Response.status_problem(404)
+    let kind = address_contract.picture_type(bytes[..]) ?? return http.Response.status_problem(500)
+    // A new picture has the same address, so the browser asks each time.
+    http.Response.bytes(200, bytes).with_content_type(kind).with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-cache")
+}
+
+priv fn save_picture(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+    if address_contract.picture_type(req.body_bytes()) is .None { return http.Response.status_problem(415) }
+    let known = set_picture(city_in(req), req.body_bytes().to_vec()) catch { _ => return http.Response.status_problem(500) }
+    if known { http.Response.status(204) } else { http.Response.status_problem(404) }
 }
 
 /// An origin has no path, and "http://host/" would never equal one.
