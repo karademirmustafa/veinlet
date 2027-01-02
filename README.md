@@ -86,7 +86,7 @@ python3 tools/dev.py .blood-toolchain/blood
 
 Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and restarts only the service that changed, or both for a change in `contract`. If a test or a build fails, it prints the error and the last good version keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
-On a 4-core Linux container, an open page showed a change to the form 1.4 s after the save, tests included. An API change took about 2 s.
+On a 4-core Linux container, an open page showed a change to the form 1.4 s after the save, tests included. An API change took about 1 s.
 
 ## Use it with a coding agent
 
