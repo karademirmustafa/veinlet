@@ -216,7 +216,29 @@ sh veinlet/skills/veinlet/new.sh my-site
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route and a test. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route, its link in the navigation that all pages share, and a test. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+
+### Move a project to a newer Veinlet
+
+`blood pkg update` brings the newest package, but `watch.py`, `check.sh`, the `Dockerfile` and the other files of the template are yours. To get their changes too, commit your work and run this in the project:
+
+```sh
+old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
+git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
+git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" HEAD | git apply --3way
+```
+
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left:
+
+```sh
+blood pkg update
+sh check.sh
+rm -rf ../veinlet-new
+```
+
+`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`.
+
+Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
 ### Move a project to a newer Veinlet
 
