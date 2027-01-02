@@ -1,6 +1,5 @@
 """Replace the page service while visitors keep coming, with an API that is one version ahead. No request may fail."""
 import itertools
-import json
 import os
 import shutil
 import subprocess
@@ -9,27 +8,18 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from verify import ADDED, ROOT, expect, free_port, island, request, start, stop
+from verify import ADDED, ROOT, ListApi, expect, free_port, island, request, start, stop
 
 # What each page must show. `/` comes without its list when the API takes over half a second.
 PATHS = {"/": b"<form", "/cities": b"Ankara", "/directory": b"Ankara", "/directory/Ankara": b"Ankara"}
 
 
-class NextApi(BaseHTTPRequestHandler):
+class NextApi(ListApi):
     """Version 1 of the contract with a field that no running page knows."""
-
-    def do_GET(self):
-        body = json.dumps([{**ADDED, "added_later": {"any": "thing"}}]).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, *args):
-        pass
+    addresses = [{**ADDED, "added_later": {"any": "thing"}}]
 
 
 class NextApiServer(ThreadingHTTPServer):
@@ -48,6 +38,8 @@ class Balancer:
             self.active[port] = self.active.get(port, 0) + 1
         try:
             return port, *request(port, "GET", path)
+        except OSError as error:
+            raise SystemExit(f"{path} from {port}: {error!r}")
         finally:
             with self.lock:
                 self.active[port] -= 1
@@ -98,14 +90,18 @@ def main(compiler):
             time.sleep(0.5)
             running.append(start(new / "page", ports[1], **settings))
             balancer.move_to(*ports)
-            time.sleep(1)
+            # The two versions have to meet: each sends HTML whose file the other one is asked for.
+            deadline = time.monotonic() + 10
+            while not {ports, ports[::-1]} <= seen:
+                if time.monotonic() > deadline or any(visitor.done() for visitor in visitors):
+                    break
+                time.sleep(0.05)
             balancer.move_to(ports[1])
             stop(running[0])
             time.sleep(0.5)
             stopped.set()
             for visitor in visitors:
                 visitor.result()
-            # Otherwise the two versions never met, and the test shows nothing.
             expect("files requested from the other version", {ports, ports[::-1]} <= seen, True)
             stop(running[1])
         finally:
