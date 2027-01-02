@@ -133,6 +133,20 @@ fn check(req: http.Request) -> Option<http.Response> {
 
 It costs too little to measure: with a password, `/directory` was answered 48,600 and 49,000 times per second, and 47,900 times without, in runs [like these](#under-load). Repeat it with `SITE_PASSWORD` set for `tools/load.py`.
 
+## Receive a file
+
+`/pictures/Ankara` shows the picture of a city and a form that sends another one. It is a plain HTML form, so it works without a script and adds nothing to the WebAssembly file. Neither Blood nor blood-web reads what such a form sends, so `veinlet.parts` does. To add one, follow `server/picture.blood`:
+
+1. Give the form `method="post"` and `enctype="multipart/form-data"`.
+2. Give its route the `.Worker {}` plan and a limit, as `SAVE_PICTURE` has in `server/server.blood`. Without one, Blood takes 1 MB. Make it larger than what you accept: up to there your page can say that the file is too large, and beyond it the request ends with a 413 without a page.
+3. Check `web.http.check_csrf`, then read the fields with `veinlet.parts(req)` in `answer`. `part.bytes(req)` is the file. A form that is broken or cut off is refused as a whole.
+4. Decide by the first bytes what the file is, as `picture_type` in the contract does. Its name and type are what the visitor says. Never use the name as a path.
+5. Check all of it again in the API, which anyone can call, and send a stored file with `X-Content-Type-Options: nosniff`.
+
+The whole request is in memory until it is answered. When 50 visitors sent 2 MB at once, the page service used 137 MB at most and the API 55 MB, and all were saved within 1.3 s (`python3 tools/measure_upload.py .blood-toolchain/blood`, Linux container with 4 cores). Uploads share the workers of first visits: 4 at a time, at most 64 wait, and others get a 503. Visitors who send slowly hold their part in memory too, so put a limit on connections in front of the service when strangers may send files. For large files, such as videos, let the browser send them to your storage directly.
+
+A picture is stored as it came, with everything the camera wrote into it, such as the place. Remove that in the API if others will see it.
+
 ## Move a page
 
 `veinlet.moved` sends visitors of an old address on, with their query, when no page takes it. The list is `moves` in `server/server.blood`:
@@ -412,6 +426,7 @@ Paths are relative to `examples/addresses`.
 | The look of the pages | `server/style.blood` | `tools/verify.py` |
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
+| The picture of a city and its form | `server/picture.blood`, `api/store.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The search and its form | `server/filter.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |

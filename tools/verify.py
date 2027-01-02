@@ -511,6 +511,40 @@ def check_password(folder, api_port):
         page.kill()
 
 
+def check_upload(port, api_port):
+    """A file reaches the API as the visitor sent it, or the visitor reads what is wrong with it."""
+    limit = 2_000_000
+    def send(data, path="/pictures/Ankara", kind="multipart/form-data; boundary=XX", site="same-origin", name="picture"):
+        body = b'--XX\r\nContent-Disposition: form-data; name="%s"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n%s\r\n--XX--\r\n' % (name.encode(), data)
+        return request(port, "POST", path, body, kind, **{"Sec-Fetch-Site": site})
+
+    picture = (ROOT / "examples/addresses/server/hills.jpg").read_bytes()
+    expect("no picture yet", b"There is none yet." in request(port, "GET", "/pictures/Ankara")[2], True)
+    for name, status, text, answer in (
+            ("text", 415, b"not a JPEG, PNG or WebP", send(b"<script>alert(1)</script>")),
+            ("nothing", 422, b"Choose a file.", send(b"")),
+            ("another field", 422, b"Choose a file.", send(picture, name="other")),
+            ("too much", 413, b"too large", send(picture.ljust(limit + 1))),
+            ("half a form", 400, b"did not arrive whole", request(port, "POST", "/pictures/Ankara", b"--XX\r\nContent-Disposition", "multipart/form-data; boundary=XX", **{"Sec-Fetch-Site": "same-origin"})),
+            ("another website", 403, b"another website", send(picture, site="cross-site")),
+            ("unknown city", 404, b"Save an address in Nowhere first.", send(picture, path="/pictures/Nowhere"))):
+        expect(f"upload of {name}", (answer[0], text in answer[2], "no-store" in answer[1]["Cache-Control"]), (status, True, True))
+    with contextlib.suppress(OSError):  # The service ends the request without reading it.
+        expect("upload far beyond the limit", send(bytes(2 * limit + 1))[0], 413)
+    for data, kind in ((picture.ljust(limit), "image/jpeg"), (b"\x89PNG\r\n\x1a\n\r\n--X", "image/png"), (b"RIFF\x04\0\0\0WEBPVP8 ", "image/webp")):
+        status, headers, _ = send(data)
+        expect(f"saved {kind}", (status, headers["Location"]), (303, "/pictures/Ankara"))
+        page = request(port, "GET", "/pictures/Ankara")
+        address = re.search(r'<img src="(http://[^/"]*)(/v1/pictures/Ankara)"', page[2].decode())
+        expect("policy for the picture", address[1] in re.search("img-src ([^;]*)", page[1]["Content-Security-Policy"])[1].split(), True)
+        status, headers, got = request(api_port, "GET", address[2])
+        expect(f"stored {kind}", (status, headers.get_content_type(), headers["X-Content-Type-Options"], got == data), (200, kind, "nosniff", True))
+    for name, status, data in (("text", 415, b"text"), ("too much", 413, picture.ljust(limit + 1))):
+        expect(f"API with {name}", request(api_port, "PUT", "/v1/pictures/Ankara", data, "image/jpeg")[0], status)
+    expect("API from another website", request(api_port, "PUT", "/v1/pictures/Ankara", picture, "image/jpeg", Origin="https://example.com")[0], 403)
+    expect("link to the picture", b'href="/pictures/Ankara"' in request(port, "GET", "/directory/Ankara")[2], True)
+
+
 def check_log(folder):
     """Each request and each render has one line, without the query, and each failure a cause."""
     port, api_port = free_port(), free_port()
@@ -788,6 +822,7 @@ def main(compiler):
                 check_password(tmp, api_port)
                 check_form(page_port)
                 check_crowd(page_port)
+                check_upload(page_port, api_port)
                 check_directory(page_port, api, api_port, page)
             finally:
                 api.kill()

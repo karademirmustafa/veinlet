@@ -12,6 +12,8 @@ priv const ROBOTS: u32 = 9
 priv const RULES: u32 = 10
 priv const RENEW_SHOWN: u32 = 11
 priv const SEARCH: u32 = 12
+priv const PICTURE: u32 = 13
+priv const SAVE_PICTURE: u32 = 14
 
 priv const SITEMAP_PATH: str = "/sitemap.xml"
 
@@ -24,6 +26,8 @@ pub layer Site(wasm: veinlet.Asset, hills: veinlet.Picture, figtree: veinlet.Ass
         b.add_with_plan(.Get, SITEMAP_PATH, SITEMAP, .Worker {})?
         b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?
         b.add_with_plan(.Get, SEARCH_PATH, SEARCH, .Worker {})?
+        b.add_with_plan(.Get, "$PICTURE_PATH{city}", PICTURE, .Worker {})?
+        b.add(.Post, "$PICTURE_PATH{city}", SAVE_PICTURE, http.RoutePolicy { body_plan: .Worker {}, max_body: .Some(MAX_UPLOAD) })?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?

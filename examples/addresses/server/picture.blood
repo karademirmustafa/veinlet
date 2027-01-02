@@ -1,0 +1,65 @@
+/// `/pictures/Ankara` shows the picture of a city and a form that sends another one. Nothing of it is kept, so a new picture
+/// shows at once.
+namespace address_server
+
+priv const PICTURE_PATH: str = "/pictures/"
+/// Twice what the API takes. Up to here the visitor reads why a file was too large. Beyond it, Blood ends the request with a 413 without a page.
+priv const MAX_UPLOAD: u64 = 2 * address_contract.MAX_PICTURE
+
+priv fn picture_path(city: str) -> str { "$PICTURE_PATH${std.enc.percent_encode(std.bytes.of_str(city), .Component)}" }
+
+priv fn api_path(city: str) -> str { "${address_contract.PICTURES}/${std.enc.percent_encode(std.bytes.of_str(city), .Component)}" }
+
+priv fn picture_page(req: http.Request, links: Links, status: u16 = 200, why: str = "") -> http.Response needs { http.Client, std.Log } {
+    let city = req.param(0) ?? ""
+    let reply = veinlet.ask(PICTURE_PATH, { headers => try { http.Client.head("${links.api_internal_url}${api_path(city)}", within(2_000, headers))? } }) catch { _ => return problem_page(503, "Not available", "The picture is not available. Try again later.") }
+    let title = "Picture of $city"
+    let page = web.page_bytes(head(title)) { v =>
+        navigation(mut v, "")
+        v.main { v =>
+            v.h1 { v => v.text(title) }
+            if !reply.is_ok() { v.p { v => v.text("There is none yet.") } }
+            if !why.is_empty() { v.p(role: "alert") { v => v.text(why) } }
+            v.el("form", web.Attrs {}) { v =>
+                for (name, value) in [("method", "post"), ("action", picture_path(city)), ("enctype", "multipart/form-data")] { v.attr(name, value) }
+                v.el("label", web.Attrs {}) { v =>
+                    v.text("JPEG, PNG or WebP, up to ${address_contract.MAX_PICTURE / 1_000_000} MB")
+                    v.el("input", web.Attrs {}) { v =>
+                        for (name, value) in [("type", "file"), ("name", "picture"), ("accept", "image/jpeg,image/png,image/webp"), ("required", "")] { v.attr(name, value) }
+                    }
+                }
+                v.submit("Save the picture")
+            }
+            v.p { v => v.link(city_path(city)) { v => v.text("Addresses in $city") } }
+            // The last thing on the page, because its size is not known and nothing may move when it arrives.
+            if reply.is_ok() {
+                v.el("img", web.Attrs {}) { v =>
+                    for (name, value) in [("src", "${links.api_url}${api_path(city)}"), ("alt", title.clone())] { v.attr(name, value) }
+                }
+            }
+        }
+    }
+    let csp = static_csp().replace("img-src 'self'", "img-src 'self' ${links.api_url}")
+    with_rules(web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", csp).with_header("Cache-Control", "no-store"))
+}
+
+priv fn save_picture(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    if !web.http.check_csrf(req) { return problem_page(403, "The picture was not saved", "The form came from another website.") }
+    let parts = veinlet.parts(req) catch { _ => return picture_page(req, links, 400, "The form did not arrive whole. Send it again.") }
+    for part in parts {
+        if part.name != "picture" { continue }
+        let bytes = part.bytes(req)
+        if bytes.is_empty() { return picture_page(req, links, 422, "Choose a file.") }
+        if bytes.len() > address_contract.MAX_PICTURE { return picture_page(req, links, 413, "The file is too large. Use a smaller one.") }
+        let .Some(kind) = address_contract.picture_type(bytes) else { return picture_page(req, links, 415, "The file is not a JPEG, PNG or WebP picture.") }
+        let city = req.param(0) ?? ""
+        let reply = veinlet.ask(PICTURE_PATH, { headers => try {
+            let all = headers.clone()
+            all.push(("Content-Type", kind.clone()))
+            http.Client.put("${links.api_internal_url}${api_path(city)}", .Bytes { data: bytes.to_vec() }, within(5_000, all))?
+        } }) catch { _ => return picture_page(req, links, 503, "The service gave no clear answer. Look at the picture before you try again.") }
+        if reply.is_ok() { return web.http.see_other(picture_path(city)) }
+        return picture_page(req, links, if reply.status >= 500 { 503 } else { reply.status }, if reply.status == 404 { "Save an address in $city first." } else { "The service refused the picture." })
+    }
+    picture_page(req, links, 422, "Choose a file.")
+}

@@ -1,0 +1,51 @@
+namespace veinlet
+
+/// Lists what it reads, so that a test can compare it.
+priv layer Lister: http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Post, "/", 1)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        let all = parts(req) catch { _ => return http.Response.status(400) }
+        http.Response.text(200, std.text.join(all.map({ p => "${p.name}|${p.file_name ?? "-"}|${p.content_type}|${std.text.from_utf8_lossy(p.bytes(req))}" }), "\n"))
+    }
+}
+
+priv const KIND: str = "Content-Type: multipart/form-data; boundary=XX\r\n"
+
+priv fn sent(body: str, kind: str = KIND) -> (u16, str) {
+    provide { Lister } {
+        let reply = http.call(.Post, "/", kind, body)
+        (reply.status, std.text.from_utf8_lossy(reply.body.as_bytes()))
+    }
+}
+
+test "fields and files arrive as the browser sent them" {
+    let form = "--XX\r\nContent-Disposition: form-data; name=\"city\"\r\n\r\nAnkara\r\n--XX\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"a; name=%22b%22.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n\r\n--X\r\n--YY\r\n\r\n--XX--\r\n"
+    assert sent(form) == (200, "city|-||Ankara\npicture|a; name=\"b\".jpg|image/jpeg|\r\n--X\r\n--YY\r\n")
+    assert sent(form, "content-type: Multipart/Form-Data; charset=utf-8; boundary=\"XX\"\r\n").0 == 200
+    assert sent("--XX\r\ncontent-disposition:form-data;name=f;filename=\"\"\r\n\r\n\r\n--XX--") == (200, "f|||")
+    assert sent("--XX--") == (200, "")
+}
+
+test "a form that is cut off or broken is refused as a whole" {
+    let form = "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--XX--"
+    assert sent(form) == (200, "a|-||b")
+    for n in 0..form.len() { assert sent(form[..n].clone()).0 == 400 }
+    for broken in [
+        "x$form",
+        form.replace("name=\"a\"", "title=\"a\""),
+        form.replace("name=\"a\"", "name=\"a"),
+        form.replace("form-data", "attachment"),
+        form.replace("Content-Disposition", "Content-Location"),
+        form.replace("\"\r\n\r\n", "\"\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n"),
+        form.replace("name=\"a\"", "name=\"${"a".repeat(MAX_PART_HEAD)}\""),
+    ] { assert sent(broken).0 == 400 }
+    for kind in ["", "Content-Type: multipart/form-data\r\n", "Content-Type: multipart/form-data; boundary=\r\n", "Content-Type: text/plain; boundary=XX\r\n", "Content-Type: multipart/form-data; boundary=${"X".repeat(71)}\r\n"] {
+        assert sent(form, kind).0 == 400
+    }
+}
+
+test "a form has a limited number of parts" {
+    let one = "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n\r\n"
+    assert sent("${one.repeat(MAX_PARTS)}--XX--").0 == 200
+    assert sent("${one.repeat(MAX_PARTS + 1)}--XX--").0 == 400
+}

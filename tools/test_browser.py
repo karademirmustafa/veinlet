@@ -202,6 +202,17 @@ def check_font(chrome, origin):
     expect("width of the heading", abs(after[0] - before[0]) < 0.01 * after[0], True)
 
 
+def check_upload(chrome, origin):
+    """A visitor without scripts chooses a picture, and the page then shows it."""
+    chrome.open(f"{origin}/pictures/Ankara", scripts=False)
+    chrome.wait_for("There is none yet.")
+    field = chrome.send("DOM.querySelector", nodeId=chrome.send("DOM.getDocument")["root"]["nodeId"], selector="input[type=file]")["nodeId"]
+    chrome.send("DOM.setFileInputFiles", nodeId=field, files=[str(ROOT / "examples/addresses/server/hills.jpg")])
+    chrome.run(SUBMIT)
+    chrome.wait_until("document.querySelector('img')?.naturalWidth === 1200")
+    expect("address after the upload", chrome.run("location.pathname"), "/pictures/Ankara")
+
+
 def check_filter(chrome, origin):
     """The form of a page without scripts leads to an address with the city."""
     chrome.open(f"{origin}/directory")
@@ -289,6 +300,7 @@ def main(compiler):
             check_filter(chrome, origin)
             check_picture(chrome, origin)
             check_font(chrome, origin)
+            check_upload(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)

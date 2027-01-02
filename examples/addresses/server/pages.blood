@@ -32,6 +32,8 @@ pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.
         match req.route_id {
             PLAIN_FORM => .Some(save(req, links.api_internal_url)),
             SEARCH => .Some(filtered(req, links)),
+            PICTURE => .Some(picture_page(req, links)),
+            SAVE_PICTURE => .Some(save_picture(req, links)),
             _ => .None,
         }
     }

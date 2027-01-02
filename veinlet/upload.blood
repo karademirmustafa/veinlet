@@ -1,0 +1,106 @@
+/// Reads what a form with a file sends, `multipart/form-data`.
+namespace veinlet
+
+/// Far more than a form has. Without a limit, a small request could ask for millions.
+priv const MAX_PARTS: u64 = 100
+priv const MAX_PART_HEAD: u64 = 8_192
+
+/// One field of the form.
+pub struct Part {
+    pub name: str
+    /// What the visitor's machine calls the file, and `.None` for a field without one. Empty when no file was chosen. Never use it as a path.
+    pub file_name: Option<str>
+    /// What the browser makes of the file's name, which says nothing about the bytes.
+    pub content_type: str
+    priv start: u64
+    priv end: u64
+}
+
+/// The request is no such form, or a part of it is missing.
+pub struct NotAForm {}
+
+/// Where the part's bytes are in the request, so that a file is not copied.
+pub fn Part.bytes(p: Part, req: http.Request) -> [u8] from { req } {
+    let body = req.body_bytes()
+    body[std.num.min(p.start, body.len())..std.num.min(p.end, body.len())]
+}
+
+/// Every field in the order of the form. The whole request is in memory by then, so give its route a limit:
+/// `.Worker { max_bytes: .Some(4_194_304) }`.
+pub fn parts(req: http.Request) -> Vec<Part> fails { NotAForm } {
+    let body = req.body_bytes()
+    let line = std.bytes.of_str("--${boundary(req.header("Content-Type") ?? "")?}")
+    let between = std.bytes.of_str("\r\n${std.text.from_utf8_lossy(line)}")
+    if !std.bytes.starts_with(body, line[..]) { fail NotAForm {} }
+    let found: Vec<Part> = []
+    let at = line.len()
+    loop {
+        // After the line comes either the end of the form or a part.
+        if std.bytes.starts_with(body[at..], b"--") { return found }
+        if !std.bytes.starts_with(body[at..], b"\r\n") || found.len() == MAX_PARTS { fail NotAForm {} }
+        let head_end = std.bytes.find(body, at, std.num.min(at + MAX_PART_HEAD, body.len()), b"\r\n\r\n")
+        if !std.bytes.starts_with(body[head_end..], b"\r\n\r\n") { fail NotAForm {} }
+        let part = part_of(std.bytes.to_str(body[at..head_end]) ?? fail NotAForm {})?
+        part.start = head_end + 4
+        part.end = std.bytes.find(body, part.start, body.len(), between[..])
+        if !std.bytes.starts_with(body[part.end..], between[..]) { fail NotAForm {} }
+        at = part.end + between.len()
+        found.push(part)
+    }
+}
+
+priv fn boundary(content_type: str) -> str fails { NotAForm } {
+    let (kind, values) = header_values(content_type)
+    let b = named(values, "boundary") ?? fail NotAForm {}
+    if kind != "multipart/form-data" || b.is_empty() || b.len() > 70 { fail NotAForm {} }
+    b
+}
+
+priv fn part_of(head: str) -> Part fails { NotAForm } {
+    let part = Part { name: "", file_name: .None, content_type: "", start: 0, end: 0 }
+    let named_once = false
+    for line in head.split("\r\n") {
+        let field = std.text.split_once(line, ":") ?? continue
+        match field.before.lower() {
+            "content-disposition" => {
+                let (kind, values) = header_values(field.after)
+                if kind != "form-data" || named_once { fail NotAForm {} }
+                named_once = true
+                part.name = plain(named(values, "name") ?? fail NotAForm {})
+                part.file_name = named(values, "filename").map({ move n => plain(n) })
+            },
+            "content-type" => part.content_type = field.after.trim().clone(),
+            _ => (),
+        }
+    }
+    if !named_once { fail NotAForm {} }
+    part
+}
+
+/// The three characters that browsers write in another way in a name.
+priv fn plain(name: str) -> str { name.replace("%22", "\"").replace("%0D", "\r").replace("%0A", "\n") }
+
+/// `form-data; name="a; b"` as its first word and its values.
+priv fn header_values(header: str) -> (str, Vec<(str, str)>) {
+    let values: Vec<(str, str)> = []
+    let first = std.text.split_once(header, ";") ?? return (header.trim().lower(), values)
+    let rest = first.after.clone()
+    while (try std.text.split_once(rest, "=")) is .Ok(pair) {
+        let name = pair.before.trim().lower()
+        let (value, more) = if (try std.text.strip_prefix(pair.after, "\"")) is .Ok(quoted) {
+            let parts = std.text.split_once(quoted, "\"") ?? break
+            (parts.before.clone(), std.text.strip_prefix(parts.after.trim(), ";") ?? "")
+        } else {
+            let parts = std.text.split_once(pair.after, ";") ?? std.text.Pair { before: pair.after.clone(), after: "" }
+            (parts.before.trim().clone(), parts.after.clone())
+        }
+        values.push((name, value))
+        rest = more
+    }
+    (first.before.trim().lower(), values)
+}
+
+priv fn named(values: Vec<(str, str)>, name: str) -> Option<str> {
+    for (key, value) in values { if key == name { return .Some(value.clone()) } }
+    .None
+}
