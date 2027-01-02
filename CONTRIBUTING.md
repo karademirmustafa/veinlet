@@ -16,7 +16,7 @@ Veinlet is at the feasibility stage. Bug reports, reproducible measurements, doc
 | Fix a typo or broken link | Open a pull request directly |
 | Report a vulnerability | Follow the [security policy](SECURITY.md), not a public issue |
 
-Titles such as `[VL-002]` come from the [task list](tools/backlog.json). Keep that prefix, because the queue uses it to recognize the task. 27 issues stay open: when one closes, the next task from the list is added. Reports count too and are never closed to reach that number.
+Titles such as `[VL-002]` come from the [task list](tools/backlog.json). Keep that prefix, because the queue uses it to recognize the task. 27 issues stay open: when one closes, the next task from the list is added. Reports count too and are never closed to reach that number. Maintainers and their agents do not open issues by hand, because that makes more than 27: add a task to the list, at the top if it should come next. A small fix needs no issue.
 
 ## Set up a clean checkout
 
