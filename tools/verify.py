@@ -3,6 +3,7 @@ import base64
 import contextlib
 import gzip
 import hashlib
+import html
 import http.client
 import json
 import os
@@ -112,6 +113,8 @@ def check_store(folder):
     link.symlink_to(store)
     ports, running, links = [free_port(), free_port()], [], []
     try:
+        refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "PORT": str(ports[0]), "PUBLIC_URL": "example.com"}, stderr=subprocess.DEVNULL, timeout=10)
+        expect("an origin without https", refused.returncode != 0, True)
         for port, home in zip(ports, (folder, folder / "next")):
             running.append(start(home / "page", port, ASSET_STORE=str(link)))
             links.append(island(request(port, "GET", "/")[2]))
@@ -188,21 +191,30 @@ def save_form(port, body=b"street=2+Main+St&city=Ankara", site="same-origin"):
 
 
 def check_search(port, url):
-    """Each page names its one address, and the sitemap lists them all. `url` is what the service was told."""
-    def described(path, own):
-        _, _, page = request(port, "GET", path)
-        expect(f"description of {path}", (page.count(b'<meta name="description" content="'), page.count(b'<meta property="og:title"'),
-                                          f'<link rel="canonical" href="{url}{own}">'.encode() in page), (1, 1, True))
-
-    for path in ("/", "/cities", "/directory"):
-        described(path, path)
-    described("/directory/%41nkara", "/directory/Ankara")
+    """Each page describes itself and names its one address, and the sitemap lists them all. `url` is what the service was told."""
+    strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
+    for path, own, title, description in (
+            ("/", "/", "Addresses", "Save an address and see all of them."),
+            ("/cities", "/cities", "Cities", "How many addresses each city has."),
+            ("/directory", "/directory", "Directory", "Every saved address."),
+            ("/directory/%41nkara", "/directory/Ankara", "Ankara", "Addresses in Ankara."),
+            (strange, strange, "İzmir <b>&", "Addresses in İzmir <b>&.")):
+        page = request(port, "GET", path)[2].decode()
+        head = {name: html.unescape(text) for name, text in re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)">', page)}
+        expect(f"description of {path}", [head.get(name) for name in ("description", "og:description", "og:title", "og:url", "twitter:card")],
+               [description, description, title, url + own, "summary"])
+        expect(f"address of {path}", re.findall(r'<link rel="canonical" href="([^"]*)">', page), [url + own])
     expect("error pages have no address", b"canonical" in request(port, "GET", "/nope")[2], False)
     expect("robots", request(port, "GET", "/robots.txt")[2].decode(), f"User-agent: *\nAllow: /\nSitemap: {url}/sitemap.xml\n")
     status, headers, body = request(port, "GET", "/sitemap.xml")
     expect("sitemap", (status, headers.get_content_type()), (200, "application/xml"))
-    paths = ["/", "/cities", "/directory", "/directory/Ankara", "/directory/Bursa", "/directory/Izmir", "/directory/" + urllib.parse.quote("İzmir <b>&")]
-    expect("addresses in the sitemap", sorted(entry.text for entry in ElementTree.fromstring(body).iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")), sorted(url + path for path in paths))
+    listed = [entry.text for entry in ElementTree.fromstring(body).iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+    expect("addresses in the sitemap", sorted(listed),
+           sorted(url + path for path in ("/", "/cities", "/directory", "/directory/Ankara", "/directory/Bursa", "/directory/Izmir", strange)))
+    expect("pages in the sitemap", {request(port, "GET", page.removeprefix(url))[0] for page in listed}, {200})
+    # From the second visit on, a copy does not wait for the renders of other pages.
+    expect("kept sitemap", request(port, "GET", "/sitemap.xml")[2], body)
+    return body
 
 
 def check_slow_api(port, api_port):
@@ -518,7 +530,9 @@ def check_directory(port, api, api_port, page):
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "İzmir <b>&"})[0], 201)
     wait_for("<title>İzmir &lt;b&gt;&amp;</title>".encode(), strange)
     expect("markup in a city", b"<b>" in request(port, "GET", strange)[2], False)
-    check_search(port, f"http://localhost:{port}")
+    for city in ("A/B", "Washington D.C.", "Ankara "):  # No address leads to a page of these.
+        expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": city})[0], 201)
+    sitemap = check_search(port, f"http://localhost:{port}")
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging, ThreadPoolExecutor() as pool:
@@ -529,6 +543,7 @@ def check_directory(port, api, api_port, page):
             began = time.monotonic()
             status, _, body = request(port, "GET", "/directory")
             expect("directory without the API", (status, b"1 Main St, Ankara" in body), (200, True))
+            expect("sitemap without the API", request(port, "GET", "/sitemap.xml")[2], sitemap)
             expect("no wait for the API", time.monotonic() - began < 1, True)
         hanging.settimeout(5)
         renders = [hanging.accept()[0] for _ in range(2)]  # The first render and one in the background.

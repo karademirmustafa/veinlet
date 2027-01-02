@@ -76,7 +76,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let api_url = without_slash(std.os.env("API_URL") ?? "http://localhost:8081")
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
-        let public_url = without_slash(std.os.env("PUBLIC_URL") ?? "")
+        let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
         let store = open_store(wasm)?
