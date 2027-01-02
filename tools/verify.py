@@ -287,8 +287,13 @@ def check_slow_api(port, api_port):
     expect_problem(port, "/pictures/Ankara", 503, "Not available")
     with ThreadingHTTPServer(("127.0.0.1", api_port), BaseHTTPRequestHandler) as api, ThreadPoolExecutor() as pool:
         pool.submit(api.serve_forever)
-        expect_problem(port, "/pictures/Ankara", 503, "Not available")  # This one answers, but with a 501.
-        api.shutdown()
+        try:
+            expect_problem(port, "/pictures/Ankara", 503, "Not available")  # This one answers, but with a 501.
+        finally:
+            api.shutdown()
+    form = b'--XX\r\nContent-Disposition: form-data; name="picture"; filename="a"\r\n\r\n\xff\xd8\xff\r\n--XX--'
+    answer = request(port, "POST", "/pictures/Ankara", form, "multipart/form-data; boundary=XX", **{"Sec-Fetch-Site": "same-origin"})
+    expect("upload without the API", (answer[0], b"before you try again" in answer[2]), (503, True))
 
 
 def check_slow_save(port, api_port):
