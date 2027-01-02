@@ -285,6 +285,7 @@ def main(compiler):
             check_without_island(chrome, origin, "5 Early St", held="*.wasm")
         finally:
             signal.alarm(0)
+            print(log.read_text(), file=sys.stderr)
             for process in running:
                 process.kill()
                 process.wait()
