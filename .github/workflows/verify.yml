@@ -32,13 +32,17 @@ jobs:
       - if: runner.os == 'Linux'
         run: python3 tools/test_browser.py .blood-toolchain/blood
   images:
-    runs-on: ubuntu-24.04
+    # The ruleset of `main` requires the names of the first two.
+    name: images (${{ matrix.service }}, ${{ matrix.path }})${{ matrix.os && ' on arm64' || '' }}
+    runs-on: ${{ matrix.os || 'ubuntu-24.04' }}
     timeout-minutes: 10
     strategy:
       matrix:
         include:
           - { service: api, path: v1/addresses }
           - { service: page, path: page.wasm }
+          - { service: api, path: v1/addresses, os: ubuntu-24.04-arm }
+          - { service: page, path: page.wasm, os: ubuntu-24.04-arm }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
