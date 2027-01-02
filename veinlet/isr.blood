@@ -174,7 +174,11 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
 /// Paths whose last visit was served from a copy. The cache may have dropped one since, and its next
 /// render then holds up the kept pages. That render takes the path off the list, so it
 /// happens once for each dropped path.
-priv struct Known { paths: std.sync.Mutex<cache.Lru<Key, bool>> }
+priv struct Known {
+    paths: std.sync.Mutex<cache.Lru<Key, bool>>
+    /// Copies that were rendered for a visitor, because the cache had none.
+    added: std.sync.Atomic<u64>
+}
 
 priv fn known_has(k: Known, secret: std.crypto.SipKey, raw: [u8]) -> bool {
     let path = std.bytes.to_str(raw) catch { _ => return false }
@@ -183,8 +187,30 @@ priv fn known_has(k: Known, secret: std.crypto.SipKey, raw: [u8]) -> bool {
 }
 
 priv fn known_update(k: Known, page: Key, v: Visit) {
+    if v.kept && v.rendered { let _ = k.added.fetch_add(1, .Relaxed) }
     k.paths.with { p =>
         if v.kept && !v.rendered { let _ = p.put(page.clone(), true) } else { let _ = p.remove(page) }
+    }
+}
+
+/// Counted since the start of this service.
+priv fn log_counters(pages: cache.Loading<Key, Kept, Kept>, added: u64, max_pages: u64) needs { std.Log } {
+    let s = pages.stats()
+    std.Log.log(.Info, "veinlet", "kept pages", [
+        .Uint("hits", s.hits_fresh + s.hits_stale),
+        .Uint("waited", s.coalesced),
+        .Uint("refused", s.hits_negative),
+        .Uint("renders", s.loads_ok),
+        .Uint("failures", s.loads_err),
+        // The cache has no number for this, but it drops a copy only when it is full.
+        .Uint("dropped", added.saturating_sub(max_pages)),
+    ])
+}
+
+priv layer Counters(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Known>, max_pages: u64): http.Ticker needs { std.Log } {
+    fn on_tick(_now_ms: u64) -> http.TickAction {
+        log_counters(pages, known.with { k => k.added.load(.Relaxed) }, max_pages)
+        .Continue
     }
 }
 
@@ -255,10 +281,12 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     let kept = http.WorkerPool.new(copies) catch { _ => fail InvalidConfig {} }
     defer kept.release()
     let paths = cache.Lru.new<Key, bool>(isr.max_pages) catch { _ => fail InvalidConfig {} }
-    let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths) })
+    let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths), added: std.sync.Atomic.new<u64>(0) })
     defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
     let flights = flights_new()
     defer flights_release(move flights)
+    // Each tick logs the counters.
+    if server.tick_ms is .None { server.tick_ms = .Some(60_000) }
     let (bound, handle) = http.BoundServer.bind(move server)?
     defer handle.release()
     provide { http.SseHub.None, Isr(pages, known, secret, isr.renew_key) } {
@@ -279,8 +307,9 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
                 renderers.join_ok()
                 copier.join_ok()
                 refresher.join_ok()
+                log_counters(pages, known.with { k => k.added.load(.Relaxed) }, isr.max_pages)
             }
-            provide { Lanes(pool, kept, known, secret), http.PipeLane.None, http.Ticker.None, Streaming(flights, isr.streams) } {
+            provide { Lanes(pool, kept, known, secret), http.PipeLane.None, Counters(pages, known, isr.max_pages), Streaming(flights, isr.streams) } {
                 bound.run_on_signals(signals)?
             }
         }

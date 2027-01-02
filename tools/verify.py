@@ -300,7 +300,8 @@ def check_https(folder):
 def check_renewal(folder, api_port):
     """The backend replaces a copy that is still fresh, and only with the key."""
     port = free_port()
-    page = start(f"{folder}/page", port, API_URL=f"http://localhost:{api_port}", RENEW_KEY="secret")
+    log = Path(folder, "counters")
+    page = start(f"{folder}/page", port, stderr=log.open("w"), API_URL=f"http://localhost:{api_port}", RENEW_KEY="secret")
     try:
         expect("first copy", b"Bursa" in request(port, "GET", "/directory")[2], False)
         expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Bursa"})[0], 201)
@@ -312,6 +313,8 @@ def check_renewal(folder, api_port):
             expect(f"renewal with {name}", request(port, "POST", "/directory", **headers)[0], status)
             expect(f"page after {name}", b"Bursa" in request(port, "GET", "/directory")[2], renewed)
         stop(page)
+        expect("counters", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
+               [{"hits": 3, "waited": 0, "refused": 0, "renders": 2, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
 
@@ -332,7 +335,8 @@ def check_log(folder):
             time.sleep(0.05)
             # The last line may still be half written.
             new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:].split(b"\n")[:-1]]
-            mine = [line for line in new if line.get("target") == "veinlet" and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
+            mine = [line for line in new if line.get("target") == "veinlet" and line["msg"] != "kept pages"
+                    and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
         return ([(line["msg"], *(line["fields"].get(name) for name in ("path", "status", "cause"))) for line in mine],
                 [line["fields"]["path"] for line in new if "refused" in line["fields"].get("cause", "")], mine)
 
