@@ -1,5 +1,5 @@
 # The example behind one https address: docker compose up --build
-# For a public one, point its name at this machine: SITE=addresses.example.com docker compose up --build -d
+# For a public one, point its name at this machine and put SITE=addresses.example.com into .env.
 services:
   api:
     build: { context: ., target: api }

@@ -1,6 +1,6 @@
 # One https address for both services. Caddy fetches and renews the certificate for it.
 {$SITE:localhost} {
-	# The page service compresses its own answers, the API does not.
+	# The page service compresses its files and streamed pages. This does the rest.
 	encode
 	reverse_proxy /v1/* api:8080
 	reverse_proxy page:8080

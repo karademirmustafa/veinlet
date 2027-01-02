@@ -65,16 +65,26 @@ def main():
     expect("cached file", (headers["Content-Encoding"], headers["Vary"], "immutable" in headers["Cache-Control"]), ("gzip", "Accept-Encoding", True))
     expect("compressed once", gzip.decompress(packed), call("GET", wasm)[2])
 
+    for number in range(20):
+        expect("add", call("POST", "/v1/addresses", {"street": f"{number} Long St", "city": "Ankara"}, Origin=SITE)[0], 201)
+    for path in ("/v1/addresses", "/directory"):
+        _, headers, packed = call("GET", path, **{"Accept-Encoding": "gzip"})
+        expect(f"{path} compressed", (headers["Content-Encoding"], gzip.decompress(packed)), ("gzip", call("GET", path)[2]))
+    expect("the same page is not sent again", call("GET", "/directory", **{"If-None-Match": headers["ETag"], "Accept-Encoding": "gzip"})[0], 304)
+
     for encoding in ("identity", "gzip"):
         compose("pause", "api")
         try:
             response = begin(trust, "GET", "/cities", **{"Accept-Encoding": encoding})
             text = zlib.decompressobj(31).decompress if encoding == "gzip" else bytes
-            first = text(response.read1())
-            expect("first part while the API is silent", first.endswith(b"<h1>Cities</h1>"), True)
+            first = b""
+            while b"<h1>Cities</h1>" not in first:  # Fails after 10 s if the proxy holds it back.
+                part = response.read1()
+                expect("page goes on", part != b"", True)
+                first += text(part)
         finally:
             compose("unpause", "api")
-        expect("rest", text(response.read()).endswith(b"<li>Ankara: 1</li></ul></main></body></html>"), True)
+        expect("rest", text(response.read()).endswith(b"<li>Ankara: 21</li></ul></main></body></html>"), True)
     print("Both services work behind one https address")
 
 

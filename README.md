@@ -182,10 +182,11 @@ The page and the API behind one https address, on one machine with Docker:
 docker compose up --build
 ```
 
-Open <https://localhost>. The browser warns, because Caddy signs that certificate itself. For a public address, point its name at the machine and open ports 80 and 443. Caddy then gets a real certificate. Anyone who finds the address can add entries, because the example has no sign-in:
+Open <https://localhost>. The browser warns, because Caddy signs that certificate itself. For a public address, point its name at the machine and open ports 80 and 443. Caddy then gets a real certificate. Anyone who finds the address can add entries, because the example has no sign-in. The name goes into `.env`, which Docker reads at each start:
 
 ```sh
-SITE=addresses.example.com docker compose up --build -d
+echo SITE=addresses.example.com > .env
+docker compose up --build -d
 ```
 
 `compose.yaml` holds the settings of both services, and `Caddyfile` sends `/v1/*` to the API and the rest to the page. Nothing else needs a setting: streamed pages keep arriving in parts, and the headers and compression of the page service pass through. Another proxy has to do the same. The page service sends `X-Accel-Buffering: no` with streamed pages, which nginx follows, but only Caddy is tested. Each service can still be built, replaced and moved on its own.
