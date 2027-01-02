@@ -2,6 +2,7 @@
 # Measures one page service on one processor core: ./load.sh NAME PORT COMMAND...
 # The API runs already, and API_URL names it. Needs Linux, curl, jq and oha.
 set -euo pipefail
+shopt -s inherit_errexit
 name=$1 port=$2
 shift 2
 origin=http://127.0.0.1:$port

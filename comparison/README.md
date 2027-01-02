@@ -24,7 +24,7 @@ Each service had one processor core, and the API and oha had the other three. Me
 
 - Veinlet's visitors who wait for the same list share one request to the API. The other two ask for each visitor. One visitor at a time shows the difference without that.
 - Veinlet and Next.js compress `/`. Astro leaves that to the proxy in front of it, so it had less to do. Nobody compressed `/directory`.
-- Every answer had its list. Under more load than here, Veinlet sends `/` without it, and the browser loads it.
+- At least 99.8% of the answers had their list. Under more load than here, Veinlet sends `/` without it, and the browser loads it.
 - Next.js puts the data of a page into its HTML a second time, so `/directory` has 22 KB instead of 5 and 6.
 - Node.js can use more cores with several processes, each with its own memory.
 
@@ -71,7 +71,7 @@ export API_URL=http://127.0.0.1:7001
 (cd astro && "$VEINLET/comparison/load.sh" astro 7030 node dist/server/entry.mjs)
 ```
 
-`BUILT` is the folder with `page` and `target/page.wasm`. `mean_bytes` is the average size of an answer under load. When it is the size in `answer`, no list was left out.
+`BUILT` is the folder with `page` and `target/page.wasm`. `mean_bytes` is the average size of an answer under load. The closer it is to the size in `answer`, the fewer lists were left out.
 
 For the browser, start the services on the same ports and run `visit.mjs` where Node.js finds `playwright`:
 
