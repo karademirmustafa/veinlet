@@ -1,5 +1,6 @@
 """Install the pinned Blood compiler after checking its digest."""
 import hashlib
+import io
 import json
 import platform
 import re
@@ -30,7 +31,23 @@ def verify_digest(path, expected):
         for block in iter(lambda: file.read(1 << 20), b""):
             digest.update(block)
     if digest.hexdigest() != expected:
-        raise SystemExit("Checksum mismatch. Nothing was installed.")
+        raise SystemExit(f"Checksum mismatch. Nothing was installed. Got {Path(path).stat().st_size} bytes with {digest.hexdigest()}")
+
+
+def download(url, file):
+    """Python reports no error when a connection ends before the whole file is there."""
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as src, open(file, "wb") as out:
+                shutil.copyfileobj(src, out)
+                wanted = src.headers["Content-Length"]
+        except OSError as error:
+            raise SystemExit(f"Download failed: {error}\nCheck network access to {url}")
+        size = file.stat().st_size
+        if wanted is None or size == int(wanted):
+            return
+        print(f"Got {size} of {wanted} bytes of {url}", file=sys.stderr)
+    raise SystemExit("Download failed: the connection ended too early three times")
 
 
 def install(dest):
@@ -42,11 +59,7 @@ def install(dest):
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         archive = Path(tmp, "blood.tar.gz")
         url = f"{PIN['source']}blood-{PIN['version']}-{name}.tar.gz"
-        try:
-            with urllib.request.urlopen(url, timeout=60) as src, open(archive, "wb") as out:
-                shutil.copyfileobj(src, out)
-        except OSError as error:
-            raise SystemExit(f"Download failed: {error}\nCheck network access to {url}")
+        download(url, archive)
         verify_digest(archive, PIN["sha256"][name])
         stage = Path(tmp, "stage")
         stage.mkdir()
@@ -69,6 +82,12 @@ def rejects(message, action, *args):
         raise AssertionError(f"Expected failure: {message}")
 
 
+class Answer(io.BytesIO):
+    def __init__(self, body, length):
+        super().__init__(body)
+        self.headers = {"Content-Length": length}
+
+
 def self_test():
     assert f'toolchain: "{PIN["version"]}"' in (ROOT / "workspace.blood").read_text()
     assert PIN["source"].endswith(f"/v{PIN['version']}/")
@@ -84,6 +103,14 @@ def self_test():
                 patch(f"{__name__}.host", return_value="linux-x86_64"):
             rejects("Download failed", install, target)
         assert not target.exists()
+        for short in (1, 3):
+            sent = [(b"blo", "5")] * short + [(b"blood", "5")]
+            with patch("urllib.request.urlopen", side_effect=[Answer(*answer) for answer in sent]):
+                if short == 1:
+                    download("http://test", sample)
+                    assert sample.read_bytes() == b"blood"
+                else:
+                    rejects("ended too early", download, "http://test", sample)
     print("Toolchain pin checks passed")
 
 

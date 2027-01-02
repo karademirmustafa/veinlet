@@ -513,6 +513,8 @@ python3 tools/test_update.py .blood-toolchain/blood
 
 ## Speed
 
+[Compared with Next.js and Astro](comparison/README.md): the same two pages on one processor core, and a first visit over a slow connection.
+
 ```sh
 python3 tools/measure.py .blood-toolchain/blood
 ```
