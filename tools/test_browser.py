@@ -183,6 +183,25 @@ def check_picture(chrome, origin):
     print(f"picture in bytes: {got}", file=sys.stderr)
 
 
+def check_font(chrome, origin):
+    """The heading is there before its font, and has the same size after it."""
+    size = "JSON.stringify((() => { const r = document.createRange(); r.selectNodeContents(document.querySelector('h1')); const b = r.getBoundingClientRect(); return [b.width, b.height] })())"
+    chrome.open("about:blank", held="*/assets/figtree.*")
+    chrome.send("Page.navigate", url=f"{origin}/cities")
+    chrome.wait_for("Ankara:")
+    chrome.wait_until("performance.getEntriesByName('first-contentful-paint').length")
+    expect("font before its file", chrome.run("[...document.fonts].map(f => f.family + ' ' + f.status).join()"), "Figtree loading,Figtree-until-loaded loaded")
+    # A longer text shows a wrong number better than "Cities" does.
+    chrome.run("(h => { h.textContent = 'The quick brown fox jumps over the lazy dog'; h.style.whiteSpace = 'nowrap' })(document.querySelector('h1'))")
+    before = json.loads(chrome.run(size))
+    chrome.send("Fetch.continueRequest", requestId=chrome.paused.pop()["requestId"])
+    chrome.wait_until("[...document.fonts].every(f => f.status === 'loaded')")
+    after = json.loads(chrome.run(size))
+    print(f"heading before and after its font: {before} {after}", file=sys.stderr)
+    expect("height of the heading", abs(after[1] - before[1]) <= 1, True)
+    expect("width of the heading", abs(after[0] - before[0]) < 0.01 * after[0], True)
+
+
 def check_filter(chrome, origin):
     """The form of a page without scripts leads to an address with the city."""
     chrome.open(f"{origin}/directory")
@@ -269,6 +288,7 @@ def main(compiler):
             check_links(chrome, origin, log)
             check_filter(chrome, origin)
             check_picture(chrome, origin)
+            check_font(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)

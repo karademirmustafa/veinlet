@@ -95,6 +95,25 @@ The reply is not kept, so it may depend on the query, the cookies and the body. 
 
 Each visit asks the API. When only a few values make sense, give each one a kept page instead, such as `/directory/Ankara`.
 
+## Use a font of your own
+
+Start with the fonts of the visitor's system, as every page of the example but one does. They cost nothing and are there at once. A font of your own is worth it when it carries your brand, and then often in the headings alone.
+
+The heading of `/cities` uses Figtree, from a file of 11 KB. Measured by `tools/measure.py` with an empty cache on a connection with 150 ms and 1.6 Mbit/s, median of 5 visits in Chrome. The first row is the same page with the file blocked, and for the last one we added `preload_fonts` to `cities_head`:
+
+| `/cities` | Text is there | Font is there | Picture is there | Moves |
+|---|---|---|---|---|
+| System font | 0.19 s | | 0.48 s | 0 |
+| Own font, as in the example | 0.20 s | 0.44 s | 0.54 s | 0 |
+| Own font with `web.Head.preload_fonts` | 0.29 s | 0.43 s | 0.54 s | 0 |
+
+To add one, follow `heading_font` in `server/cities.blood`:
+
+1. Take a WOFF2 file with only the characters and the weight you need, and keep its license next to it. A Turkish text needs `latin-ext` as well: give that file an `@font-face` of its own with a `unicode-range`, and only pages with such letters load it.
+2. Read it with `veinlet.Asset.read`, which gives it an address with its hash, so browsers keep it for good. Answer for it in `handle`, and add it to the store.
+3. Leave it out of `preload_fonts` while the style is part of the HTML. The browser finds the file early enough, and with `preload_fonts` Chrome waits up to 0.1 s for it before it shows any text.
+4. Name a font of the system that looks the same size until the file is there, so that no line breaks anew. `size-adjust` is the width of a text such as "The quick brown fox jumps over the lazy dog" in your font divided by its width in Arial, in the same weight. `ascent-override` and `descent-override` are the values of your font file divided by that number. `tools/test_browser.py` compares that text before and after. Android has no Arial: there the heading shows in the system's font at its own width first, and a long one can break anew.
+
 ## One rule for many pages
 
 `check` in the `veinlet.Pages` layer is asked before every kept, streamed or other page, every file and form, and every address without a page. What it returns is sent in place of the page, so a rule for everything below a path is written once, and a page that you add there later follows it too:
@@ -348,7 +367,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `SITE_PASSWORD` | Page | Password that the browser asks for before it shows [any page](#one-rule-for-many-pages). Everyone may see them if not set. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
-| `PICTURES` | Page | Folder with the pictures, `examples/addresses/server` if not set. The image has its own. |
+| `FILES` | Page | Folder with the pictures and the font, `examples/addresses/server` if not set. The image has its own. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 

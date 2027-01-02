@@ -40,7 +40,7 @@ Needed by most sites. These come first.
 | Renew all kept pages that show a record | Yes | Yes | – | Tested | |
 | Description, social card, sitemap, robots | Yes | Yes | In part | Tested | |
 | Images in several sizes | Yes | Yes | – | Tested, made when the service starts | |
-| Own fonts that load early | Yes | Yes | – | blood-web | VL-106 |
+| Own fonts without a jump | Yes | Yes | – | Tested; the numbers for the fallback are yours to work out | |
 | Load the next page before the click | Yes | Yes | – | Tested | |
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Tested with a password for the whole site | |

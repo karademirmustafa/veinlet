@@ -65,5 +65,5 @@ FROM service AS page
 COPY --from=build-page /out /app
 COPY --from=build-page --chown=nonroot /store /app/store
 COPY --from=build-island /out /app/target
-COPY examples/addresses/server/hills.jpg /app/pictures/
-ENV PICTURES=/app/pictures
+COPY examples/addresses/server/hills.jpg examples/addresses/server/figtree.woff2 examples/addresses/server/figtree-license.txt /app/files/
+ENV FILES=/app/files

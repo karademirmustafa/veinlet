@@ -55,7 +55,7 @@ def free_port():
 
 
 def start(binary, port, folder=None, stderr=None, **env):
-    server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "PICTURES": str(ROOT / "examples/addresses/server"), "PORT": str(port), **env}, stderr=stderr)
+    server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(port), **env}, stderr=stderr)
     deadline = time.monotonic() + 5
     while True:
         try:
@@ -113,7 +113,7 @@ def check_store(folder):
     link.symlink_to(store)
     ports, running, links = [free_port(), free_port()], [], []
     try:
-        refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "PICTURES": str(ROOT / "examples/addresses/server"), "PORT": str(ports[0]), "PUBLIC_URL": "example.com"}, stderr=subprocess.DEVNULL, timeout=10)
+        refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(ports[0]), "PUBLIC_URL": "example.com"}, stderr=subprocess.DEVNULL, timeout=10)
         expect("an origin without https", refused.returncode != 0, True)
         for port, home in zip(ports, (folder, folder / "next")):
             running.append(start(home / "page", port, ASSET_STORE=str(link)))
@@ -126,8 +126,8 @@ def check_store(folder):
         (folder / "secret").write_text("x")
         (store / ".hidden").write_text("x")
         (store / "blood-boot.000000000000.js").write_text("x")
-        for picture in re.findall(r'/assets/(hills[^ "]+) ', request(ports[0], "GET", "/cities")[2].decode()):
-            shutil.copy(store / picture, store / picture.replace("hills", "older"))
+        for picture in re.findall(r'/assets/((?:hills|figtree)[^ ")]+)[ ")]', request(ports[0], "GET", "/cities")[2].decode()):
+            shutil.copy(store / picture, store / re.sub("hills|figtree", "older", picture))
         for port, other, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
             status, headers, data = request(port, "GET", other)
             expect("shared file", (status, headers.get_content_type(), data == (folder / home / "target/page.wasm").read_bytes()),
@@ -138,8 +138,8 @@ def check_store(folder):
                 expect(f"no file {name!r}", (status >= 400, "immutable" in (headers["Cache-Control"] or "")), (True, False))
             status, headers, data = request(port, "GET", "/assets/blood-boot.000000000000.js")
             expect("script of another version", (status, headers.get_content_type(), data), (200, "text/javascript", b"x"))
-            older = [request(port, "GET", f"/assets/{file.name}") for file in store.glob("older.*.jpg")]
-            expect("pictures of another version", [(status, headers.get_content_type(), "immutable" in headers["Cache-Control"]) for status, headers, _ in older], [(200, "image/jpeg", True)] * 3)
+            older = [request(port, "GET", f"/assets/{file.name}") for file in sorted(store.glob("older.*"), key=lambda file: file.suffix)]
+            expect("pictures and font of another version", [(status, headers.get_content_type(), "immutable" in headers["Cache-Control"]) for status, headers, _ in older], [(200, "image/jpeg", True)] * 3 + [(200, "font/woff2", True)])
         stop(running[0])
         # Root may write anywhere, so this shows something only for other users.
         store.chmod(0o555)
@@ -218,6 +218,16 @@ def check_picture(port):
         sizes.append(len(data))
     expect("widths, from small to large", ([int(width) for _, width in offered], sizes == sorted(set(sizes))), ([400, 800, 1200], True))
     expect("place for the picture", 'width="1200" height="675"' in picture, True)
+
+
+def check_font(port):
+    """The style names the font, and nothing asks for it earlier, which would hold back the page."""
+    page = request(port, "GET", "/cities")[2].decode()
+    address, = re.findall(r"/assets/figtree\.[0-9a-f]{16}\.woff2", page)
+    expect("font in the style", (f"url({address})" in page, 'as="font"' in page), (True, False))
+    status, headers, data = request(port, "GET", address)
+    expect("font", (status, headers.get_content_type(), data[:4], "immutable" in headers["Cache-Control"]), (200, "font/woff2", b"wOF2", True))
+    expect("pages without it", [b"figtree" in request(port, "GET", path)[2] for path in ("/", "/nope")], [False, False])
 
 
 def check_moved(port):
@@ -477,7 +487,7 @@ def check_password(folder, api_port):
     def basic(text):
         return {"Authorization": "Basic " + base64.b64encode(text.encode()).decode()}
 
-    unreadable = subprocess.run([f"{folder}/page"], cwd=folder, env={**os.environ, "PICTURES": str(ROOT / "examples/addresses/server"), "PORT": str(free_port()), "SITE_PASSWORD": "\udcff"}, stderr=subprocess.DEVNULL, timeout=5)
+    unreadable = subprocess.run([f"{folder}/page"], cwd=folder, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(free_port()), "SITE_PASSWORD": "\udcff"}, stderr=subprocess.DEVNULL, timeout=5)
     expect("start with an unreadable password", unreadable.returncode == 0, False)
     port, right = free_port(), basic("anyone:geheim:ü")
     page = start(f"{folder}/page", port, stderr=subprocess.DEVNULL, API_URL=f"http://localhost:{api_port}", PUBLIC_URL="https://veinlet.example", RENEW_KEY="key", SITE_PASSWORD="geheim:ü")
@@ -765,6 +775,7 @@ def main(compiler):
             check_update(page_port, Path(tmp))
             check_store(Path(tmp))
             check_picture(page_port)
+            check_font(page_port)
             check_moved(page_port)
             check_slow_api(page_port, api_port)
             check_slow_save(page_port, api_port)

@@ -12,6 +12,7 @@ pub struct Links {
     /// The address that visitors use, or empty.
     pub public_url: str
     pub hills: veinlet.Picture
+    pub heading_font: str
 }
 
 /// With a `password`, every page asks for it.

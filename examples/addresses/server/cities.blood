@@ -2,10 +2,23 @@
 /// API answers.
 namespace address_server
 
-priv fn cities_head(links: Links) -> web.Head { described(head("Cities"), "How many addresses each city has.", links.public_url, "/cities") }
+/// The style of the heading, which has a font of its own. Until the file is there, the browser shows Arial, stretched to the same width and height,
+/// so nothing moves. Android has no Arial and shows its own font. The numbers are for this font: README, "Use a font of your own".
+priv fn heading_font(url: str) -> str {
+    "
+@font-face { font-family: Figtree; font-weight: 700; font-display: swap; src: url($url) format(\"woff2\") }
+@font-face { font-family: Figtree-until-loaded; font-weight: 700; src: local(\"Arial Bold\"), local(\"Liberation Sans Bold\"); size-adjust: 95.5%; ascent-override: 99.5%; descent-override: 26.2%; line-gap-override: 0% }
+h1 { font-family: Figtree, Figtree-until-loaded, system-ui, sans-serif }
+"
+}
+
+/// Not in `preload_fonts`: Chrome then shows the text later, and the style already names the file.
+priv fn cities_head(links: Links) -> web.Head {
+    described(head("Cities", links.heading_font), "How many addresses each city has.", links.public_url, "/cities")
+}
 
 priv fn cities_begin(links: Links) -> veinlet.Start {
-    veinlet.Start { head: stream_head(.Static, static_csp()), first: cities_top(links), too_late: .Some(cities_rest(links, .None)) }
+    veinlet.Start { head: stream_head(.Static, static_csp(links.heading_font)), first: cities_top(links), too_late: .Some(cities_rest(links, .None)) }
 }
 
 /// The browser asks for the picture while the API still counts.

@@ -61,6 +61,27 @@ def visit(chrome, url, slower=1):
     return result
 
 
+def visit_cities(chrome, url, *blocked):
+    """A page whose heading has a font of its own. Without the file, the heading keeps the look of the first moment."""
+    chrome.open("about:blank")
+    chrome.send("Network.enable")
+    chrome.send("Network.clearBrowserCache")
+    chrome.send("Network.setBlockedURLs", urls=list(blocked))
+    chrome.send("Network.emulateNetworkConditions", **NETWORK)
+    chrome.send("Page.enable")
+    chrome.send("Page.addScriptToEvaluateOnNewDocument", source="""window.moved = 0;
+new PerformanceObserver(l => l.getEntries().forEach(e => moved += e.value)).observe({ type: 'layout-shift', buffered: true });
+new PerformanceObserver(l => l.getEntries().forEach(e => window.largest = e.startTime)).observe({ type: 'largest-contentful-paint', buffered: true })""")
+    chrome.send("Page.navigate", url=url)
+    chrome.wait_until("document.readyState === 'complete' && window.largest && document.fonts.status === 'loaded'")
+    time.sleep(0.3)
+    expect("own font", chrome.run("[...document.fonts][0].status"), "error" if blocked else "loaded")
+    result = json.loads(chrome.run("""JSON.stringify({ first_ms: performance.getEntriesByName('first-contentful-paint')[0].startTime, picture_ms: largest,
+  font_ms: performance.getEntriesByType('resource').find(e => e.name.includes('figtree'))?.responseEnd ?? 0, moved })"""))
+    chrome.send("Page.close")
+    return result
+
+
 def summary(visits):
     if any(v["files"] != visits[0]["files"] for v in visits):
         raise SystemExit(f"The visits downloaded different files: {visits}")
@@ -85,6 +106,7 @@ def main(compiler):
             expect("add", request(api_port, "POST", "/v1/addresses", MAIN_ST)[0], 201)
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
+            cities = {"with_font": [], "without_font": []}
             visits = {"first_visit": [], "next_visit": [], "first_visit_slow_processor": [], "next_visit_slow_processor": []}
             for _ in range(RUNS):
                 for name, seen in visits.items():
@@ -92,6 +114,8 @@ def main(compiler):
                         chrome.open("about:blank")
                         chrome.send("Network.clearBrowserCache")
                     seen.append(visit(chrome, origin, PROCESSOR if name.endswith("processor") else 1))
+                for name, blocked in (("with_font", ()), ("without_font", ("*figtree*",))):
+                    cities[name].append(visit_cities(chrome, f"{origin}/cities", *blocked))
         finally:
             signal.alarm(0)
             for process in running:
@@ -99,7 +123,8 @@ def main(compiler):
                 process.wait()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    print(json.dumps({name: summary(seen) for name, seen in visits.items()}, indent=2))
+    print(json.dumps({**{name: summary(seen) for name, seen in visits.items()},
+                      "cities": {name: {key: round(statistics.median(v[key] for v in seen), 3) for key in seen[0]} for name, seen in cities.items()}}, indent=2))
 
 
 if __name__ == "__main__":
