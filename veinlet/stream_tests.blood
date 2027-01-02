@@ -31,7 +31,7 @@ test "the first part leaves before the rest exists, and a long rest leaves in pi
 
         f.jobs.close()
         let woken: u64 = 0
-        provide { Slow } { finish_pages(f, { => woken += 1 }) }
+        provide { Slow, std.sys.Clock.Test } { finish_pages(f, { => woken += 1 }) }
         assert woken == 1
         out.clear()
         let pieces: u64 = 1
@@ -64,8 +64,28 @@ test "a page that is useful without its data does not wait for a turn" {
         assert next_part(f, 2, mut out) is .Done && std.text.from_utf8_lossy(out.view_of()) == "first other"
         let _ = land(f, 1)
         f.jobs.close()
-        provide { Slow } { finish_pages(f, { => () }) }
+        provide { Slow, std.sys.Clock.Test } { finish_pages(f, { => () }) }
         assert !begun(f, 3, "/slow", other) // A thread is free again, and only the closed queue refuses.
+    }
+}
+
+test "a page whose turn comes too late gets its apology, and others are still loaded" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    provide { Slow, std.sim.SimClockStore(), std.sim.SimClock } {
+        flights.with { f =>
+            let apology = Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), too_late: .Some(std.bytes.of_str("sorry")) }
+            std.sim.ClockCtrl.advance(2 * PATIENCE_NS)
+            let now = std.sys.Clock.now()
+            let _ = take_off(f, 1, "/slow", apology, 1, false, 0)
+            let _ = take_off(f, 2, "/slow", apology, 1, false, now)
+            assert begun(f, 3, "/slow")
+            f.jobs.close()
+            finish_pages(f, { => () })
+            let first = std.bytes.Bytes.new()
+            assert next_part(f, 1, mut first) is .Done && std.text.from_utf8_lossy(first.view_of()) == "first sorry"
+            for id in [2u64, 3] { assert next_part(f, id, mut first) is .More }
+        }
     }
 }
 

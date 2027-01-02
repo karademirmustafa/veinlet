@@ -5,7 +5,7 @@ namespace address_server
 priv fn cities_head() -> web.Head { web.Head { title: "Cities" } }
 
 priv fn cities_begin() -> veinlet.Start {
-    veinlet.Start { head: web.http.stream_head(.Static), first: top(cities_head()) }
+    veinlet.Start { head: web.http.stream_head(.Static), first: top(cities_head()), too_late: .Some(cities_rest(.None)) }
 }
 
 priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.Log } {
@@ -15,6 +15,10 @@ priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.Log } {
             .None
         },
     }
+    cities_rest(counts)
+}
+
+priv fn cities_rest(counts: Option<Map<str, u64>>) -> Vec<u8> {
     bottom(cities_head(), web.render_chunk { v =>
         if counts is .Some(c) {
             v.ul { v =>
