@@ -313,7 +313,7 @@ python3 tools/test_update.py .blood-toolchain/blood
 python3 tools/measure.py .blood-toolchain/blood
 ```
 
-It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) and measures the time until the list shows and until the form reacts. Result on 2027-01-02 with Blood 0.0.30 and Chrome 159 on a 4-core Linux x86_64 machine, median of 5 visits:
+It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) and measures the time until the list shows, until the form reacts and until a typed letter shows. Result on 2027-01-02 with Blood 0.0.30 and Chrome 159 on a 4-core Linux x86_64 machine, median of 5 visits:
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
@@ -325,6 +325,21 @@ When the browser loaded the list itself, it showed after 0.94 s on a first visit
 The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit.
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run with 99 more added at the start, the HTML takes 3 KB and the list shows after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
+
+### On a slow processor
+
+`measure.py` repeats the visits with Chrome's main thread slowed down 6 times, and types 18 letters into the form on each visit. A letter counts from the key press until the next frame is drawn. Result in the same environment, median and range of 5 visits, and of their 90 letters:
+
+| Visit | List shows after | Form reacts after | A letter shows after |
+|---|---|---|---|
+| First | 0.17 s (0.17 to 0.17) | 0.78 s (0.78 to 0.78) | 11 ms (2 to 17) |
+| First, 6 times slower | 0.21 s (0.21 to 0.22) | 0.86 s (0.85 to 0.87) | 12 ms (8 to 24) |
+| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (2 to 16) |
+| Next, 6 times slower | 0.22 s (0.19 to 0.23) | 0.35 s (0.34 to 0.38) | 12 ms (8 to 18) |
+
+On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
+
+"6 times slower" is relative to this machine and does not stand for a certain phone. Chrome slows down only the main thread. It compiles the WebAssembly file on other threads at full speed, so a real slow phone needs longer before the form reacts.
 
 ### What the WebAssembly file contains
 
