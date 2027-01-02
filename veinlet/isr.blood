@@ -172,7 +172,8 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
 }
 
 /// Paths whose last visit was served from a copy. The cache may have dropped one since, and its next
-/// render then holds up the kept pages. That render takes the path off the list, so it happens once.
+/// render then holds up the kept pages. That render takes the path off the list, so it
+/// happens once for each dropped path.
 priv struct Known { paths: std.sync.Mutex<cache.Lru<Key, bool>> }
 
 priv fn known_has(k: Known, secret: std.crypto.SipKey, raw: [u8]) -> bool {
@@ -248,7 +249,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     let workers = first_workers(isr.workers, isr.streams, http.WorkerPool.max_workers())?
     let pool = http.WorkerPool.new(http.WorkerConfig { workers }) catch { _ => fail InvalidConfig {} }
     defer pool.release()
-    // One is enough, because a kept page only has to be copied. For the same reason nobody is refused,
+    // One is enough, because a kept page only has to be copied. For the same reason all visitors may wait,
     // while at most 64 visitors wait for a first render.
     let copies = http.WorkerConfig { workers: 1, offload: http.OffloadOptions { max_in_flight: server.max_conns } }
     let kept = http.WorkerPool.new(copies) catch { _ => fail InvalidConfig {} }
