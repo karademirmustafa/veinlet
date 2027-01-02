@@ -340,6 +340,8 @@ def check_api(port, origin):
     expect("add", api("POST", MAIN_ST), (201, ADDED))
     expect("duplicate", api("POST", MAIN_ST), (409, "Duplicate"))
     expect("missing street", api("POST", {**MAIN_ST, "street": " "}), (422, {"Missing": {"field": "street"}}))
+    # 41 characters, but 82 bytes.
+    expect("long city", api("POST", {**MAIN_ST, "city": "ş" * 41}), (422, {"TooLong": {"field": "city", "max": 80}}))
     expect("list", api("GET"), (200, [ADDED]))
 
 
