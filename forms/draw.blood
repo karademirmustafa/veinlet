@@ -23,7 +23,7 @@ pub fn Form.draw<T, M>(f: Form<T>, mut v: web.View<M>, action: str, lift: (move 
             // The browser's own messages have other words and look different in each browser.
             v.attr("novalidate", "")
             // The Enter key presses the first button, and that must not be one that removes a row.
-            if f.shown.fields.any({ field => field.kind == .List }) { v.submit("", web.Attrs { hidden: true }) }
+            if has_list(f.shown.fields) { v.submit("", web.Attrs { hidden: true }) }
             let fields = Fields { shown: f.shown.clone(), says: in_english }
             fields.for_all(mut v)
             body(fields, mut v)
@@ -34,12 +34,22 @@ pub fn Form.draw<T, M>(f: Form<T>, mut v: web.View<M>, action: str, lift: (move 
 /// The same fields with messages in another language. `says` makes one from the label and the rule.
 pub fn Fields.saying(f: Fields, says: fn(str, rules.Why) -> str) -> Fields { Fields { shown: f.shown.clone(), says } }
 
-/// Problems that belong to no field of the type.
+priv fn has_list(fields: Vec<rules.Field>) -> bool {
+    for field in fields { if field.kind == .List || (field.kind == .Group && has_list(field.fields)) { return true } }
+    false
+}
+
+/// Problems that belong to no control, such as one with a whole row.
 priv fn Fields.for_all(f: Fields, mut v: web.View<Event>) {
-    for p in f.shown.refused {
-        if !p.at.is_empty() && f.shown.fields.any({ field => is_inside(p.at, field.name) }) { continue }
-        v.p(key: "problem", class: "problem", role: "alert") { v => v.text(p.why.text()) }
-    }
+    for p in f.shown.refused { f.for_none(mut v, p) }
+    for p in f.shown.wrong { f.for_none(mut v, p) }
+}
+
+priv fn Fields.for_none(f: Fields, mut v: web.View<Event>, p: rules.Problem) {
+    if find(f.shown.fields, p.at) is .Some(field) && field.kind != .Group { return }
+    let text = p.why.text()
+    let key = "problem.${p.at}.$text"
+    v.p(key: key, class: "problem", role: "alert") { v => v.text(text) }
 }
 
 /// One line, several lines, or what the type asks for: an email address, a date, a number.
@@ -88,6 +98,7 @@ pub fn Fields.ticks(f: Fields, mut v: web.View<Event>, at: str, label: str, choi
 priv fn Fields.boxes(f: Fields, mut v: web.View<Event>, at: str, label: str, choices: [(str, str)], kind: str, o: Options) {
     let key = "$at.group"
     v.el("fieldset", web.Attrs { key }) { v =>
+        if kind == "radio" { v.attr("role", "radiogroup") }
         for (name, value) in f.about(at, o.hint) { v.attr(name, value) }
         v.cls_text("legend", "", label)
         f.hint(mut v, at, o.hint)

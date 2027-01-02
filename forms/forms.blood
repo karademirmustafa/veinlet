@@ -34,7 +34,7 @@ pub enum Event {
 
 /// A form as the server hands it to the browser inside the page's `Props`.
 @derive(Default, Eq, Show, web.Wire)
-pub struct Kept { texts: str = "", wrong: Vec<(str, str)> = [], refused: Vec<(str, str)> = [] }
+pub struct Kept { texts: str = "", wrong: bool = false, refused: Vec<(str, str)> = [] }
 
 /// Names of the buttons that change the rows. Their value is the list or the row.
 priv const ADD: str = "forms.add"
@@ -61,13 +61,14 @@ priv fn Shown.reset(mut s: Shown, move texts: rules.Texts) {
 pub fn Form.keep<T>(f: Form<T>) -> Kept {
     let all = web.Form.new()
     for (at, text) in f.shown.texts.all() { all.add(at, text) }
-    Kept { texts: all.to_urlencoded(), wrong: [(p.at.clone(), p.why.text()) for p in f.shown.wrong], refused: [(p.at.clone(), p.why.text()) for p in f.shown.refused] }
+    Kept { texts: all.to_urlencoded(), wrong: !f.shown.wrong.is_empty(), refused: [(p.at.clone(), p.why.text()) for p in f.shown.refused] }
 }
 
 pub fn Form.resume<T: rules.Rules>(id: str, k: Kept) -> Form<T> {
     let f = Form.new<T>(id)
     f.shown.texts = texts_of(k.texts)
-    f.shown.wrong = [said(p.0, p.1) for p in k.wrong]
+    // Looked up again and not sent along, because the words depend on the language of the page.
+    if k.wrong { f.shown.wrong = f.shown.look<T>() }
     f.shown.refused = [said(p.0, p.1) for p in k.refused]
     f
 }
@@ -86,6 +87,8 @@ priv fn texts_of(sent: str) -> rules.Texts {
         if b == '&' {
             let text = std.text.from_utf8_lossy(part[..])
             if name is .Some(n) { all.add(n, text) } else if !text.is_empty() { all.add(text, "") }
+            // One too many, so that `rules.read` refuses it. Nobody can make the page draw more than that.
+            if all.all().len() > rules.MAX_TEXTS { return all }
             name = .None
             part = []
         } else if b == '=' && name is .None {
@@ -163,10 +166,11 @@ priv fn Form.look_again<T: rules.Rules>(mut f: Form<T>, at: str) {
     f.shown.refused = [p.clone() for p in f.shown.refused if p.at != at]
     if f.shown.wrong.is_empty() { return }
     let before = [p.at.clone() for p in f.shown.wrong]
-    f.shown.wrong = match rules.read<T>(f.shown.texts) {
-        .Ok(_) => [],
-        .Err(found) => [p.clone() for p in found if before.contains(p.at)],
-    }
+    f.shown.wrong = [p.clone() for p in f.shown.look<T>() if before.contains(p.at)]
+}
+
+priv fn Shown.look<T: rules.Rules>(s: Shown) -> Vec<rules.Problem> {
+    match rules.read<T>(s.texts) { .Ok(_) => [], .Err(found) => move found }
 }
 
 /// Puts `says` under the field, such as "is already taken". An empty `at` is the whole form.
@@ -193,7 +197,10 @@ pub fn Form.refuse_all<T>(mut f: Form<T>, body: str) -> bool {
 
 /// Moves the focus to the first wrong field, whose message a screen reader then reads.
 pub fn Form.focus<T, M>(f: Form<T>, mut c: web.Cmds<M>) {
-    if f.shown.first_wrong() is .Some(at) { c.focus_target(.Select("#${f.shown.id} [name=\"$at\"]")) }
+    if f.shown.first_wrong() is .Some(at) {
+        // No control has the name of a list with rows. Its button is inside the group that the message describes.
+        c.focus_target(.Select("#${f.shown.id} [name=\"$at\"], #${f.shown.id} [name=\"$ADD\"][value=\"$at\"]"))
+    }
 }
 
 /// Into the new row, or to the button that stays when a row goes with the one that was pressed.
@@ -231,17 +238,25 @@ fn Shown.has(s: Shown, at: str, value: str) -> bool {
     s.texts.all().any({ t => t.1 == value && is_inside(t.0, at) })
 }
 
-priv fn Shown.tick(mut s: Shown, at: str, value: str, on: bool) {
-    let rest = [(t.0.clone(), t.1.clone()) for t in s.texts.all() if !(t.1 == value && is_inside(t.0, at))]
+fn Shown.tick(mut s: Shown, at: str, value: str, on: bool) {
+    let rest: Vec<(str, str)> = []
+    for (name, text) in s.texts.all() {
+        if !is_inside(name, at) { rest.push((name.clone(), text.clone())) } else if text != value { rest.push((at.clone(), text.clone())) }
+    }
     if on { rest.push((at.clone(), value.clone())) }
     s.texts = rules.Texts.new(move rest)
 }
 
 /// How many rows the list has. Each row has a hidden field, so a row without a tick still counts.
 fn Shown.rows(s: Shown, list: str) -> u64 {
-    let n: u64 = 0
-    while n < rules.MAX_ITEMS && s.texts.all().any({ t => is_inside(t.0, "$list/$n") }) { n += 1 }
-    n
+    let start = "$list/"
+    let seen = [false for _ in 0..rules.MAX_ITEMS]
+    for (name, _) in s.texts.all() {
+        let rest = std.text.strip_prefix(name, start) ?? continue
+        if number(rest[..slash(rest)]) is .Some(n) && n < rules.MAX_ITEMS { seen[n] = true }
+    }
+    for n in 0..rules.MAX_ITEMS { if !seen[n] { return n } }
+    rules.MAX_ITEMS
 }
 
 priv fn Shown.add_row(mut s: Shown, list: str) {

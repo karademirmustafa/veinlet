@@ -170,4 +170,49 @@ test "the messages can be in another language" {
         f.draw(mut v, "/book", { move e => e }) { f, v => f.saying(in_turkish).text(mut v, "title", "Başlık") }
     }
     assert html.contains("Başlık boş olamaz.")
+    let again = Form.resume<Booking>("book", f.keep())
+    let html = web.render_view<Event> { v =>
+        again.draw(mut v, "/book", { move e => e }) { f, v => f.saying(in_turkish).text(mut v, "title", "Başlık") }
+    }
+    assert html.contains("Başlık boş olamaz.")
+}
+
+@derive(rules.Rules)
+@rules.Rules(also: never)
+struct Trip { days: Days }
+
+@derive(rules.Rules)
+struct Days { guests: Vec<Guest> }
+
+fn never(_t: Trip, mut out: rules.Found) { out.add("", "We are closed") }
+
+fn drawn<T: rules.Rules>(f: Form<T>) -> str {
+    web.render_view<Event> { v => f.draw(mut v, "/", { move e => e }) { f, v => f.rows(mut v, "days/guests", "Guests") { _, _, _ => () } } }
+}
+
+test "a problem without a control of its own appears above the form" {
+    let f = Form.new<Trip>("trip")
+    assert f.accept("days%2Fguests%2F0%2Fname=Ada") is .None && drawn(f).contains("role=\"alert\">We are closed</p>")
+    f.refuse("days/guests/0", "is ill")
+    assert drawn(f).contains("role=\"alert\">is ill</p>")
+}
+
+test "the Enter key never presses the button of a row, also with a list further inside" {
+    assert drawn(Form.new<Trip>("trip")).contains("novalidate><button hidden type=\"submit\">")
+}
+
+test "a stranger's form is cut off and refused with a message" {
+    let sent = ["guests%2F$i=" for i in 0..rules.MAX_ITEMS]
+    for _ in 0..rules.MAX_TEXTS * 2 { sent.push("a") }
+    let f = Form.new<Booking>("book")
+    assert f.accept(std.text.join(sent, "&")) is .None && f.is_wrong()
+    assert f.shown.texts.all().len() == rules.MAX_TEXTS + 1 && f.shown.rows("guests") == rules.MAX_ITEMS
+    assert web.render_view<Event> { v => f.draw(mut v, "/", { move e => e }) { _, _ => () } }.contains("must have at most 5000 entries")
+}
+
+test "a tick that came from a record can be taken away" {
+    let f = Form.new<Booking>("book")
+    f.show(party())
+    f.shown.tick("extras", "Small", false)
+    assert rules.read<Booking>(f.shown.texts) is .Ok(x) && x.extras == [.Large]
 }

@@ -27,14 +27,14 @@ struct Booking {
     guests: Vec<Guest>
 }
 
-struct State { form: forms.Form<Booking>, save: web.Mutation<Booking, web.RpcError<str>> }
+struct State { form: forms.Form<Booking>, save: web.Mutation<Booking, web.RpcError<str>>, sent: forms.Kept }
 
 enum Msg {
     Form(forms.Event)
     Saved(web.Mutation.Reply)
 }
 
-priv fn init(move k: forms.Kept) -> State { State { form: forms.Form.resume("booking", k), save: web.Mutation.idle() } }
+priv fn init(move k: forms.Kept) -> State { State { form: forms.Form.resume("booking", k), save: web.Mutation.idle(), sent: forms.Kept {} } }
 
 priv fn listen(s: State, mut sub: web.Subs<Msg>) { s.save.listen(mut sub) { move reply => .Saved(reply) } }
 
@@ -42,10 +42,11 @@ priv fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
     match move msg {
         .Form(event) => if s.form.receive(move event, mut c) is .Some(booking) {
             let api: web.Endpoint<Booking, Booking> = web.Endpoint { method: .Post, path: API, timeout_ms: 10_000 }
-            let _ = s.save.run(mut c, api.request_json(booking))
+            if s.save.run(mut c, api.request_json(booking)) is .Some(_) { s.sent = s.form.keep() }
         },
         .Saved(reply) => if s.save.receive_with(move reply, { move r => web.decode_json_ok<Booking>(r) }) is .Some(_) {
-            if s.save.is_ready() { s.form.clear() }
+            // Somebody may have typed the next one in the meantime.
+            if s.save.is_ready() && s.form.keep() == s.sent { s.form.clear() }
             if s.save.error() is .Some(.BadRequest(_, body)) && s.form.refuse_all(body) { s.form.focus(mut c) }
         },
     }
@@ -71,10 +72,10 @@ priv fn draw(s: State, mut v: web.View<Msg>) {
 
 priv fn status(s: State) -> str {
     if s.save.is_running() { return "Booking..." }
-    if s.save.value() is .Some(b) { return "Booked ${b.title}." }
     match s.save.error() {
-        .Some(.BadRequest(_, _)) | .None => "",
+        .Some(.BadRequest(_, _)) => "",
         .Some(_) => "That did not save. Try again.",
+        .None => if s.save.value() is .Some(b) && !s.form.is_wrong() { "Booked ${b.title}." } else { "" },
     }
 }
 
@@ -95,6 +96,9 @@ test "a refusal of the API appears under its field, and a saved form is empty ag
     t.send(.Form(.Sent(sent.clone())))
     reply(mut t, 200, "{\"title\":\"Party\",\"email\":\"a@b.co\",\"day\":\"2027-02-03\",\"tables\":3,\"room\":\"Cellar\",\"notes\":null,\"guests\":[]}")
     assert t.render_html().contains("Booked Party.") && t.state().form.text_at("title") == ""
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 502, "")
+    assert !t.render_html().contains("Booked") && t.render_html().contains("That did not save.")
 }
 
 priv fn reply(mut t: web.TestApp<State, Msg>, status: u16, body: str) {

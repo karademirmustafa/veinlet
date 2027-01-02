@@ -41,12 +41,12 @@ s.form.draw(mut v, "/", { move e => .Form(e) }) { f, v =>
 | `text` | Text, email, address of a page, date or number. The type decides which keyboard or picker appears. | In the package |
 | `area` | Text of several lines | In the package |
 | `tick` | `bool` | About 0 |
-| `choice` | An enum, as a list that opens | 1.2 |
-| `radios` | An enum, all choices visible | 1.4 |
-| `ticks` | `Vec` of an enum | 2.9 |
-| `rows` | `Vec` of a type or of texts, with buttons to add and remove | 2.4 |
+| `choice` | An enum, as a list that opens | 1.6 |
+| `radios` | An enum, all choices visible | 1.6 |
+| `ticks` | `Vec` of an enum | 3.2 |
+| `rows` | `Vec` of a type or of texts, with buttons to add and remove | 2.9 |
 
-The first column is what the control adds to a form with two texts. That form is 151 KB, 64 KB with gzip. Written by hand with blood-web, with one message for both fields, it is 119 KB and 50 KB. Measured on 2027-01-02 with Blood 0.0.30 and the build options of `verify.py`.
+The last column is what the control adds to a form with two texts. That form is 152 KB, 64 KB with gzip. Written by hand with blood-web, with one message for both fields, it is 119 KB and 50 KB. Measured on 2027-01-02 with Blood 0.0.30 and the build options of `verify.py`.
 
 Each control has its label, and its hint and problem are read out with it. After a refused form, the first wrong field gets the focus. A new row gets it too, and after a removed one it goes to the button that adds rows.
 
@@ -89,7 +89,7 @@ The same two fields with the same rules, bundled with esbuild 0.28.2 for product
 | | Without a form library | With it | It adds |
 |---|---|---|---|
 | React 19.3.1, React Hook Form 7.95.0 and Zod 4.6.7 | 69 KB | 180 KB, or 173 KB with `zod/mini` | 104 to 111 KB |
-| blood-web and `forms` | 50 KB | 64 KB | 13 KB |
+| blood-web and `forms` | 50 KB | 64 KB | 14 KB |
 
 The React form was not run, only bundled. Both have labels and a message under each field. Of the two, only `forms` also draws the page again with everything typed when the browser sends the form itself.
 
@@ -97,4 +97,6 @@ The React form was not run, only bundled. Both have labels and a message under e
 
 - No control for files yet. [Receive a file](../README.md#receive-a-file) shows how the example does it.
 - A rule that compares fields runs when the form is sent and while a visitor corrects it, not before.
+- A message appears under the control of its field, so draw every field that can be wrong. Messages about a row or the whole form appear above the form.
+- At most 5,000 texts and 1,000 rows, so that nobody can keep the server busy with one form.
 - The style is yours. The classes are `field`, `row`, `hint` and `problem`, and a wrong control has `aria-invalid="true"`.
