@@ -115,6 +115,10 @@ def check_watch(project, compiler):
 def main(compiler):
     version = json.loads((ROOT / "tools/toolchain.json").read_text())["version"]
     expect("pinned compiler", re.findall(r'toolchain: "(.+?)"', (SKILL / "template/workspace.blood").read_text()), [version])
+    pin = json.loads((ROOT / "tools/toolchain.json").read_text())
+    docker = (SKILL / "template/Dockerfile").read_text()
+    expect("compiler in the image", [f"{pin['source']}blood-{version}-linux-" in docker, *(pin["sha256"][f"linux-{cpu}"] in docker for cpu in ("x86_64", "arm64"))], [True] * 3)
+    expect("base images", re.findall(r"^FROM (\S+@\S+)", docker, re.M), re.findall(r"^FROM ((?:ubuntu|gcr)\S+)", (ROOT / "Dockerfile").read_text(), re.M))
     revisions = [set(re.findall(r'blood-web\.git", rev: "(\w+)"', path.read_text()))
                  for path in (SKILL / "template/site/package.blood", ROOT / "examples/addresses/page/package.blood")]
     expect("blood-web revision", *revisions)
