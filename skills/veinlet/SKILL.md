@@ -40,6 +40,8 @@ Open <http://localhost:8080>. Commit `package.lock`. The server reads `target/pa
 | Must be current, is slow to load and depends on the path alone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
 
+[RENDERING.md](https://github.com/karademirmustafa/veinlet/blob/main/docs/RENDERING.md) compares them with one address list, with data age, failures and cost.
+
 ## Call a backend
 
 Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/main/examples/addresses). Its `page.blood` loads and saves from the browser, and `pages.blood` fetches on the server with a timeout.

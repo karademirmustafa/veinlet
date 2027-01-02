@@ -37,6 +37,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
 | `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |
+| `docs/RENDERING.md` | When to use which kind of page |
 | `docs/REVIEW.md` | Review rubric |
 
 [Change it](README.md#change-it) shows which file to edit for which change.
