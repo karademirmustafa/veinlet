@@ -47,6 +47,7 @@ jobs:
       - name: A change to the page neither builds the API nor fetches packages again
         if: matrix.service == 'api'
         run: |
+          set -o pipefail
           echo >> examples/addresses/page/page.blood
           docker build --progress plain --target api -t service . 2>&1 | tee build.log
           for step in 'blood pkg fetch' 'blood build address_api.main'; do
@@ -58,5 +59,6 @@ jobs:
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz
           path=${{ matrix.path }}
           # The page names its WebAssembly file with a hash, twice.
-          if [ "$path" = page.wasm ]; then path=$(curl -fsS http://localhost:8080/ | grep -o 'assets/page\.[0-9a-f]*\.wasm' | head -n 1); fi
-          curl -fsS -o /dev/null "http://localhost:8080/$path"
+          if [ "$path" = page.wasm ]; then path=$(curl -fsS http://localhost:8080/ | grep -o 'assets/page\.[0-9a-f]*\.wasm' | head -n 1); test -n "$path"; fi
+          curl -fsS -o answer "http://localhost:8080/$path"
+          if [ "${{ matrix.service }}" = page ]; then python3 -c 'import sys; sys.path.append("tools"); import verify; verify.check_size(len(open("answer", "rb").read()))'; fi

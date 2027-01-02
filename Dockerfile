@@ -29,7 +29,8 @@ RUN mkdir -p /out/data && blood build address_api.main -o /out/server
 
 FROM packages AS build-island
 COPY examples/addresses/page examples/addresses/page
-RUN blood build address_page.bw_call -o /out/page.wasm \
+# `generic` is about the server. It would make this file 43% larger.
+RUN env -u BLOOD_CPU blood build address_page.bw_call -o /out/page.wasm \
       --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
 
 FROM packages AS build-page
