@@ -10,14 +10,25 @@ pub fn create_table() needs { sql.Db } fails { sql.Error } {
     )".exec()?
 }
 
-pub fn all_addresses() -> Vec<address_contract.Address> needs { sql.Db } fails { sql.Error } {
-    let rows = sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>()?
+pub fn all_addresses() -> Vec<address_contract.Address> needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let select = sql"SELECT id, street, city FROM addresses ORDER BY id"
+    let rows = logged(try select.query_as<Row>(), select)?
     rows.map({ r =>
         address_contract.Address { id: r.id, street: r.street.clone(), city: r.city.clone() }
     })
 }
 
-pub fn insert(a: address_contract.NewAddress) -> i64 needs { sql.Db } fails { sql.Error } {
-    sql"INSERT INTO addresses (street, city) VALUES (${a.street}, ${a.city}) RETURNING id"
-        .scalar<i64>()?
+pub fn insert(a: address_contract.NewAddress) -> i64 needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    let add = sql"INSERT INTO addresses (street, city) VALUES (${a.street}, ${a.city}) RETURNING id"
+    logged(try add.scalar<i64>(), add)?
+}
+
+/// `sql.Error` only has a kind, such as `Usage` for a missing table, so the log needs the statement.
+/// It holds a `?` for each value. An address that is there already is no fault.
+priv fn logged<T>(move result: Result<T, sql.Error>, statement: sql.Query) -> T needs { std.sys.Stdio, sql.Db } fails { sql.Error } {
+    if result is .Err(why) && !(why is .UniqueViolation) {
+        let (text, _) = statement.build(sql.Db.dialect())?
+        std.sys.Stdio.eprintln("addresses: ${why} in ${text}")
+    }
+    (move result)?
 }

@@ -36,12 +36,17 @@ def check_backend(name, api, page, folder):
         with open(f"{folder}/log", "w+") as log:
             unprepared = start(api, api_port, stderr=log, **database)
             try:
-                expect("database without tables", request(api_port, "GET", "/v1/addresses")[0], 500)
+                for call in (("GET", "/v1/addresses"), ("POST", "/v1/addresses", MAIN_ST)):
+                    expect("database without tables", request(api_port, *call)[0], 500)
                 stop(unprepared)
             finally:
                 unprepared.kill()
             log.seek(0)
-            expect("cause in the log", log.read(), "addresses: Error.Usage\n")
+            causes = [json.loads(line)["fields"] for line in log]
+            expect("causes", [(cause["error"], cause["sql"]) for cause in causes], [
+                ("Error.Usage", "SELECT id, street, city FROM addresses ORDER BY id"),
+                ("Error.Usage", "INSERT INTO addresses(street, city) VALUES(?, ?) RETURNING id, street, city")])
+            expect("no address in the log", MAIN_ST["street"] in str(causes), False)
         subprocess.run([api, "migrate"], env={**os.environ, **database}, check=True, timeout=10)
     backend = start(api, api_port, WEB_ORIGIN=f"{origin}/", **database)
     try:
