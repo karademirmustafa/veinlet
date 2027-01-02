@@ -240,6 +240,19 @@ Consider it for an API whose errors need no details, or when a new Blood version
 
 Old and new versions run side by side during a deployment. Only add optional fields and new errors to version 1 of the contract, and deploy the API first. An older page ignores a new field and shows a general message for an error it does not know. Both cases have a test. Anything else needs a version 2 path. Once version 1 is deployed, add the new path next to the old one, and remove the old one when no page uses it.
 
+### Static pages
+
+`blood run static_site.main` writes `target/site` with a `_headers` file: security headers for everything, and a year in the browser's cache for files with a hash in their name. Cloudflare Pages and Netlify read that file, so there the folder is all you upload, for example with `npx wrangler pages deploy target/site`. Keep the `/404.html` page. Without one, Cloudflare Pages answers a missing file with the home page and lets browsers keep it for a year.
+
+Without such a host, serve the pages from a container. `examples/static/nginx.py` translates the same `_headers` file for nginx, so there is one place to change a header:
+
+```sh
+docker build --target site -t address-site .
+docker run -p 8080:8080 address-site
+```
+
+CI compares the headers of both with the file, using Cloudflare's local server in place of its network. Netlify is not tested. nginx speaks plain HTTP here, so put your proxy for HTTPS in front of it.
+
 ## Check it
 
 ```sh
@@ -287,7 +300,7 @@ It sends requests to a release build of the page service with [oha](https://gith
 
 At 2,000 per second every `/` had its list. As fast as possible, 27% had it (24 to 27%), and the others were sent without it because all threads were busy. The service used 7.2 MB of memory after the start and 11.2 MB at most over all three, with one kept page.
 
-The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
+The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
 
 ## Known gaps
 

@@ -38,7 +38,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/server` | The page service: delivers the island and renders the pages that need the API's data |
 | `examples/boot-api` | The same API on Blood Boot, in a workspace of its own |
 | `examples/python-api` | The same API in Python, without Blood |
-| `examples/static` | Static generation with blood-web's site builder |
+| `examples/static` | Static generation with blood-web's site builder, and the nginx settings for its container |
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
 | `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |
