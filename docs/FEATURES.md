@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are pages that read a visitor's session and images in several sizes. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites are pages that read a visitor's session, an upload and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 
@@ -39,7 +39,7 @@ Needed by most sites. These come first.
 | Pages that read the query, such as a search | Yes | Yes | Yes | Tested with `Pages.answer`; streamed pages get the path only | |
 | Renew all kept pages that show a record | Yes | Yes | – | Tested | |
 | Description, social card, sitemap, robots | Yes | Yes | In part | Tested | |
-| Images in several sizes | Yes | Yes | – | blood-web writes the HTML and Blood can resize; making the files is missing | VL-105 |
+| Images in several sizes | Yes | Yes | – | Tested, made when the service starts | |
 | Own fonts that load early | Yes | Yes | – | blood-web | VL-106 |
 | Load the next page before the click | Yes | Yes | – | Tested | |
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
@@ -75,6 +75,6 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 - **Functions of the page that read the database.** Page and API stay independent, so the page asks over HTTP.
 - **React, Vue or Svelte components.** The browser part is Blood. A page can still load any script.
 - **Packages for one company's CMS or database.** Anything with an HTTP API works already.
-- **Changing images on request.** Sizes are made at build time, which needs no extra service.
+- **Changing images on request.** Sizes are made when the service starts, which needs no extra service.
 
 When a row changes, update it here in the same PR. Tasks named `VL-` are in [tools/backlog.json](../tools/backlog.json) and become issues from top to bottom.

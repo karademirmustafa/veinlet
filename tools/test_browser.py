@@ -56,6 +56,12 @@ class Chrome(browser_test.Chrome):
                 raise SystemExit(f"The form does not react. Errors: {self.errors}")
             time.sleep(0.02)
 
+    def wait_until(self, condition):
+        deadline = time.monotonic() + 10
+        while not self.run(f"!!({condition})"):
+            expect(condition, time.monotonic() < deadline, True)
+            time.sleep(0.02)
+
     def point(self, element):
         """Gives a function that clicks where the pointer is now."""
         x, y = json.loads(self.run(f"(() => {{ const r = document.querySelector('{element}').getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]) }})()"))
@@ -154,6 +160,29 @@ def check_links(chrome, origin, log):
     expect("way of the page", chrome.run("performance.getEntriesByType('navigation')[0].deliveryType"), "navigational-prefetch")
 
 
+def check_picture(chrome, origin):
+    """Each screen gets the width that fits it, and nothing moves when the picture arrives after the list."""
+    got = {}
+    for screen, (width, dots, wanted, shown) in {"phone": (360, 2, 800, 328), "small phone": (320, 1, 400, 288), "large screen": (1280, 2, 1200, 544)}.items():
+        chrome.open("about:blank", held="*/assets/hills.*")
+        chrome.send("Emulation.setDeviceMetricsOverride", width=width, height=800, deviceScaleFactor=dots, mobile=dots > 1)
+        chrome.send("Page.enable")
+        chrome.send("Page.addScriptToEvaluateOnNewDocument", source="window.moved = 0; new PerformanceObserver(l => l.getEntries().forEach(e => moved += e.value)).observe({ type: 'layout-shift', buffered: true })")
+        chrome.send("Page.navigate", url=f"{origin}/cities")
+        chrome.wait_for("Ankara:")
+        chrome.wait_until("document.fonts.status === 'loaded' && performance.getEntriesByName('first-contentful-paint').length")
+        asked = chrome.paused.pop()
+        chrome.send("Fetch.continueRequest", requestId=asked["requestId"])
+        chrome.wait_until("document.querySelector('img').complete")
+        chrome.run("requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => window.drawn = true, 100)))")
+        chrome.wait_until("window.drawn")
+        expect(f"moves on a {screen}", chrome.run("moved"), 0)
+        expect(f"width of the picture on a {screen}", chrome.run("document.querySelector('img').getBoundingClientRect().width"), shown)
+        expect(f"file for a {screen}", chrome.run(f"document.querySelector('img').srcset.includes({json.dumps(asked['request']['url'].removeprefix(origin) + f' {wanted}w')})"), True)
+        got[screen] = chrome.run("performance.getEntriesByType('resource').find(e => e.name.includes('/hills.')).encodedBodySize")
+    print(f"picture in bytes: {got}", file=sys.stderr)
+
+
 def check_filter(chrome, origin):
     """The form of a page without scripts leads to an address with the city."""
     chrome.open(f"{origin}/directory")
@@ -239,6 +268,7 @@ def main(compiler):
             check_keyboard(chrome, origin)
             check_links(chrome, origin, log)
             check_filter(chrome, origin)
+            check_picture(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)

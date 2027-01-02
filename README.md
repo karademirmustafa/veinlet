@@ -117,6 +117,23 @@ Every page of the example sends a `Speculation-Rules` header, which leads to the
 
 The visitor gets the page as it was when the pointer came. Who passes over "Cities", saves an address and then opens "Cities" can miss their own address there. Give a link `data-no-prefetch` if its page must show what was just changed. A link that changes something when it is opened must be left out: the rules skip `/api/*`, `/auth/*`, `/logout*`, `/admin/*`, `/checkout/*` and links with `rel="nofollow"` or `data-no-prefetch`, and the function takes more paths.
 
+## Show pictures
+
+The picture on `/cities` is 1,200 pixels wide. `veinlet.Picture.read` in `server/server.blood` makes a JPEG of each width you list, and `v.sized_img` in `server/cities.blood` offers them to the browser, which takes the one that fits its screen:
+
+| Screen | File it takes | Size |
+|---|---|---|
+| Phone, 360 points wide with 2 dots per point | 800 pixels | 30 KB |
+| Small phone, 320 points wide with 1 dot per point | 400 pixels | 9 KB |
+| Large screen with 2 dots per point | 1,200 pixels | 78 KB |
+
+The page names the size of the picture, so nothing moves when it arrives. Each address has a hash, so browsers keep the file for good. `tools/test_browser.py` checks the sizes and the layout in Chrome and prints the bytes, and `tools/verify.py` the addresses.
+
+- Say in `sizes` how wide the page shows the picture. Without it the browser assumes the whole width of the window.
+- Set `priority: true` only for the picture at the top. The others wait until the visitor comes near them.
+- The service makes the files when it starts. On a 4-core Linux container, this picture made the start 0.016 s longer (0.055 s in all) and took 6.5 MB more memory. One of 6,000 pixels made the start 0.27 s longer. So give it files that are not much wider than the widest you need, and measure the start when you have many.
+- The result is always a JPEG, in which transparent parts turn black. What the camera wrote into the file is left out, also how it was held: turn the picture upright before you add it.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
@@ -311,6 +328,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `PUBLIC_URL` | Page | Origin of the page as visitors see it, with `http` or `https`, for [search engines](#describe-pages-for-search-engines). Without one, there is no sitemap and no `robots.txt`. |
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
+| `PICTURES` | Page | Folder with the pictures, `examples/addresses/server` if not set. The image has its own. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 
@@ -466,7 +484,7 @@ It sends requests to a release build of the page service with [oha](https://gith
 | `/directory` with 100 addresses, kept | 50,900 (50,200 to 51,500) | 0.42 ms (0.38 to 0.42) |
 | The WebAssembly file, 74 KB compressed | 36,800 (33,000 to 37,400) | 0.34 ms (0.33 to 0.36) |
 
-At 2,000 per second every `/` had its list. As fast as possible, 68% had it (66 to 69%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page.
+At 2,000 per second every `/` had its list. As fast as possible, 68% had it (66 to 69%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page. That was before the example had a picture, which takes 6.5 MB more.
 
 The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 22 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
 
@@ -478,7 +496,7 @@ On a small server, one core and 128 MB, measured before waiting visitors shared 
 | `/directory`, kept | 49,200 (48,900 to 49,400) | 0.43 ms (0.42 to 0.44) |
 | The WebAssembly file | 23,200 (23,100 to 23,200) | 0.44 ms (0.41 to 0.48) |
 
-As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most.
+As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most, before the example had a picture. With it, add 6.5 MB here and to the limits below.
 
 More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB and answered 99% of `/` within 62 ms, and with 16 MB it did not survive. With 32 connections 16 MB was enough, and 8 MB slowed `/` down and often left out its list. Add the size of your kept pages, up to `max_pages` of them.
 

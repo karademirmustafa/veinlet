@@ -18,14 +18,22 @@ pub struct Asset {
 /// `name` is the readable part of the address, such as "page.wasm".
 pub fn Asset.read(path: str, name: str, content_type: str) -> Asset needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
+    let asset = asset_made(name, content_type, bytes)
+    if std.sys.Env.var_non_empty("VEINLET_DEV") is .None { asset.gzip = std.compress.gzip.compress_level(asset.bytes, 9) }
+    asset.brotli = made_of(try std.sys.Fs.read("${path}.br"), asset.bytes)
+    asset
+}
+
+/// Without compression, as for a picture, which is already as small as it gets.
+priv fn asset_made(name: str, content_type: str, move bytes: Vec<u8>) -> Asset {
     let hash = ""
     std.enc.push_hex(mut hash, std.crypto.sha256(bytes)[..], 8)
     let dot = std.text.rfind(name, ".") ?? name.len()
     Asset {
         url: "/assets/${name[..dot]}.${hash}${name[dot..]}",
         content_type: content_type.clone(),
-        gzip: if std.sys.Env.var_non_empty("VEINLET_DEV") is .Some(_) { bytes.clone() } else { std.compress.gzip.compress_level(bytes, 9) },
-        brotli: made_of(try std.sys.Fs.read("${path}.br"), bytes),
+        gzip: [],
+        brotli: .None,
         bytes,
     }
 }
@@ -47,7 +55,7 @@ priv fn accepts_brotli(req: http.Request) -> bool {
 pub fn Asset.answer(a: Asset, req: http.Request, gzip: bool) -> Option<http.Response> {
     if req.path() != std.bytes.of_str(a.url)[..] { return .None }
     let (body, encoding) = if a.brotli is .Some(packed) && accepts_brotli(req) { (packed.clone(), "br") }
-        else if gzip && a.gzip.len() < a.bytes.len() { (a.gzip.clone(), "gzip") }
+        else if gzip && !a.gzip.is_empty() && a.gzip.len() < a.bytes.len() { (a.gzip.clone(), "gzip") }
         else { (a.bytes.clone(), "") }
     let reply = http.Response.bytes(200, move body)
         .with_content_type(a.content_type)

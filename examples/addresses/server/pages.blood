@@ -11,6 +11,7 @@ pub struct Links {
     pub wasm_url: str
     /// The address that visitors use, or empty.
     pub public_url: str
+    pub hills: veinlet.Picture
 }
 
 pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log } {

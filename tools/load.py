@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 from test_browser import build
-from verify import expect, free_port, request, start
+from verify import ROOT, expect, free_port, request, start
 
 RUNS, SECONDS, CONNECTIONS = 3, "3s", os.environ.get("CONNECTIONS", "32")
 STEADY = "2000"  # Requests per second, far below the limit, so waiting time does not include a queue.
@@ -46,7 +46,7 @@ def start_small(name, folder, port, api_url, memory):
     client = Path(folder, "small")
     client.write_text(f"""#!/bin/sh
 exec docker run --rm --name {name} --network host --log-driver none --cpuset-cpus 0 --memory {memory}m --memory-swap {memory}m \\
-    -e PORT -e API_URL -v "{folder}:/app:ro" -w /app {IMAGE} /app/page""")
+    -e PORT -e API_URL -e PICTURES=/pictures -v "{ROOT}/examples/addresses/server:/pictures:ro" -v "{folder}:/app:ro" -w /app {IMAGE} /app/page""")
     client.chmod(0o755)
     page = start(client, port, stderr=subprocess.DEVNULL, API_URL=api_url)
     return page, int(output("docker", "inspect", "--format", "{{.State.Pid}}", name))

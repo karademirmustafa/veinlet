@@ -1,0 +1,57 @@
+/// Pictures in several widths, so that a phone does not download what only a large screen can show.
+namespace veinlet
+
+pub struct Picture {
+    /// The size of the widest file. A page that names it keeps the place free until the picture is there.
+    pub width: u32
+    pub height: u32
+    priv files: Vec<Sized>
+}
+
+priv struct Sized { width: u32, file: Asset }
+
+/// What `Picture.read` could not use, and why.
+pub struct NotAPicture { pub path: str, pub why: image.Error }
+
+/// Reads a JPEG, PNG or WebP file and makes a JPEG of each width, none wider than the file itself. This takes
+/// time at each start, so give it a file that is not much wider than the widest. `name` is the readable part of
+/// the address, such as "hills.jpg". What a camera wrote into the file, such as the place, is not in the result, and neither is how it was held. Transparent parts turn black.
+pub fn Picture.read(path: str, name: str, widths: [u32], quality: u32 = 75) -> Picture needs { std.sys.Fs } fails { std.sys.IoError, NotAPicture } requires widths.len() > 0 {
+    let bytes = std.sys.Fs.read(path)?
+    let source = image.decode(bytes, image.Caps.default()) catch { why => fail NotAPicture { path: path.clone(), why } }
+    let files: Vec<Sized> = []
+    let size = (0u32, 0u32)
+    for wanted in widths {
+        let w = std.num.min(wanted, source.w)
+        if files.any({ f => f.width == w }) { continue }
+        let h = std.num.max((source.h.to_u64() * w.to_u64() + source.w.to_u64() / 2) / source.w.to_u64(), 1).to_u32()
+        let packed = try {
+            let smaller = image.resample(source, w, h, .Lanczos)?
+            image.jpeg_encode_420(smaller, quality)?
+        } catch { why => fail NotAPicture { path: path.clone(), why } }
+        if w > size.0 { size = (w, h) }
+        files.push(Sized { width: w, file: asset_made(name, "image/jpeg", move packed) })
+    }
+    Picture { width: size.0, height: size.1, files }
+}
+
+/// The address of the widest file.
+pub fn Picture.src(p: Picture) -> str {
+    for f in p.files { if f.width == p.width { return f.file.url.clone() } }
+    ""
+}
+
+/// Every address with its width, for `web.ImageOptions.srcset`. Say in `sizes` how wide the page shows the
+/// picture, and the browser takes the file that fits its screen.
+pub fn Picture.srcset(p: Picture) -> str { std.text.join(p.files.map({ f => "${f.file.url} ${f.width}w" }), ", ") }
+
+/// `.None` when the request is for something else.
+pub fn Picture.answer(p: Picture, req: http.Request) -> Option<http.Response> {
+    for f in p.files { if f.file.answer(req, false) is .Some(reply) { return .Some(move reply) } }
+    .None
+}
+
+/// Like `Store.add`, for every width.
+pub fn Store.add_picture(s: Store, p: Picture) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in p.files { s.add(f.file)? }
+}
