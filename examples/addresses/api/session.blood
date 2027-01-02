@@ -1,0 +1,54 @@
+/// Who may write, when `SIGN_IN` is `on`. Passwords and tokens are random, so nobody can guess one from its plain hash, and
+/// the database holds nothing else of them. A password that people choose needs Argon2 instead and a limit for attempts.
+namespace address_api
+
+/// Browsers keep a cookie for at most 400 days.
+priv const MAX_SESSION_S: i64 = 400 * 86_400
+
+pub struct SignInRules {
+    pub needed: bool
+    pub seconds: i64
+}
+
+priv fn secret() -> str needs { std.sys.Random } fails { std.os.Errno } { std.enc.base64_str(std.sys.Random.bytes(32)?, .UrlNoPad) }
+
+priv fn hash(secret: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(secret))) }
+
+/// Returns the password. For a name that is there already, it replaces the old one and ends every session.
+pub fn add_visitor(name: str) -> str needs { std.Log, std.sys.Random, sql.Db } fails { std.os.Errno, sql.Error } {
+    let password = secret()?
+    set_password(name, hash(password))?
+    password
+}
+
+priv fn sign_in(req: http.Request, seconds: i64) -> http.Response needs { std.Log, std.sys.Random, sql.Db } {
+    if !is_json(req) { return http.Response.status_problem(415) }
+    let a = req.json<address_contract.SignIn>() catch { e => return e.answer }
+    let token = secret() catch { _ => return http.Response.status_problem(500) }
+    let known = start_session(a.name, hash(a.password), hash(token), seconds) catch { _ => return http.Response.status_problem(500) }
+    if !known { return http.Response.status_problem(401) }
+    http.Response.json(201, address_contract.Session { token, seconds }).with_header("Cache-Control", "no-store")
+}
+
+priv fn visitor_of(req: http.Request) -> str needs { std.Log, sql.Db } fails { http.Answered } {
+    let token = req.bearer() ?? fail http.Answered { answer: http.Response.status_problem(401) }
+    let name = session_name(hash(token)) catch { _ => fail http.Answered { answer: http.Response.status_problem(500) } }
+    name ?? fail http.Answered { answer: http.Response.status_problem(401) }
+}
+
+/// The refusal for somebody without a session.
+priv fn unknown(req: http.Request) -> Option<http.Response> needs { std.Log, sql.Db } {
+    let _ = visitor_of(req) catch { e => return .Some(e.answer) }
+    .None
+}
+
+priv fn send_visitor(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+    let name = visitor_of(req) catch { e => return e.answer }
+    http.Response.json(200, address_contract.Visitor { name }).with_header("Cache-Control", "no-store")
+}
+
+priv fn sign_out(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+    let token = req.bearer() ?? return http.Response.status_problem(401)
+    end_session(hash(token)) catch { _ => return http.Response.status_problem(500) }
+    http.Response.status(204)
+}

@@ -1,0 +1,132 @@
+/// Signing in, when `SIGN_IN` is `on`. The API knows the visitors and hands out a token. This service keeps the token in a
+/// cookie that no script can read, and adds it to what the visitor sends to the API through it.
+namespace address_server
+
+priv const SESSION_PATH: str = "/session"
+/// The form calls the API through this service then, because only this address has the cookie.
+priv const FORM_API: str = "/api"
+
+/// Browsers take a `Secure` cookie from https alone, and some of them not even from localhost over http.
+priv fn cookie(links: Links, seconds: i64) -> web.http.SessionCookieOptions {
+    let secure = !links.public_url.starts_with("http://")
+    web.http.SessionCookieOptions { name: if secure { "__Host-session" } else { "session" }, secure, max_age_s: seconds }
+}
+
+priv fn session_token(req: http.Request, links: Links) -> Option<str> {
+    let token = http.Cookie.get(req.header("Cookie")?, cookie(links, 0).name)?
+    if token.is_empty() { .None } else { .Some(token) }
+}
+
+/// `headers` with the visitor's token, if there is one.
+priv fn signed(req: http.Request, links: Links, headers: Vec<(str, str)>) -> Vec<(str, str)> {
+    let all = headers.clone()
+    if session_token(req, links) is .Some(token) { all.push(("Authorization", "Bearer $token")) }
+    all
+}
+
+/// Takes the cookie from a visitor whose session is over, so that `/` leads to the form below.
+priv fn forget(move reply: http.Response, links: Links) -> http.Response {
+    match web.http.clear_session_cookie_header(cookie(links, 0)) {
+        .Some(clear) => (move reply).with_header("Set-Cookie", clear),
+        .None => move reply,
+    }
+}
+
+/// The answer to a form that the API refused for want of a session.
+priv fn sign_in_first(links: Links) -> http.Response {
+    forget(problem_page(401, "Nothing was saved", "You are not signed in, or your session is over.", SESSION_PATH, "Sign in"), links)
+}
+
+priv fn session_page(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    if session_token(req, links) is .None { return sign_in_page(200, "") }
+    let reply = veinlet.ask(SESSION_PATH, { headers => try {
+        http.Client.get("${links.api_internal_url}${address_contract.SESSION}", within(2_000, signed(req, links, headers)))?
+    } }) catch { _ => return not_known() }
+    if reply.status == 401 { return forget(sign_in_page(200, "Your session is over."), links) }
+    let visitor = reply.json<address_contract.Visitor>() catch { _ => return not_known() }
+    private_page(200, "Your session") { v =>
+        v.p { v => v.text("You are signed in as ${visitor.name}.") }
+        form(mut v, "$SESSION_PATH/end") { v => v.submit("Sign out") }
+    }
+}
+
+priv fn not_known() -> http.Response { problem_page(503, "Not available", "The service does not answer. Try again later.") }
+
+priv fn sign_in_page(status: u16, why: str) -> http.Response {
+    private_page(status, "Sign in") { v =>
+        if !why.is_empty() { v.p(role: "alert") { v => v.text(why) } }
+        form(mut v, SESSION_PATH) { v =>
+            for (name, label, kind, fill) in [("name", "Name", "text", "username"), ("password", "Password", "password", "current-password")] {
+                v.el("label", web.Attrs {}) { v =>
+                    v.text(label)
+                    v.el("input", web.Attrs {}) { v =>
+                        for (key, value) in [("name", name.clone()), ("type", kind.clone()), ("autocomplete", fill.clone()), ("required", "")] { v.attr(key, value) }
+                    }
+                }
+            }
+            v.submit("Sign in")
+        }
+    }
+}
+
+priv fn form(mut v: web.View<()>, action: str, fields: (mut web.View<()>) -> ()) {
+    v.el("form", web.Attrs {}) { v =>
+        v.attr("method", "post")
+        v.attr("action", action)
+        fields(mut v)
+    }
+}
+
+/// `no-store` also keeps the page out of the back button's memory after the visitor has signed out.
+priv fn private_page(status: u16, title: str, content: (mut web.View<()>) -> ()) -> http.Response {
+    let page = web.page_bytes(head(title)) { v =>
+        navigation(mut v, "")
+        v.main { v =>
+            v.h1 { v => v.text(title) }
+            content(mut v)
+        }
+    }
+    with_rules(web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", static_csp()).with_header("Cache-Control", "no-store"))
+}
+
+priv fn sign_in(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    if !web.http.check_csrf(req) { return problem_page(403, "You are not signed in", "The form came from another website.") }
+    let fields = http.Form.parse(std.text.from_utf8_lossy(req.body_bytes()))
+    let sent = address_contract.SignIn { name: http.Form.get_cloned(fields, "name") ?? "", password: http.Form.get_cloned(fields, "password") ?? "" }
+    let reply = veinlet.ask(SESSION_PATH, { headers => try {
+        http.Client.post("${links.api_internal_url}${address_contract.SESSION}", .Json(std.json.encode(sent)), within(2_000, headers))?
+    } }) catch { _ => return not_known() }
+    if reply.status == 401 { return sign_in_page(401, "The name or the password is wrong.") }
+    let session = reply.json<address_contract.Session>() catch { _ => return not_known() }
+    let set = web.http.session_cookie_header(session.token, cookie(links, session.seconds)) ?? return not_known()
+    web.http.see_other("/").with_header("Set-Cookie", set)
+}
+
+/// The cookie goes only when the session has ended, so nobody believes to be signed out while the token still works.
+priv fn sign_out(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    if !web.http.check_csrf(req) { return problem_page(403, "You are still signed in", "The form came from another website.") }
+    let reply = veinlet.ask(SESSION_PATH, { headers => try {
+        http.Client.delete("${links.api_internal_url}${address_contract.SESSION}", within(2_000, signed(req, links, headers)))?
+    } }) catch { _ => return not_known() }
+    if !reply.is_ok() && reply.status != 401 { return not_known() }
+    forget(web.http.see_other(SESSION_PATH), links)
+}
+
+/// Sends a request of the form to the API with the visitor's token.
+priv fn pass_on(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    let url = "${links.api_internal_url}${address_contract.PATH}"
+    let adds = req.route_id == FORM_ADD
+    if adds && !web.http.check_csrf(req) { return http.Response.status_problem(403) }
+    let reply = veinlet.ask(FORM_API, { headers => try {
+        let all = signed(req, links, headers)
+        if adds {
+            all.push(("Content-Type", req.header("Content-Type") ?? ""))
+            http.Client.post(url, .Bytes { data: req.body_bytes().to_vec() }, within(5_000, all))?
+        } else {
+            http.Client.get(url, within(5_000, all))?
+        }
+    } }) catch { _ => return http.Response.status_problem(503) }
+    let answer = http.Response.bytes(reply.status, reply.body.clone())
+        .with_content_type(reply.header("Content-Type") ?? "application/json").with_header("Cache-Control", "no-store")
+    if reply.status == 401 { forget(answer, links) } else { answer }
+}

@@ -66,11 +66,12 @@ priv fn save_picture(req: http.Request, links: Links) -> http.Response needs { h
         let .Some(kind) = address_contract.picture_type(bytes) else { return picture_page(req, links, 415, "The file is not a JPEG, PNG or WebP picture.") }
         let city = picture_city(req)
         let reply = veinlet.ask(PICTURE_PATH, { headers => try {
-            let all = headers.clone()
+            let all = signed(req, links, headers)
             all.push(("Content-Type", kind.clone()))
             http.Client.put("${links.api_internal_url}${api_path(city)}", .Bytes { data: bytes.to_vec() }, within(5_000, all))?
         } }) catch { _ => return picture_page(req, links, 503, "The service gave no clear answer. Look at the picture before you try again.") }
         if reply.is_ok() { return web.http.see_other(picture_path(city)) }
+        if reply.status == 401 { return sign_in_first(links) }
         return picture_page(req, links, if reply.status >= 500 { 503 } else { reply.status }, if reply.status == 404 { "Save an address in $city first." } else { "The service refused the picture." })
     }
     picture_page(req, links, 422, "Choose a file.")
