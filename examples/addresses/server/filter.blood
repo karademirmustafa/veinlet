@@ -17,7 +17,7 @@ priv fn filtered(req: http.Request, links: Links) -> http.Response needs { http.
         v.main { v =>
             v.h1 { v => v.text(title) }
             search_form(mut v, city)
-            if addresses.is_empty() { v.p { v => v.text("Nobody has saved one there yet.") } }
+            if addresses.is_empty() { v.p { v => v.text(if city.is_empty() { "No addresses yet." } else { "Nobody has saved one there yet." }) } }
             address_list(mut v, addresses)
         }
     }

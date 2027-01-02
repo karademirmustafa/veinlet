@@ -255,6 +255,7 @@ def check_slow_api(port, api_port):
         # The closed socket ends the wait.
         expect("directory without a copy", waiting.result()[0], 503)
     expect_problem(port, "/directory", 503, "Not available")
+    expect_problem(port, "/search?city=Ankara", 503, "Not available")
 
 
 def check_slow_save(port, api_port):

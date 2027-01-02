@@ -17,8 +17,8 @@ Take the first line that fits:
 
 1. The content changes only with a release: **static**.
 2. It needs no API: **server**, in one part.
-3. Everyone may see the same copy, and it may be older than a minute now and then: **kept**. This is the fastest way to show data from an API.
-4. The visitor asks for it with the query, as in a search: **server**, [from `answer`](../README.md#show-what-the-query-asks-for).
+3. The visitor asks for it with the query, as in a search: **server**, [from `answer`](../README.md#show-what-the-query-asks-for).
+4. Everyone may see the same copy, and it may be older than a minute now and then: **kept**. This is the fastest way to show data from an API.
 5. Everyone may see it, but it must be new: **server**, streamed.
 6. It needs one visitor's own data from an API, such as their orders: **browser**. Kept and streamed pages get only the path, never cookies or the query.
 
