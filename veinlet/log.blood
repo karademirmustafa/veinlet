@@ -1,4 +1,5 @@
-/// One event for each request and each render of a kept page, for the `std.Log` of the application.
+/// One event for each request and each render of a kept page, and a span for each request to a backend, for
+/// the `std.Log` of the application.
 namespace veinlet
 
 /// The path comes without its query. Nothing else about the visitor is in the event. `cause` is for what
@@ -9,4 +10,20 @@ priv fn log_done(event: str, path: str, status: u16, start_ns: u64, cause: str =
     let fields: Vec<std.log.Field> = [.Str("path", path), .Uint("status", status.to_u64()), .Uint("ms", ms)]
     if !cause.is_empty() { fields.push(.Str("cause", cause)) }
     std.Log.log(level, "veinlet", event, fields[..])
+}
+
+/// Makes one request to a backend for the page at `path` and logs how it went. `send` gets the headers that
+/// carry the ID of this request, so a backend that reads `traceparent` can log the same one.
+pub fn ask<T>(path: str, send: Vec<(str, str)> -> Result<T, http.ClientError>) -> T needs { std.Log } fails { http.ClientError } {
+    let span = std.Log.span_at(.Info, "veinlet", .None, "backend", [.Str("path", path)])
+    let headers: Vec<(str, str)> = match span.context() {
+        .Some(c) => [("traceparent", c.to_traceparent())],
+        .None => [],
+    }
+    let result = send(headers)
+    match result {
+        .Ok(_) => span.end_with(.Ok, [.Str("path", path)]),
+        .Err(why) => span.end_with(.Error, [.Str("path", path), .Str("cause", why.describe())]),
+    }
+    (move result)?
 }

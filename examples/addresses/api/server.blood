@@ -4,7 +4,7 @@ priv const LIST: u32 = 0
 priv const ADD: u32 = 1
 priv const HEALTH: u32 = 2
 
-pub layer Api(web_origin: str): http.App needs { std.sys.Stdio, sql.Db } {
+pub layer Api(web_origin: str): http.App needs { std.Log, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, address_contract.PATH, LIST)?
         b.add(.Post, address_contract.PATH, ADD)?
@@ -26,21 +26,26 @@ pub layer Api(web_origin: str): http.App needs { std.sys.Stdio, sql.Db } {
     }
 }
 
-priv fn answer(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db } {
+/// Everything that is logged on the way has the ID of the page's request.
+priv fn answer(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
     if http.unmatched_response(req) is .Some(r) { return r }
-    match req.route_id {
-        LIST => list(),
-        ADD => add(req),
-        _ => http.Response.text(200, "ok"),
+    if req.route_id == HEALTH { return http.Response.text(200, "ok") }
+    let caller: Option<std.log.SpanContext> = match req.header("traceparent") {
+        .Some(value) => std.log.SpanContext.parse_traceparent(value),
+        .None => .None,
     }
+    let span = std.Log.span_at(.Info, "", caller, "request")
+    let reply = if req.route_id == ADD { add(req) } else { list() }
+    span.end_with(if reply.status >= 500 { .Error } else { .Ok }, [.Str("method", req.method().name()), .Uint("status", reply.status.to_u64())])
+    reply
 }
 
-priv fn list() -> http.Response needs { std.sys.Stdio, sql.Db } {
+priv fn list() -> http.Response needs { std.Log, sql.Db } {
     let all = all_addresses() catch { _ => return http.Response.status_problem(500) }
     http.Response.json(200, all)
 }
 
-priv fn add(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db } {
+priv fn add(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
     // An old browser may leave out Origin. It still asks first when the body is declared as JSON.
     let kind = (req.header("Content-Type") ?? "").lower()
     if kind != "application/json" && !kind.starts_with("application/json;") {
@@ -61,7 +66,7 @@ priv fn add(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db } 
 priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.clone() }
 
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, sql.Error } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
         let port = std.num.parse_u16(std.os.env("PORT") ?? "8081")?
         let web_origin = without_slash(std.os.env("WEB_ORIGIN") ?? "http://localhost:8080")
         // There is no login, so only a container opens the port to other machines.

@@ -25,12 +25,7 @@ priv fn home_begin(links: Links, without_list: Vec<u8>) -> veinlet.Start {
 }
 
 priv fn home_finish(links: Links) -> Vec<u8> needs { http.Client, std.Log } {
-    let addresses = fetch(links.api_internal_url, LIST_MS) catch {
-        e => {
-            log_failure("/", e)
-            return home_rest(links, "")
-        },
-    }
+    let addresses = fetch("/", links.api_internal_url, LIST_MS) catch { _ => return home_rest(links, "") }
     home_rest(links, std.json.encode(addresses))
 }
 

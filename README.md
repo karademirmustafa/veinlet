@@ -81,15 +81,23 @@ We compared this with copying the last version's file into the next image. That 
 
 ## Read the log
 
-`veinlet.serve` tells `std.Log` about each request and each render of a kept page. The application decides where that goes: `std.Log.Null` drops it, `log.Stderr` from Blood's `log` package writes it, and `otel.http.LogSink` sends it to OpenTelemetry. The example writes JSON, and adds why a page has no list:
+`veinlet.serve` tells `std.Log` about each request and each render of a kept page. The application decides where that goes: `std.Log.Null` drops it, `log.Stderr` from Blood's `log` package writes it, and `otel.http.LogSink` sends it to OpenTelemetry. The example writes JSON:
 
 ```json
-{"ts":"2027-01-02T02:11:55.333941456Z","level":"error","kind":"event","msg":"no list","fields":{"path":"/directory","cause":"GET http://localhost:9/v1/addresses: connect: 127.0.0.1:9: Connection refused"}}
 {"ts":"2027-01-02T02:11:55.333958108Z","level":"error","kind":"event","target":"veinlet","msg":"render","fields":{"path":"/directory","status":503,"ms":0}}
 {"ts":"2027-01-02T02:11:55.33397323Z","level":"error","kind":"event","target":"veinlet","msg":"request","fields":{"path":"/directory","status":503,"ms":1}}
 ```
 
 A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time ends when the answer is ready, or for a streamed page when its last part was sent or the visitor left. Veinlet adds a `cause` when it refuses a request because it is too busy, when a page has no copy to serve, and when a streamed page is cut off or its turn came too late. Requests that Blood refuses itself have no line, such as a malformed one or one with a body that is too large. `log.Filter.By` can drop events by level or target.
+
+Make each request to a backend through `veinlet.ask`, as in `fetch` in `server/pages.blood`. It logs a line when the request begins and one when it ends, with the page, the time and the cause of a failure. It also gives the request an ID in the standard `traceparent` header. The example API and a Blood Boot API with `boot.web.Logged` write the same `trace_id`, so a page without its list leads to the statement that failed (shortened):
+
+```json
+{"kind":"span_end","target":"veinlet","trace_id":"cabaf3203725a42af29415a4b95244d2","msg":"backend","duration_ns":1116237,"status":"error","fields":{"path":"/cities","cause":"GET http://localhost:18081/v1/addresses: HTTP 500 Internal Server Error"}}
+{"kind":"event","trace_id":"cabaf3203725a42af29415a4b95244d2","msg":"database","fields":{"error":"Error.Usage","sql":"SELECT id, street, city FROM addresses ORDER BY id"}}
+```
+
+Visitors can share one such request, so the line of a visitor has no ID. Find the request by its page and time. The page service ignores an ID that a visitor sends. The API continues any valid one, and takes a new one otherwise. `examples/boot-api` does not log its requests yet. Keep the `veinlet` target at the level `info`: a filter that drops these lines also drops the causes and the ID.
 
 Once a minute, and when the service stops, a line counts what happened to the kept pages since the start. `tick_ms` in `http.ServerConfig` changes the minute and must be above 0. A renewal that meets a visitor of the same page can shift a number by one.
 
@@ -107,7 +115,7 @@ Once a minute, and when the service stops, a line counts what happened to the ke
 
 They are in the log and not at an address of their own, which would need a key. Each copy of the service counts for itself.
 
-Both example APIs in Blood log a failed database statement without its values, such as `Error.Usage in SELECT id, street, city FROM addresses ORDER BY id` for a missing table. Blood's database errors only have such a kind and no text. With Blood Boot, `boot.data.Logged` writes the same as the JSON fields `error` and `sql`. It does not see a row that cannot be decoded.
+Both example APIs in Blood log a failed database statement without its values, in the JSON fields `error` and `sql`. Blood's database errors only have a kind such as `Error.Usage`, here for a missing table, and no text. With Blood Boot, `boot.data.Logged` writes them. It does not see a row that cannot be decoded.
 
 ## The example
 
@@ -339,11 +347,11 @@ It sends requests to a release build of the page service with [oha](https://gith
 
 | Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|
-| `/` with 100 addresses, asks the API | 17,000 (16,400 to 17,300) | 1.45 ms (1.43 to 1.73) |
-| `/directory` with 100 addresses, kept | 50,400 (49,900 to 50,800) | 0.51 ms (0.41 to 0.57) |
-| The WebAssembly file, 74 KB compressed | 36,700 (35,600 to 37,100) | 0.38 ms (0.34 to 0.39) |
+| `/` with 100 addresses, asks the API | 17,800 (17,400 to 19,000) | 1.43 ms (1.41 to 1.46) |
+| `/directory` with 100 addresses, kept | 50,900 (50,200 to 51,500) | 0.42 ms (0.38 to 0.42) |
+| The WebAssembly file, 74 KB compressed | 36,800 (33,000 to 37,400) | 0.34 ms (0.33 to 0.36) |
 
-At 2,000 per second every `/` had its list. As fast as possible, 73% had it (70 to 74%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page.
+At 2,000 per second every `/` had its list. As fast as possible, 68% had it (66 to 69%), and the others were sent without it because all threads were busy. Before waiting visitors shared a request to the API, it was 28%, at 18,600 requests per second. The service used 7.6 MB of memory after the start and 11.9 MB at most over all three, with one kept page.
 
 The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 22 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
 
