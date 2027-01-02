@@ -27,7 +27,7 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"]
-WASM_BYTES, WASM_LIMIT = 179_620, 180_000  # Update both when a larger download is worth it.
+WASM_BYTES, WASM_LIMIT = 179_822, 180_000  # Update both when a larger download is worth it.
 MAIN_ST = {"street": "1 Main St", "city": "Ankara"}
 ADDED = {"id": 1, **MAIN_ST}
 
@@ -525,6 +525,105 @@ def check_password(folder, api_port):
         page.kill()
 
 
+def check_sign_in(folder, open_port):
+    """Only somebody with a session may write, and nobody sees the page of another visitor."""
+    database = {"DATABASE_PATH": f"{folder}/sign-in.db", "SIGN_IN": "on"}
+
+    def password_for(name):
+        return subprocess.run([f"{folder}/api", "add-visitor", name], env={**os.environ, **database}, check=True, capture_output=True, text=True, timeout=5).stdout.strip()
+
+    for name in ("api", "page"):
+        mistyped = subprocess.run([f"{folder}/{name}"], cwd=folder, env={**os.environ, **database, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(free_port()), "SIGN_IN": "true"}, stderr=subprocess.DEVNULL, timeout=5)
+        expect(f"start of the {name} with a mistyped setting", mistyped.returncode == 0, False)
+    port, secure_port, api_port = free_port(), free_port(), free_port()
+    origin = f"http://localhost:{port}"
+    own, strange = {"Origin": f"http://127.0.0.1:{port}"}, {"Origin": "http://other.test"}
+    passwords = {name: password_for(name) for name in ("ada <b>&", "ömer")}
+    api = start(f"{folder}/api", api_port, stderr=subprocess.DEVNULL, **database)
+    settings = {"API_URL": f"http://localhost:{api_port}", "SIGN_IN": "on", "stderr": subprocess.DEVNULL}
+    page, secure = start(f"{folder}/page", port, PUBLIC_URL=origin, **settings), start(f"{folder}/page", secure_port, **settings)
+
+    def sign_in(name, password, headers=own, at=port):
+        status, got, body = request(at, "POST", "/session", urllib.parse.urlencode({"name": name, "password": password}).encode(), "application/x-www-form-urlencoded", **headers)
+        return status, got["Set-Cookie"], body.decode()
+
+    def add(street, **headers):
+        status, got, _ = request(port, "POST", "/api/v1/addresses", {"street": street, "city": "Ankara"}, **headers)
+        return status, got["Set-Cookie"]
+
+    def streets():
+        return [a["street"] for a in json.loads(request(api_port, "GET", "/v1/addresses")[2])]
+
+    for method, path in (("GET", "/session"), ("POST", "/session"), ("POST", "/session/end"), ("GET", "/api/v1/addresses"), ("POST", "/api/v1/addresses")):
+        expect(f"{method} {path} without the setting", request(open_port, method, path)[0], 404)
+    cleared = "session=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly"
+    try:
+        # The API itself refuses, whoever asks.
+        for headers in ({}, {"Authorization": "Bearer "}, {"Authorization": f"Bearer {passwords['ömer']}"}):
+            expect("address without a session", request(api_port, "POST", "/v1/addresses", MAIN_ST, **headers)[0], 401)
+            expect("picture without a session", request(api_port, "PUT", "/v1/pictures/Ankara", b"x", "image/png", **headers)[0], 401)
+            expect("visitor without a session", request(api_port, "GET", "/v1/session", **headers)[0], 401)
+        status, headers, _ = request(port, "GET", "/")
+        expect("form without a session", (status, headers["Location"], headers["Cache-Control"]), (303, "/session", "no-store"))
+        expect("list without a session", request(port, "GET", "/api/v1/addresses")[0], 200)
+        expect("address through the page without a session", add("1 Main St", **own)[0], 401)
+        expect("sign-in from another website", sign_in("ömer", passwords["ömer"], strange)[:2], (403, None))
+        for name, password in (("ömer", "wrong"), ("nobody", passwords["ömer"]), ("", "")):
+            status, cookie, body = sign_in(name, password)
+            expect(f"sign-in as {name!r}", (status, cookie, "The name or the password is wrong." in body), (401, None, True))
+        visitors = {}
+        for name, password in passwords.items():
+            status, cookie, _ = sign_in(name, password)
+            expect("cookie", (status, re.sub("=[-_\\w]{43};", "=token;", cookie)), (303, "session=token; Path=/; Max-Age=43200; SameSite=Lax; HttpOnly"))
+            visitors[name] = {"Cookie": f"other=1; {cookie.split(';')[0]}"}
+        cookie = sign_in("ömer", passwords["ömer"], {"Origin": f"http://127.0.0.1:{secure_port}"}, secure_port)[1]
+        expect("cookie behind https", (cookie.startswith("__Host-session="), "; Secure" in cookie), (True, True))
+
+        def own_page(name):
+            status, headers, body = request(port, "GET", "/session", **visitors[name])
+            return status, headers["Cache-Control"], re.search("signed in as (.*?)\\.</p>", body.decode())[1]
+
+        with ThreadPoolExecutor(8) as pool:
+            names = [*visitors] * 20
+            expect("own page", list(pool.map(own_page, names)), [(200, "no-store", html.escape(name)) for name in names])
+        for path in ("/", "/directory", "/cities"):
+            answers = [request(port, "GET", path, **visitors[name]) for name in visitors]
+            expect(f"{path} is the same for everyone", (answers[0][2], [a[0] for a in answers], [a[1]["Set-Cookie"] for a in answers]), (answers[1][2], [200, 200], [None, None]))
+
+        ada, omer = visitors.values()
+        expect("address with a session", add("1 Main St", **own, **ada), (201, None))
+        expect("address from another website", add("2 Main St", **strange, **ada)[0], 403)
+        expect("address from a page that hides its origin", add("2 Main St", **ada)[0], 403)
+        plain = urllib.parse.urlencode({"street": "3 Main St", "city": "Ankara"}).encode(), "application/x-www-form-urlencoded"
+        expect("form without JavaScript", [request(port, "POST", "/", *plain, **headers)[0] for headers in (own, {**strange, **ada}, {**own, **ada})], [401, 403, 303])
+        expect("saved", streets(), ["1 Main St", "3 Main St"])
+
+        expect("sign-out from another website", request(port, "POST", "/session/end", **strange, **ada)[0], 403)
+        status, headers, _ = request(port, "POST", "/session/end", **own, **ada)
+        expect("sign-out", (status, headers["Location"], headers["Set-Cookie"]), (303, "/session", cleared))
+        expect("token after the sign-out", add("4 Main St", **own, **ada), (401, cleared))
+        with contextlib.closing(sqlite3.connect(database["DATABASE_PATH"])) as db, db:
+            expect("no token in the database", omer["Cookie"][-43:] in str(db.execute("SELECT * FROM sessions").fetchall()), False)
+            db.execute("UPDATE sessions SET ends_at = ?", (int(time.time()),))
+        expect("token after its time", add("4 Main St", **own, **omer), (401, cleared))
+        status, headers, body = request(port, "GET", "/session", **omer)
+        expect("page after its time", (status, headers["Set-Cookie"], b"Your session is over." in body), (200, cleared, True))
+        again = {"Cookie": sign_in("ömer", passwords["ömer"])[1].split(";")[0]}
+        password_for("ömer")
+        expect("token after a new password", add("4 Main St", **own, **again)[0], 401)
+        expect("old password", sign_in("ömer", passwords["ömer"])[0], 401)
+        expect("nothing else saved", streets(), ["1 Main St", "3 Main St"])
+        stop(api)
+        for method, path in (("GET", "/session"), ("POST", "/session/end"), ("POST", "/api/v1/addresses")):
+            status, headers, _ = request(port, method, path, **own, **again)
+            expect(f"{method} {path} without the API", (status, headers["Set-Cookie"]), (503, None))
+        stop(page)
+        stop(secure)
+    finally:
+        for server in (api, page, secure):
+            server.kill()
+
+
 def check_upload(port, api_port):
     """A file reaches the API as the visitor sent it, or the visitor reads what is wrong with it."""
     limit = 2_000_000
@@ -851,6 +950,7 @@ def main(compiler):
                 check_api(api_port, origin)
                 check_renewal(tmp, api_port)
                 check_password(tmp, api_port)
+                check_sign_in(tmp, page_port)
                 check_form(page_port)
                 check_crowd(page_port)
                 check_directory(page_port, api, api_port, page)

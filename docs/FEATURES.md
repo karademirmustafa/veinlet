@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are pages that read a visitor's session and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites are pages with a visitor's own data and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 
@@ -34,7 +34,7 @@ Needed by most sites. These come first.
 | Project template with container and CI | Yes | Yes | Yes | Tested | |
 | A page per record, such as `/cities/Ankara` | Yes | Yes | Yes | Tested | |
 | A layout that pages share | Yes | Yes | Yes | Tested in the template | |
-| Sign-in | Guide | Guide | – | blood-web | [#29](https://github.com/karademirmustafa/veinlet/issues/29) |
+| Sign-in | Guide | Guide | – | Tested in the example, with accounts in the API | |
 | Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
 | Pages that read the query, such as a search | Yes | Yes | Yes | Tested with `Pages.answer`; streamed pages get the path only | |
 | Renew all kept pages that show a record | Yes | Yes | – | Tested | |

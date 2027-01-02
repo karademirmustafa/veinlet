@@ -5,6 +5,7 @@ services:
     build: { context: ., target: api }
     environment:
       WEB_ORIGIN: https://${SITE:-localhost}
+      SIGN_IN: ${SIGN_IN:-}
     volumes: [addresses:/app/data]
     restart: unless-stopped
   page:
@@ -15,6 +16,7 @@ services:
       ASSET_STORE: /app/store
       PUBLIC_URL: https://${SITE:-localhost}
       SITE_PASSWORD: ${SITE_PASSWORD:-}
+      SIGN_IN: ${SIGN_IN:-}
     volumes: [assets:/app/store]
     restart: unless-stopped
   proxy:

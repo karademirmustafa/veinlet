@@ -14,6 +14,11 @@ priv const RENEW_SHOWN: u32 = 11
 priv const SEARCH: u32 = 12
 priv const PICTURE: u32 = 13
 priv const SAVE_PICTURE: u32 = 14
+priv const SESSION: u32 = 15
+priv const SIGN_IN: u32 = 16
+priv const SIGN_OUT: u32 = 17
+priv const FORM_LIST: u32 = 18
+priv const FORM_ADD: u32 = 19
 
 priv const SITEMAP_PATH: str = "/sitemap.xml"
 
@@ -28,6 +33,11 @@ pub layer Site(wasm: veinlet.Asset, hills: veinlet.Picture, figtree: veinlet.Ass
         b.add_with_plan(.Get, SEARCH_PATH, SEARCH, .Worker {})?
         b.add_with_plan(.Get, "$PICTURE_PATH{city}", PICTURE, .Worker {})?
         b.add(.Post, "$PICTURE_PATH{city}", SAVE_PICTURE, http.RoutePolicy { body_plan: .Worker {}, max_body: .Some(MAX_UPLOAD) })?
+        b.add_with_plan(.Get, SESSION_PATH, SESSION, .Worker {})?
+        b.add_with_plan(.Post, SESSION_PATH, SIGN_IN, .Worker {})?
+        b.add_with_plan(.Post, "$SESSION_PATH/end", SIGN_OUT, .Worker {})?
+        b.add_with_plan(.Get, "$FORM_API${address_contract.PATH}", FORM_LIST, .Worker {})?
+        b.add_with_plan(.Post, "$FORM_API${address_contract.PATH}", FORM_ADD, .Worker {})?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
@@ -102,6 +112,9 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         if !api_url.is_empty() && !web.runtime.is_valid_csp_source(api_url) { fail std.Malformed { at: 0 } }
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
+        // Any other word stops the start, because without a sign-in everyone may write.
+        let sign_in = std.os.env("SIGN_IN") ?? ""
+        if sign_in != "" && sign_in != "on" { fail std.Malformed { at: 0 } }
         let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
@@ -113,7 +126,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         // The API's address comes from this service's own settings, never from a visitor.
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
-            let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone(), public_url: public_url.clone(), hills: hills.clone(), heading_font: heading_font(figtree.url) }
+            let links = Links { form_url: if sign_in == "on" { FORM_API.clone() } else { api_url.clone() }, sign_in: sign_in == "on", api_url, api_internal_url, wasm_url: wasm.url.clone(), public_url: public_url.clone(), hills: hills.clone(), heading_font: heading_font(figtree.url) }
             // A password that is not UTF-8 stops the start here, because without one the site is open.
             let password = std.sys.Env.var_strict("SITE_PASSWORD")? ?? ""
             provide { Site(wasm, hills, figtree, store, public_url), AddressPages(links, password) } {

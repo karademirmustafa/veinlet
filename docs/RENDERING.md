@@ -39,7 +39,7 @@ Stop the API with `pkill -f target/api` and try them again: the kept page still 
 
 ## Good to know
 
-- A kept or streamed page must never contain personal data. A kept copy goes to everyone.
+- A kept or streamed page must never contain personal data. A kept copy goes to everyone. Show it with a route of its own that sends `Cache-Control: no-store`, as `/session` [does](../README.md#let-visitors-sign-in).
 - A visit to a streamed page asks the API, unless it can share a request that has not started yet. For a kept page, each copy of the service asks it about once a minute while people visit, and more often after a failure or a renewal.
 - Search engines and visitors without JavaScript see the list in every way but the last.
 - The form of `/` has an address (`action`), so the browser sends it itself while the WebAssembly still loads, when it fails to load, and without JavaScript. The page service then saves the address in `examples/addresses/server/form.blood` and shows the page again, or says why it did not. Without an `action`, blood-web holds such a try back, and drops it without a message when the WebAssembly fails to load.

@@ -9,6 +9,10 @@ pub struct Links {
     /// The API as this service sees it.
     pub api_internal_url: str
     pub wasm_url: str
+    /// Where the form of `/` sends its requests.
+    pub form_url: str
+    /// Whether only a visitor with a session may write.
+    pub sign_in: bool
     /// The address that visitors use, or empty.
     pub public_url: str
     pub hills: veinlet.Picture
@@ -19,7 +23,12 @@ pub struct Links {
 pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.Client, std.Log } {
     let without_list: Vec<u8> = home_rest(links, "")
 
-    fn check(req: http.Request) -> Option<http.Response> { password_needed(req, password) }
+    fn check(req: http.Request) -> Option<http.Response> {
+        if password_needed(req, password) is .Some(no) { return .Some(no) }
+        // `save` tells somebody who just sent the form what became of it.
+        if links.sign_in && req.path() == b"/" && req.method() != .Post && session_token(req, links) is .None { return .Some(web.http.see_other(SESSION_PATH)) }
+        .None
+    }
 
     fn render(path: str) -> http.Response {
         let page = if path == SITEMAP_PATH { sitemap(links) } else { directory(path, links) }
@@ -30,10 +39,16 @@ pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.
 
     fn answer(req: http.Request) -> Option<http.Response> {
         match req.route_id {
-            PLAIN_FORM => .Some(save(req, links.api_internal_url)),
+            PLAIN_FORM => .Some(save(req, links)),
             SEARCH => .Some(filtered(req, links)),
             PICTURE => .Some(picture_page(req, links)),
             SAVE_PICTURE => .Some(save_picture(req, links)),
+            SESSION if links.sign_in => .Some(session_page(req, links)),
+            SIGN_IN if links.sign_in => .Some(sign_in(req, links)),
+            SIGN_OUT if links.sign_in => .Some(sign_out(req, links)),
+            FORM_LIST if links.sign_in => .Some(pass_on(req, links)),
+            FORM_ADD if links.sign_in => .Some(pass_on(req, links)),
+            SESSION | SIGN_IN | SIGN_OUT | FORM_LIST | FORM_ADD => .Some(no_page()),
             _ => .None,
         }
     }

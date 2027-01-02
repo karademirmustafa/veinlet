@@ -20,6 +20,14 @@ Only the Blood API stores pictures, and no other backend has to. Without these t
 | `PUT /v1/pictures/Ankara` with a JPEG, PNG or WebP file of up to 2 MB as the body | 204. 404 for a city without an address, 413 for a larger file, 415 for any other file |
 | `GET /v1/pictures/Ankara` | 200 and the file, or 404. The page asks with `HEAD` whether there is one. |
 
+Only the Blood API knows visitors, and only when `SIGN_IN` is `on`. `POST /v1/addresses` and `PUT /v1/pictures/{city}` then answer 401 without `Authorization: Bearer` and the token of a session. A backend with accounts of its own needs these three:
+
+| Request | Reply |
+|---|---|
+| `POST /v1/session` with `{"name":"ada","password":"..."}` | 201 and `{"token":"...","seconds":43200}`, or 401 |
+| `GET /v1/session` with the token | 200 and `{"name":"ada"}`, or 401 when the session is over |
+| `DELETE /v1/session` with the token | 204, and the token no longer works |
+
 Every reply to the page's origin carries `Access-Control-Allow-Origin` with that origin. `OPTIONS` also allows the method `POST` and the header `Content-Type`.
 
 ## What the Blood types leave open

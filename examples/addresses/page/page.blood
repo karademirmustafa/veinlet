@@ -181,7 +181,7 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 
 priv fn problem(s: State) -> Option<str> {
     if refused(s) is .Some(why) { return .Some(explain(why)) }
-    if save_error(s) is .Some(_) { return .Some("That did not save. Try again.") }
+    if save_error(s) is .Some(why) { return .Some(if why.status() == .Some(401) { "Load the page again to sign in." } else { "That did not save. Try again." }) }
     .None
 }
 

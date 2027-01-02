@@ -213,6 +213,51 @@ def check_upload(chrome, origin):
     expect("address after the upload", chrome.run("location.pathname"), "/pictures/Ankara")
 
 
+def check_sign_in(chrome, folder):
+    """A visitor signs in, saves with the form, loses the session and signs out."""
+    page_port, api_port = free_port(), free_port()
+    origin, settings = f"http://localhost:{page_port}", {"SIGN_IN": "on", "DATABASE_PATH": f"{folder}/sign-in.db"}
+
+    def password_for(name):
+        return subprocess.run([f"{folder}/api", "add-visitor", name], env={**os.environ, **settings}, check=True, capture_output=True, text=True, timeout=5).stdout.strip()
+
+    def sign_in(password):
+        chrome.wait_for("Password")
+        chrome.run(FILL % ('"ömer"', json.dumps(password)))
+        chrome.run(SUBMIT)
+
+    running = []
+    try:
+        password = password_for("ömer")
+        for name, port in (("api", api_port), ("page", page_port)):
+            running.append(start(f"{folder}/{name}", port, stderr=subprocess.DEVNULL, API_URL=f"http://localhost:{api_port}", PUBLIC_URL=origin, **settings))
+        chrome.open(origin)
+        sign_in("wrong")
+        chrome.wait_for("The name or the password is wrong.")
+        sign_in(password)
+        chrome.wait_to_react()
+        expect("cookie that a script can read", chrome.run("document.cookie"), "")
+        chrome.save("6 Own St", "Ankara")
+        chrome.wait_for("6 Own St, Ankara")
+        password = password_for("ömer")  # Ends the session.
+        chrome.save("7 Own St", "Ankara")
+        chrome.wait_for("Load the page again to sign in.")
+        chrome.open(origin)
+        sign_in(password)
+        chrome.wait_to_react()
+        chrome.run("[...document.querySelectorAll('a')].find(a => a.innerText === 'Your session').click()")
+        chrome.wait_for("You are signed in as ömer.")
+        chrome.run(SUBMIT)
+        chrome.wait_for("Password")
+        chrome.run("history.back()")
+        time.sleep(0.3)
+        expect("name after the sign-out", chrome.run("document.body.innerText.includes('ömer')"), False)
+    finally:
+        for server in running:
+            server.kill()
+            server.wait()
+
+
 def check_filter(chrome, origin):
     """The form of a page without scripts leads to an address with the city."""
     chrome.open(f"{origin}/directory")
@@ -301,6 +346,7 @@ def main(compiler):
             check_picture(chrome, origin)
             check_font(chrome, origin)
             check_upload(chrome, origin)
+            check_sign_in(chrome, tmp)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)
