@@ -61,6 +61,10 @@ Like a kept page, it depends on its path alone. Unlike one, it asks the backend 
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it.
 
+During an update, a visitor can have the HTML of one version and reach a server of the other, which does not know the file. The form then does not start. To prevent it, give all versions one folder in `ASSET_STORE`. Each server puts its files there before it answers, and sends the files of the others from there, without compression. A new version adds 180 KB, and another 150 KB when blood-web changes. Delete old files when no running server and no open page needs them.
+
+We compared this with copying the last version's file into the next image. That needs no shared folder, but covers only one direction: the servers that still run the old version cannot know the new file.
+
 ## The example
 
 An address list in `examples/addresses`:
@@ -162,6 +166,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory page is rendered again. 60 if not set. |
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
+| `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a volume. Not used if not set. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 
