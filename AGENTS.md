@@ -19,6 +19,7 @@ python3 tools/measure.py .blood-toolchain/blood       # after a change to what t
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files
 python3 tools/backlog.py --self-test                    # after a change to the task list
+python3 tools/test_docs.py                            # after a change to documentation, or to a script it names
 git log --format=%B origin/main..HEAD | python3 tools/check.py --message
 ```
 
