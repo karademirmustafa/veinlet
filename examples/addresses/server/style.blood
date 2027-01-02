@@ -1,0 +1,33 @@
+/// The look of every page. It is part of the HTML, because a file of its own would hold up the first
+/// picture of the page for one more round trip.
+namespace address_server
+
+priv const STYLE: str = "
+:root { color-scheme: light dark; --page: #fff; --text: #221c1e; --accent: #a3142e; --edge: #8a8083; --line: #d9d4d5 }
+@media (prefers-color-scheme: dark) { :root { --page: #191617; --text: #eee8ea; --accent: #ff8fa0; --line: #474044 } }
+body { margin: 0; font: 1.0625rem/1.5 system-ui, sans-serif; background: var(--page); color: var(--text) }
+main { max-width: 34rem; margin: 0 auto; padding: 2rem 1rem }
+h1 { margin: 0 0 1.5rem; line-height: 1.2 }
+a { color: var(--accent) }
+form { display: grid; gap: 1rem; margin-bottom: 1rem }
+label { display: grid; gap: .25rem; font-weight: 600 }
+input, button { box-sizing: border-box; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: .5rem; background: transparent; color: inherit; font: inherit }
+input { font-weight: 400 }
+input[aria-invalid=true] { border: 2px solid var(--accent) }
+button[type=submit] { border-color: #a3142e; background: #a3142e; color: #fff; font-weight: 600 }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+[role=alert] { color: var(--accent); font-weight: 600 }
+[role=status] { min-height: 1.5em }
+ul { margin: 1.5rem 0 0; padding: 0; list-style: none }
+li { padding: .625rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+"
+
+priv fn head(title: str) -> web.Head {
+    web.Head { title: title.clone(), more: [web.Head.Tag { kind: "style", attrs: [], body: STYLE.clone() }] }
+}
+
+/// The framework's policy for pages without an island allows no style in the HTML, so this names the only one.
+priv fn static_csp() -> str {
+    let hash = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(STYLE)), .Standard)
+    web.http.csp_for(.Static).replace("style-src 'self'", "style-src 'sha256-$hash'")
+}

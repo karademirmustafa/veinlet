@@ -2,10 +2,10 @@
 /// API answers.
 namespace address_server
 
-priv fn cities_head() -> web.Head { web.Head { title: "Cities" } }
+priv fn cities_head() -> web.Head { head("Cities") }
 
 priv fn cities_begin() -> veinlet.Start {
-    veinlet.Start { head: web.http.stream_head(.Static), first: top(cities_head()), too_late: .Some(cities_rest(.None)) }
+    veinlet.Start { head: web.http.stream_head(.Static, web.http.StreamOptions { csp: static_csp() }), first: top(cities_head()), too_late: .Some(cities_rest(.None)) }
 }
 
 priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.Log } {

@@ -1,6 +1,8 @@
 """Test, build and run the page and the API as separate services, then check both over real sockets."""
+import base64
 import contextlib
 import gzip
+import hashlib
 import http.client
 import json
 import os
@@ -140,10 +142,19 @@ def check_store(folder):
             server.kill()
 
 
+def expect_style(headers, page):
+    """The page's own policy lets the browser use the style in the page."""
+    policy = re.search("style-src ([^;]*)", headers["Content-Security-Policy"])[1].split()
+    digest = base64.b64encode(hashlib.sha256(re.search(b"<style>(.*?)</style>", page, re.S)[1]).digest()).decode()
+    allowed = policy == ["'self'", "'unsafe-inline'"] or f"'sha256-{digest}'" in policy
+    expect("style is allowed", (allowed, len(headers.get_all("Content-Security-Policy"))), (True, 1))
+
+
 def check_page(port, api_url, wasm):
     status, headers, page = request(port, "GET", "/")
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
     expect("page may call the API", f"connect-src 'self' {api_url};" in headers["Content-Security-Policy"], True)
+    expect_style(headers, page)
     # Follow the page's own links, so a broken one fails here and not in a browser.
     status, headers, data = request(port, "GET", island(page))
     expect("wasm", (status, headers.get_content_type(), data == wasm), (200, "application/wasm", True))
@@ -198,6 +209,7 @@ def check_form(port):
     for body, wanted, why in ((b"street=2+Main+St&city=Ankara", 409, b"<h1>This address is already saved"), (b"street=+&city=Ankara", 422, b"Enter a street")):
         status, headers, page = save_form(port, body)
         expect("not saved", (status, headers["Cache-Control"], why in page), (wanted, "private, no-store", True))
+        expect_style(headers, page)
     expect("form of another website", save_form(port, b"street=3+Main+St&city=Ankara", "cross-site")[0], 403)
     page = request(port, "GET", "/")[2]
     expect("nothing else saved", (b"2 Main St" in page, b"3 Main St" in page), (True, False))
@@ -251,7 +263,9 @@ def check_stream(port, api_port):
     with socket.create_server(("127.0.0.1", api_port)) as api:
         api.settimeout(5)
         client, response = begin()
-        expect("first part", response.read1().endswith(b"<main><h1>Cities</h1>"), True)
+        first = response.read1()
+        expect("first part", first.endswith(b"<main><h1>Cities</h1>"), True)
+        expect_style(response.headers, first)
         answer(api, json.dumps([ADDED, {**ADDED, "id": 2, "street": "2"}, {**ADDED, "id": 3, "city": "<b>"}]).encode())
         expect("rest", b"<li>Ankara: 2</li><li>&lt;b&gt;: 1</li>" in rest(response), True)
         client, response = begin(**{"Accept-Encoding": "gzip"})
@@ -448,7 +462,9 @@ def check_directory(port, api, api_port, page):
             time.sleep(0.1)
 
     wait_for(b"1 Main St, Ankara")
-    etag = request(port, "GET", "/directory")[1]["ETag"]
+    _, headers, body = request(port, "GET", "/directory")
+    expect_style(headers, body)
+    etag = headers["ETag"]
     known = {"If-None-Match": etag}
     status, headers, body = request(port, "GET", "/directory", **known)
     expect("same copy", (status, headers["ETag"], headers["Cache-Control"], body), (304, etag, "no-cache", b""))
