@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites is a second island on a page. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there, and every core feature below was tested or tried. What is left are extras. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 
@@ -25,7 +25,7 @@ Needed by most sites. These come first.
 | Static pages | Yes | Yes | Yes | Tested | |
 | Pages rendered for each visit, streamed | Yes | Yes | Yes | Tested | |
 | Kept pages that renew in the background | Yes | Yes | Yes | Tested | |
-| Interactive parts in the browser | Yes | Yes | Yes | Tested with one island per page | [#112](https://github.com/karademirmustafa/veinlet/issues/112) |
+| Interactive parts in the browser | Yes | Yes | Yes | Tested with one island per page; two were [tried and measured](../README.md#several-islands-on-one-page) | |
 | Forms that work without JavaScript | Yes | Yes | Yes | Tested | |
 | Types and validation shared with the API | Yes | Yes | Yes | Tested, and any HTTP backend works | |
 | Error pages | Yes | Yes | Yes | Tested | |
