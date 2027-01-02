@@ -59,7 +59,7 @@ Like a kept page, it depends on its path alone. Unlike one, its data is never ol
 
 ## Wait for the API in a route of your own
 
-`http.App.handle` runs on the thread that answers every visitor, so a route there must never wait for a backend. The example saves the form of `/` for browsers without JavaScript, and that route may wait:
+`http.App.handle` runs on the thread that answers every visitor, so a route there must never wait for a backend. The example saves the form of `/` there when the island does not run, and that route may wait:
 
 1. Give the route the `.Worker {}` plan: `b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?`.
 2. Reply to it from `answer` in the `veinlet.Pages` layer, as in `server/pages.blood`. Return `.None` for every other request, because those are kept pages. Decide by the route, not by the rest of the request.
@@ -267,7 +267,7 @@ Paths are relative to `examples/addresses`.
 | The form or the list | `page/page.blood` | The tests in the same file |
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
-| Saving the form without JavaScript | `server/form.blood` | `tools/verify.py` |
+| Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
 The compiler does not see the API in another language. After a change to the contract, also edit `examples/python-api/server.py` and [docs/CONTRACT.md](docs/CONTRACT.md).

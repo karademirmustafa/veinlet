@@ -177,10 +177,20 @@ def check_lost_answer(chrome):
 
 def check_without_island(chrome, origin, street, **how):
     """The browser sends the form itself, and the page service saves it."""
+    def wait_until_loaded():
+        # Before blood-web's script runs, the browser would send the form in any case.
+        ready = "document.readyState === 'complete'" + (" && !!document.querySelector('[data-bw-island]')?.__bwBooting" if "held" in how else "")
+        deadline = time.monotonic() + 10
+        while not chrome.run(ready):
+            expect("page loaded", time.monotonic() < deadline, True)
+            time.sleep(0.02)
+
     chrome.open(origin, **how)
     chrome.wait_for("1 Main St, Ankara")
+    wait_until_loaded()
     chrome.save(street, "Ankara")
     chrome.wait_for(f"{street}, Ankara")
+    wait_until_loaded()
     chrome.save(street, "Ankara")
     chrome.wait_for("You can find it in the list.")
     chrome.run("history.back()")
