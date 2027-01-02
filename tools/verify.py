@@ -505,7 +505,7 @@ def check_renewal(folder, api_port):
         expect("first Turkish copies", [request(port, "GET", path)[0] for path in ("/tr/directory", "/tr/directory/Bursa")], [200, 200])
         expect("add another", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "street": "New St 7", "city": "Bursa"})[0], 201)
         key, before = {"Authorization": "Bearer secret"}, log.stat().st_size
-        for path, headers, status in (("/renew-pages?shows=addresses", {}, 401), ("/renew-pages", key, 400), ("/renew-pages?shows=addresses&shows=city:Bursa", key, 204)):
+        for path, headers, status in (("/renew-pages?shows=addresses", {}, 401), ("/renew-pages", key, 400), ("/renew-pages?shows=addresses&shows=city:Bursa", key, 204), ("/renew-pages?shows=city:Bursa", key, 204)):
             expect(f"renewal by name {path}", request(port, "POST", path, **headers)[0], status)
         for path in ("/directory", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa"):
             _, headers, body = request(port, "GET", path)
@@ -513,9 +513,9 @@ def check_renewal(folder, api_port):
         expect("search", [request(port, "GET", f"/search?city={n}")[0] for n in range(3)], [200] * 3)
         stop(page)
         expect("pages renewed by name", sorted(line["fields"]["path"] for line in map(json.loads, log.read_text()[before:].splitlines()) if line["msg"] == "render"),
-               ["/directory", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa"])
+               ["/directory", "/directory/Bursa", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa", "/tr/directory/Bursa"])
         expect("counters without the searches", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
-               [{"hits": 7, "waited": 0, "refused": 0, "renders": 11, "failures": 0, "dropped": 0}])
+               [{"hits": 7, "waited": 0, "refused": 0, "renders": 13, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
 
