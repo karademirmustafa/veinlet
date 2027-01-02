@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are texts in several languages and a second island on a page. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites is a second island on a page. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 
@@ -46,7 +46,7 @@ Needed by most sites. These come first.
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Tested with a password for the whole site | |
 | File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | VL-183 for larger files |
 | Browser tests in a new project | Guide | Guide | Yes | Tested, part of the checks | |
-| Several languages | Guide | Yes | – | Missing | [#54](https://github.com/karademirmustafa/veinlet/issues/54) |
+| Several languages | Guide | Yes | – | Tested with pages from the server, not inside an island | |
 
 ## Extra
 
