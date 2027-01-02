@@ -2,19 +2,19 @@
 /// API answers.
 namespace address_server
 
-priv fn cities_head() -> web.Head { head("Cities") }
+priv fn cities_head(links: Links) -> web.Head { described(head("Cities"), "How many addresses each city has.", links.public_url, "/cities") }
 
-priv fn cities_begin() -> veinlet.Start {
-    veinlet.Start { head: web.http.stream_head(.Static, web.http.StreamOptions { csp: static_csp() }), first: top(cities_head()), too_late: .Some(cities_rest(.None)) }
+priv fn cities_begin(links: Links) -> veinlet.Start {
+    veinlet.Start { head: web.http.stream_head(.Static, web.http.StreamOptions { csp: static_csp() }), first: top(cities_head(links)), too_late: .Some(cities_rest(links, .None)) }
 }
 
-priv fn cities_finish(api_url: str) -> Vec<u8> needs { http.Client, std.Log } {
-    let counts: Option<Map<str, u64>> = try { .Some(count(fetch("/cities", api_url)?)) } catch { _ => .None }
-    cities_rest(counts)
+priv fn cities_finish(links: Links) -> Vec<u8> needs { http.Client, std.Log } {
+    let counts: Option<Map<str, u64>> = try { .Some(count(fetch("/cities", links.api_internal_url)?)) } catch { _ => .None }
+    cities_rest(links, counts)
 }
 
-priv fn cities_rest(counts: Option<Map<str, u64>>) -> Vec<u8> {
-    bottom(cities_head(), web.render_chunk { v =>
+priv fn cities_rest(links: Links, counts: Option<Map<str, u64>>) -> Vec<u8> {
+    bottom(cities_head(links), web.render_chunk { v =>
         if counts is .Some(c) {
             v.ul { v =>
                 for (city, n) in c.entries() { v.li { v => v.text("$city: $n") } }

@@ -6,7 +6,7 @@ namespace address_server
 priv const LIST_MS: u64 = 500
 
 priv fn home_head(links: Links) -> web.Head {
-    let page = head("Addresses")
+    let page = described(head("Addresses"), "Save an address and see all of them.", links.public_url, "/")
     // The island names the file only in the last part of the page.
     page.preload = links.wasm_url.clone()
     page.more.push(web.Head.Tag.script(web.runtime.boot_url()))

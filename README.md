@@ -93,6 +93,10 @@ veinlet.Moved { from: "/map", to: "/cities", for_now: true },
 
 The first entry that fits counts. Browsers remember a move for an hour, and search engines replace the address. With `for_now: true` nobody does. Without `/*` at the end of `to`, everything below `from` leads to that one address. `to` can also name another site, but a visitor cannot choose one. Remove the route of the old page, because a page wins over a move.
 
+## Describe pages for search engines
+
+`described` in `server/search.blood` gives a page its description, its one address and what a message with a link to it shows, all through `web.Head`. `PUBLIC_URL` names the origin that visitors use. With it, the service also answers `/robots.txt` and `/sitemap.xml`, which lists the city pages too. The sitemap is a kept page: a visitor after a quiet time gets the last copy while a new one is made, and the last copy stays when the API is down. Cities whose address Blood's router refuses are left out. When you add a page, add it to the list in `sitemap_of`.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
@@ -261,7 +265,8 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `API_URL` | Page | Origin of the API as the browser sees it |
 | `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it, with `http` or `https`. `API_URL` if not set. |
 | `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
-| `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory page is rendered again. 60 if not set. |
+| `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory, the city pages and the sitemap are rendered again. 60 if not set. |
+| `PUBLIC_URL` | Page | Origin of the page as visitors see it, with `http` or `https`, for [search engines](#describe-pages-for-search-engines). Without one, there is no sitemap and no `robots.txt`. |
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
@@ -309,6 +314,7 @@ Paths are relative to `examples/addresses`.
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
+| Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
 The compiler does not see the API in another language. After a change to the contract, also edit `examples/python-api/server.py` and [docs/CONTRACT.md](docs/CONTRACT.md).
@@ -344,8 +350,8 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.75 s (0.75 to 0.75) | 83 KB: 64 KB WebAssembly, 17 KB scripts, 2 KB HTML |
-| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 2 KB HTML, the rest comes from the browser's cache |
+| First | 0.18 s (0.17 to 0.18) | 0.76 s (0.75 to 0.76) | 84 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML |
+| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.20) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
 
