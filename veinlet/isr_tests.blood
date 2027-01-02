@@ -95,7 +95,7 @@ test "where a path is kept depends on the secret" {
 
 priv fn known_after(known: Known, pages: cache.Loading<Key, Kept, Kept>, path: str) -> bool needs { Pages, std.Log, std.sys.Clock } {
     known_update(known, of(path), visit(pages, of(path), 0, { _ => false }))
-    known_has(known, secret(), std.bytes.of_str(path)[..])
+    known_has(known, secret(), .Get, std.bytes.of_str(path)[..])
 }
 
 test "a renewal replaces a fresh copy, and a failed one leaves it" {
@@ -168,6 +168,7 @@ test "only a page that was just served from a copy counts as known" {
         pages.invalidate(of("/a")) // As if other pages had pushed it out.
         assert !known_after(known, pages, "/a")
         assert known_after(known, pages, "/a")
+        assert !known_has(known, secret(), .Delete, b"/a") // It may wait for the API.
         pages.invalidate(of("/a"))
         down.with { d => d.store(1, .SeqCst) }
         assert !known_after(known, pages, "/a")

@@ -16,6 +16,10 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log
 
     fn render(path: str) -> http.Response { directory(path, links.api_internal_url) }
 
+    fn answer(req: http.Request) -> Option<http.Response> {
+        if req.route_id == PLAIN_FORM { .Some(save(req, links.api_internal_url)) } else { .None }
+    }
+
     fn begin(path: str) -> Option<veinlet.Start> {
         match path {
             "/" => .Some(home_begin(links, without_list)),
@@ -48,9 +52,12 @@ priv fn bottom(head: web.Head, move content: Vec<u8>) -> Vec<u8> {
 }
 
 priv fn fetch(api_url: str, total_ms: u64 = 2_000) -> Vec<address_contract.Address> needs { http.Client } fails { http.ClientError } {
-    let timeout = http.ClientTimeout { connect_ms: total_ms, headers_ms: total_ms, total_ms }
-    let reply = http.Client.get("${api_url}${address_contract.PATH}", http.RequestOptions { timeout: .Some(timeout) })?
+    let reply = http.Client.get("${api_url}${address_contract.PATH}", within(total_ms))?
     reply.filter_status_ok()?.json<Vec<address_contract.Address>>()?
+}
+
+priv fn within(total_ms: u64) -> http.RequestOptions {
+    http.RequestOptions { timeout: .Some(http.ClientTimeout { connect_ms: total_ms, headers_ms: total_ms, total_ms }) }
 }
 
 /// Veinlet logs the page itself. This tells why it has no list.

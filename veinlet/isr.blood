@@ -29,6 +29,11 @@ pub shareable service Pages {
     /// Renders a page whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy. A status of
     /// 500 or more means failure, and the last good copy stays. May block.
     fn render(path: str) -> http.Response
+    /// The reply to a route of the application's own that uses `http.BodyPlan.Worker`, or `.None` at once
+    /// for a page that is kept. Decide that by the route alone. Nothing of the reply is kept, so it may
+    /// use the whole request. May block, but
+    /// it shares the workers of first renders, so give every wait a time limit.
+    fn answer(_req: http.Request) -> Option<http.Response> { .None }
     /// The first part of a page that is streamed to each visitor, or `.None` for any other path. Asked
     /// before `http.App`, so it needs no route. Must not block, because every visitor waits for it.
     fn begin(_path: str) -> Option<Start> { .None }
@@ -151,6 +156,10 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
         let status: u16 = 200
         let cause = ""
         defer log_done("request", path, status, meta.start_ns, cause)
+        if Pages.answer(req) is .Some(own) {
+            status = own.status
+            return .Reply(move own)
+        }
         let page = key(secret, path)
         if req.method() == .Post {
             if !may_renew(renew_key, req.bearer()) {
@@ -180,7 +189,9 @@ priv struct Known {
     added: std.sync.Atomic<u64>
 }
 
-priv fn known_has(k: Known, secret: std.crypto.SipKey, raw: [u8]) -> bool {
+/// Another method on the path of a kept page is a renewal or the application's own route, and may wait.
+priv fn known_has(k: Known, secret: std.crypto.SipKey, method: http.Method, raw: [u8]) -> bool {
+    if method != .Get && method != .Head { return false }
     let path = std.bytes.to_str(raw) catch { _ => return false }
     let page = key(secret, path)
     k.paths.with { p => p.promote(page) }
@@ -233,7 +244,7 @@ priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.
         provide { http.WorkerLane.FromPool(kept) } { http.WorkerLane.release_reactor(reactor_id) }
     }
     fn try_submit(reactor_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move body: http.CompletedBody) -> std.Result<(), (http.Overloaded, http.Request)> {
-        let pool = if req.method() != .Post && known.with({ k => known_has(k, secret, req.path()) }) { kept.share() } else { first.share() }
+        let pool = if known.with({ k => known_has(k, secret, req.method(), req.path()) }) { kept.share() } else { first.share() }
         defer pool.release()
         let sent = provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
         if sent is .Err((_, refused)) { log_done("request", std.text.from_utf8_lossy(refused.path()), 503, meta.start_ns, "all workers are busy") }

@@ -57,6 +57,16 @@ A page that is useful without its data can give an `otherwise`. It is sent as th
 
 Like a kept page, it depends on its path alone. Unlike one, its data is never older than the visit: a load that has already begun is not shared. With an API that takes 0.2 s and `streams: 8`, 200 visitors at the same moment caused 9 API requests, and the slowest had the page after 0.4 s. Visits one after another each ask the backend, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
 
+## Wait for the API in a route of your own
+
+`http.App.handle` runs on the thread that answers every visitor, so a route there must never wait for a backend. The example saves the form of `/` for browsers without JavaScript, and that route may wait:
+
+1. Give the route the `.Worker {}` plan: `b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?`.
+2. Reply to it from `answer` in the `veinlet.Pages` layer, as in `server/pages.blood`. Return `.None` for every other request, because those are kept pages. Decide by the route, not by the rest of the request.
+3. Refuse forms of other websites with `web.http.check_csrf`, and give each call to the backend a time limit, as in `server/form.blood`.
+
+The reply is not kept, so it may depend on the query, the cookies and the body. Such requests share the workers of first visits to kept pages: 4 at a time unless `workers` says otherwise, at most 64 in all, and others get a 503. During a stop, requests that still wait for a worker after 5 s are cut off.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it.
@@ -257,6 +267,7 @@ Paths are relative to `examples/addresses`.
 | The form or the list | `page/page.blood` | The tests in the same file |
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
+| Saving the form without JavaScript | `server/form.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
 The compiler does not see the API in another language. After a change to the contract, also edit `examples/python-api/server.py` and [docs/CONTRACT.md](docs/CONTRACT.md).

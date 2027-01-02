@@ -157,9 +157,11 @@ def check_page(port, api_url, wasm):
     script, = re.findall(r'<script[^>]* src="([^"]+)"', page.decode())
     status, headers, _ = request(port, "GET", script)
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
-    # What a browser does with the form when it runs no scripts.
-    status, headers, reason = request(port, "POST", "/", b"street=1+Main+St&city=Ankara", "application/x-www-form-urlencoded")
-    expect("form without scripts", (status, headers["Cache-Control"], b"not saved" in reason), (422, "private, no-store", True))
+
+
+def save_form(port, body=b"street=2+Main+St&city=Ankara", site="same-origin"):
+    """What a browser does with the form when it runs no scripts."""
+    return request(port, "POST", "/", body, "application/x-www-form-urlencoded", **{"Sec-Fetch-Site": site})
 
 
 def check_slow_api(port, api_port):
@@ -172,6 +174,33 @@ def check_slow_api(port, api_port):
             expect("still waiting", waiting.done(), False)
         # The closed socket ends the wait.
         expect("directory without a copy", waiting.result()[0], 503)
+
+
+def check_slow_save(port, api_port):
+    """An application's own route that waits for the API must not hold up the others."""
+    with ThreadPoolExecutor() as pool, socket.create_server(("127.0.0.1", api_port)):
+        saves = [pool.submit(save_form, port) for _ in range(2)]
+        time.sleep(0.2)
+        for path in ("/healthz", "/"):
+            began = time.monotonic()
+            expect("page while saving", (request(port, "GET", path)[0], time.monotonic() - began < 1), (200, True))
+        expect("still saving", any(save.done() for save in saves), False)
+        for save in saves:
+            status, _, page = save.result()
+            expect("save without an answer", (status, b"may not be saved" in page), (503, True))
+
+
+def check_form(port):
+    """Changes the list, so it comes before the checks that need an unchanged one."""
+    status, headers, _ = save_form(port)
+    expect("save", (status, headers["Location"]), (303, "/"))
+    expect("saved", b"<li>2 Main St, Ankara</li>" in request(port, "GET", "/")[2], True)
+    for body, wanted, why in ((b"street=2+Main+St&city=Ankara", 409, b"<h1>This address is already saved"), (b"street=+&city=Ankara", 422, b"Enter a street")):
+        status, headers, page = save_form(port, body)
+        expect("not saved", (status, headers["Cache-Control"], why in page), (wanted, "private, no-store", True))
+    expect("form of another website", save_form(port, b"street=3+Main+St&city=Ankara", "cross-site")[0], 403)
+    page = request(port, "GET", "/")[2]
+    expect("nothing else saved", (b"2 Main St" in page, b"3 Main St" in page), (True, False))
 
 
 def answer(api, body):
@@ -547,12 +576,14 @@ def main(compiler):
             check_update(page_port, Path(tmp))
             check_store(Path(tmp))
             check_slow_api(page_port, api_port)
+            check_slow_save(page_port, api_port)
             check_home(page_port, api_port)
             check_stream(page_port, api_port)
             api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/")
             try:
                 check_api(api_port, origin)
                 check_renewal(tmp, api_port)
+                check_form(page_port)
                 check_crowd(page_port)
                 check_directory(page_port, api, api_port, page)
             finally:
