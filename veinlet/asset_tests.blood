@@ -45,7 +45,7 @@ test "during development nothing is compressed" {
     provide { std.sys.MemFs, std.sys.Env.Fixed(std.sys.EnvMap.from([("VEINLET_DEV", "1")])?) } {
         std.sys.write_text("a.txt", std.text.repeat("a", 1000))?
         let a = Asset.read("a.txt", "a.txt", "text/plain")?
-        assert a.gzip == a.bytes
+        assert a.gzip.is_empty()
     }
 }
 

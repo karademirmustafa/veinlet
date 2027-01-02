@@ -117,6 +117,23 @@ Every page of the example sends a `Speculation-Rules` header, which leads to the
 
 The visitor gets the page as it was when the pointer came. Who passes over "Cities", saves an address and then opens "Cities" can miss their own address there. Give a link `data-no-prefetch` if its page must show what was just changed. A link that changes something when it is opened must be left out: the rules skip `/api/*`, `/auth/*`, `/logout*`, `/admin/*`, `/checkout/*` and links with `rel="nofollow"` or `data-no-prefetch`, and the function takes more paths.
 
+## Show pictures
+
+The picture on `/cities` is 1,200 pixels wide. `veinlet.Picture.read` in `server/server.blood` makes a JPEG of each width you list, and `v.sized_img` in `server/cities.blood` offers them to the browser, which takes the one that fits its screen:
+
+| Screen | File it takes | Size |
+|---|---|---|
+| Phone, 360 points wide with 2 dots per point | 800 pixels | 30 KB |
+| Small phone, 320 points wide with 1 dot per point | 400 pixels | 9 KB |
+| Large screen with 2 dots per point | 1,200 pixels | 78 KB |
+
+The page names the size of the picture, so nothing moves when it arrives. Each address has a hash, so browsers keep the file for good. `tools/test_browser.py` checks all of this in Chrome and prints the sizes.
+
+- Say in `sizes` how wide the page shows the picture. Without it the browser assumes the whole width of the window.
+- Set `priority: true` only for the picture at the top. The others wait until the visitor comes near them.
+- The service makes the files when it starts. With this picture it answered after 0.06 s on a 4-core Linux container, and with one of 6,000 pixels after 0.3 s. So give it files that are not much wider than the widest you need, and measure the start when you have many.
+- The result is always a JPEG, in which transparent parts turn black. What the camera wrote into the file is left out, also how it was held: turn the picture upright before you add it.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
@@ -331,6 +348,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `PUBLIC_URL` | Page | Origin of the page as visitors see it, with `http` or `https`, for [search engines](#describe-pages-for-search-engines). Without one, there is no sitemap and no `robots.txt`. |
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
+| `PICTURES` | Page | Folder with the pictures, `examples/addresses/server` if not set. The image has its own. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
 | `DATABASE_PATH` | API | SQLite file |
 

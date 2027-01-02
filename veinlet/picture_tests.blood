@@ -1,0 +1,31 @@
+namespace veinlet
+
+priv fn drawn(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = []
+    for i in 0..w.to_u64() * h.to_u64() { pixels.append_copy([(i % 251).to_u8(), 90, 30, 255]) }
+    image.Image { w, h, pixels }
+}
+
+test "a picture has one file for each width, and none wider than itself" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write_atomic("a.png", image.png_encode(drawn(300, 200))?)?
+        let p = Picture.read("a.png", "hills.jpg", [100, 200, 800, 900])?
+        assert (p.width, p.height) == (300, 200)
+        let listed = p.srcset().split(", ")
+        assert listed.map({ one => one.split(" ")[1].clone() }) == ["100w", "200w", "300w"]
+        assert p.src() == listed[2].split(" ")[0] && p.src().starts_with("/assets/hills.")
+        for f in p.files {
+            let sent = image.inspect(f.file.bytes, image.Caps.default())?
+            assert sent.format == .Jpeg && sent.w == f.width && fetch_asset(f.file, "gzip, br")?.body.as_bytes() == f.file.bytes[..]
+        }
+        assert image.inspect(p.files[0].file.bytes, image.Caps.default())?.h == 67
+    }
+}
+
+test "another file is no picture" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("a.txt", "one")?
+        let p: Option<Picture> = try Picture.read("a.txt", "a.jpg", [100])
+        assert p is .None
+    }
+}

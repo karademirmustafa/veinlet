@@ -5,7 +5,18 @@ namespace address_server
 priv fn cities_head(links: Links) -> web.Head { described(head("Cities"), "How many addresses each city has.", links.public_url, "/cities") }
 
 priv fn cities_begin(links: Links) -> veinlet.Start {
-    veinlet.Start { head: stream_head(.Static, static_csp()), first: top(cities_head(links), "/cities"), too_late: .Some(cities_rest(links, .None)) }
+    veinlet.Start { head: stream_head(.Static, static_csp()), first: cities_top(links), too_late: .Some(cities_rest(links, .None)) }
+}
+
+/// The browser asks for the picture while the API still counts.
+priv fn cities_top(links: Links) -> Vec<u8> {
+    let p = links.hills
+    let first = top(cities_head(links), "/cities")
+    first.append_move(web.render_chunk { v =>
+        // `main` is 32rem wide inside, or as wide as the screen.
+        v.sized_img(p.src(), "Green hills in front of a mountain range", p.width, p.height, web.ImageOptions { priority: true, srcset: p.srcset(), sizes: "(min-width: 34rem) 32rem, calc(100vw - 2rem)" })
+    })
+    first
 }
 
 priv fn cities_finish(links: Links) -> Vec<u8> needs { http.Client, std.Log } {

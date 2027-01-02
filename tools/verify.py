@@ -55,7 +55,7 @@ def free_port():
 
 
 def start(binary, port, folder=None, stderr=None, **env):
-    server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "PORT": str(port), **env}, stderr=stderr)
+    server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "PICTURES": str(ROOT / "examples/addresses/server"), "PORT": str(port), **env}, stderr=stderr)
     deadline = time.monotonic() + 5
     while True:
         try:
@@ -202,6 +202,20 @@ def save_form(port, body=b"street=2+Main+St&city=Ankara", site="same-origin"):
     return request(port, "POST", "/", body, "application/x-www-form-urlencoded", **{"Sec-Fetch-Site": site})
 
 
+def check_picture(port):
+    """The page offers each width with its real size, and keeps the place free until the picture is there."""
+    page = request(port, "GET", "/cities")[2].decode()
+    picture = re.search("<img [^>]*>", page)[0]
+    offered = re.findall(r"(/assets/hills\.[0-9a-f]{16}\.jpg) (\d+)w", re.search('srcset="([^"]*)"', picture)[1])
+    sizes = []
+    for address, width in offered:
+        status, headers, data = request(port, "GET", address)
+        expect(f"picture of {width}", (status, headers.get_content_type(), data[:3], "immutable" in headers["Cache-Control"]), (200, "image/jpeg", b"\xff\xd8\xff", True))
+        sizes.append(len(data))
+    expect("widths, from small to large", ([int(width) for _, width in offered], sizes == sorted(set(sizes))), ([400, 800, 1200], True))
+    expect("place for the picture", 'width="1200" height="675"' in picture, True)
+
+
 def check_moved(port):
     """Old addresses lead to the new ones, and what a visitor adds stays part of the path."""
     city = urllib.parse.quote("İzmir <b>&")
@@ -335,14 +349,14 @@ def check_stream(port, api_port):
         api.settimeout(5)
         client, response = begin()
         first = response.read1()
-        expect("first part", first.endswith(b"<main><h1>Cities</h1>"), True)
+        expect("first part", b"<main><h1>Cities</h1><img " in first and first.endswith(b">"), True)
         expect_style(response.headers, first)
         answer(api, json.dumps([ADDED, {**ADDED, "id": 2, "street": "2"}, {**ADDED, "id": 3, "city": "<b>"}]).encode())
         expect("rest", b"<li>Ankara: 2</li><li>&lt;b&gt;: 1</li>" in rest(response), True)
         client, response = begin(**{"Accept-Encoding": "gzip"})
         expect("compressed", (response.headers["Content-Encoding"], response.headers["Vary"]), ("gzip", "Accept-Encoding"))
         page = zlib.decompressobj(31)
-        expect("compressed first part", page.decompress(response.read1()).endswith(b"<main><h1>Cities</h1>"), True)
+        expect("compressed first part", b"<main><h1>Cities</h1><img " in page.decompress(response.read1()), True)
         answer(api, json.dumps([ADDED]).encode())
         expect("compressed rest", page.decompress(response.read()).endswith(b"<li>Ankara: 1</li></ul></main></body></html>"), True)
         expect("end of the gzip file", (page.eof, page.unused_data), (True, b""))
@@ -717,6 +731,7 @@ def main(compiler):
             check_page(page_port, api_url, wasm.read_bytes())
             check_update(page_port, Path(tmp))
             check_store(Path(tmp))
+            check_picture(page_port)
             check_moved(page_port)
             check_slow_api(page_port, api_port)
             check_slow_save(page_port, api_port)

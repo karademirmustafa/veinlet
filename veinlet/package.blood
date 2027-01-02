@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "brotli", source: .Blood }
         Dep { name: "cache", source: .Blood }
+        Dep { name: "image", source: .Blood }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
 }

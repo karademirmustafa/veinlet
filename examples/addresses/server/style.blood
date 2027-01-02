@@ -11,6 +11,7 @@ nav { display: flex; gap: 1.5rem }
 [aria-current] { color: inherit; font-weight: 600 }
 h1 { margin: 0 0 1.5rem; line-height: 1.2; overflow-wrap: anywhere }
 a { color: var(--accent) }
+img { display: block; max-width: 100%; height: auto; border-radius: .5rem }
 form { display: grid; gap: 1rem; margin-bottom: 1rem }
 label { display: grid; gap: .25rem; font-weight: 600 }
 input, button { box-sizing: border-box; min-height: 2.75rem; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: .5rem; background: transparent; color: inherit; font: inherit }

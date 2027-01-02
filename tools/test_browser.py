@@ -203,6 +203,29 @@ def check_links(chrome, origin, log):
     expect("way of the page", chrome.run("performance.getEntriesByType('navigation')[0].deliveryType"), "navigational-prefetch")
 
 
+def check_picture(chrome, origin):
+    """Each screen gets the width that fits it, and nothing moves when the picture arrives."""
+    got = {}
+    for screen, (width, dots, wanted) in {"phone": (360, 2, 800), "small phone": (320, 1, 400), "large screen": (1280, 2, 1200)}.items():
+        chrome.open("about:blank")
+        chrome.send("Emulation.setDeviceMetricsOverride", width=width, height=800, deviceScaleFactor=dots, mobile=dots > 1)
+        chrome.send("Page.enable")
+        chrome.send("Page.addScriptToEvaluateOnNewDocument", source="window.moved = 0; new PerformanceObserver(l => l.getEntries().forEach(e => moved += e.value)).observe({ type: 'layout-shift', buffered: true })")
+        chrome.send("Network.enable")
+        chrome.send("Network.setCacheDisabled", cacheDisabled=True)
+        chrome.send("Page.navigate", url=f"{origin}/cities")
+        chrome.wait_for("Ankara:")
+        deadline = time.monotonic() + 5
+        while not chrome.run("document.querySelector('img')?.complete && performance.getEntriesByType('resource').some(e => e.name.includes('/hills.'))"):
+            expect("picture shown", time.monotonic() < deadline, True)
+            time.sleep(0.02)
+        offered = chrome.run("document.querySelector('img').srcset.split(', ').find(s => document.querySelector('img').currentSrc.endsWith(s.split(' ')[0]))")
+        expect(f"width on a {screen}", offered.split(" ")[1], f"{wanted}w")
+        got[screen] = chrome.run("performance.getEntriesByType('resource').filter(e => e.name.includes('/hills.')).reduce((n, e) => n + e.encodedBodySize, 0)")
+        expect(f"moves on a {screen}", chrome.run("moved"), 0)
+    print(f"picture in bytes: {got}", file=sys.stderr)
+
+
 def check_filter(chrome, origin):
     """The form of a page without scripts leads to an address with the city."""
     chrome.open(f"{origin}/directory")
@@ -291,6 +314,7 @@ def main(compiler):
             check_keyboard(chrome, origin)
             check_links(chrome, origin, log)
             check_filter(chrome, origin)
+            check_picture(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)
