@@ -24,6 +24,7 @@ python3 tools/test_proxy.py                           # after a change to compos
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
 python3 tools/measure_links.py .blood-toolchain/blood # after a change to how links load the next page, needs Chrome
 python3 tools/picture.py .blood-toolchain/blood       # after a change to the look of the example, needs Chrome
+python3 tools/measure_own.py .blood-toolchain/blood   # after a change to how a visitor's own page is sent, needs Chrome
 python3 tools/measure_upload.py .blood-toolchain/blood # after a change to how files are received, Linux only
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files

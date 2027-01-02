@@ -26,7 +26,7 @@ pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.
     fn check(req: http.Request) -> Option<http.Response> {
         if password_needed(req, password) is .Some(no) { return .Some(no) }
         // `save` tells somebody who just sent the form what became of it.
-        if links.sign_in && req.path() == b"/" && req.method() != .Post && session_token(req, links) is .None { return .Some(web.http.see_other(SESSION_PATH)) }
+        if links.sign_in && (req.path() == b"/" || req.path() == std.bytes.of_str(MINE_PATH)[..]) && req.method() != .Post && session_token(req, links) is .None { return .Some(web.http.see_other(SESSION_PATH)) }
         .None
     }
 
@@ -53,18 +53,23 @@ pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.
         }
     }
 
-    fn begin(path: str) -> Option<veinlet.Start> {
+    fn begin(path: str, req: http.Request) -> Option<veinlet.Start> {
         match path {
             "/" => .Some(home_begin(links, without_list)),
             "/cities" => .Some(cities_begin(links)),
+            "/mine" => mine_begin(req, links),
             _ => .None,
         }
     }
 
     fn accepts_gzip(req: http.Request) -> bool { web.http.accepts_gzip(req) }
 
-    fn finish(path: str) -> Vec<u8> {
-        if path == "/" { home_finish(links) } else { cities_finish(links) }
+    fn finish(path: str, own: str) -> Vec<u8> {
+        match path {
+            "/" => home_finish(links),
+            "/mine" => mine_finish(links, own),
+            _ => cities_finish(links),
+        }
     }
 }
 

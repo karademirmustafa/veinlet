@@ -46,6 +46,7 @@ priv fn session_page(req: http.Request, links: Links) -> http.Response needs { h
     let visitor = reply.json<address_contract.Visitor>() catch { _ => return not_known() }
     private_page(200, "Your session") { v =>
         v.p { v => v.text("You are signed in as ${visitor.name}.") }
+        v.p { v => v.link(MINE_PATH) { v => v.text("Your addresses") } }
         form(mut v, "$SESSION_PATH/end") { v => v.submit("Sign out") }
     }
 }

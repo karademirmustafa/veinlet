@@ -562,7 +562,7 @@ def check_sign_in(folder, open_port):
     def streets():
         return [a["street"] for a in json.loads(request(api_port, "GET", "/v1/addresses")[2])]
 
-    for method, path in (("GET", "/session"), ("POST", "/session"), ("POST", "/session/end"), ("GET", "/api/v1/addresses"), ("POST", "/api/v1/addresses")):
+    for method, path in (("GET", "/session"), ("POST", "/session"), ("POST", "/session/end"), ("GET", "/mine"), ("GET", "/api/v1/addresses"), ("POST", "/api/v1/addresses")):
         expect(f"{method} {path} without the setting", request(open_port, method, path)[0], 404)
     cleared = "session=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly"
     try:
@@ -571,8 +571,10 @@ def check_sign_in(folder, open_port):
             expect("address without a session", request(api_port, "POST", "/v1/addresses", MAIN_ST, **headers)[0], 401)
             expect("picture without a session", request(api_port, "PUT", "/v1/pictures/Ankara", b"x", "image/png", **headers)[0], 401)
             expect("visitor without a session", request(api_port, "GET", "/v1/session", **headers)[0], 401)
-        status, headers, _ = request(port, "GET", "/")
-        expect("form without a session", (status, headers["Location"], headers["Cache-Control"]), (303, "/session", "no-store"))
+            expect("own addresses without a session", request(api_port, "GET", "/v1/session/addresses", **headers)[0], 401)
+        for path in ("/", "/mine"):
+            status, headers, _ = request(port, "GET", path)
+            expect(f"{path} without a session", (status, headers["Location"], headers["Cache-Control"]), (303, "/session", "no-store"))
         expect("list without a session", request(port, "GET", "/api/v1/addresses")[0], 200)
         expect("address through the page without a session", add("1 Main St", **own)[0], 401)
         expect("sign-in from another website", sign_in("ömer", passwords["ömer"], strange)[:2], (403, None))
@@ -613,6 +615,17 @@ def check_sign_in(folder, open_port):
             expect(f"{path} with a made-up token", (status, headers["Set-Cookie"], b'href="/session"' in text), (401, cleared, True))
         expect("picture", [request(port, "POST", "/pictures/Ankara", picture, boundary, **headers)[0] for headers in ({**strange, **ada}, {**own, **ada})], [403, 303])
 
+        def mine(name):
+            status, headers, body = request(port, "GET", "/mine", **visitors[name])
+            return status, headers["Cache-Control"], re.findall("<li>(.*?)</li>", body.decode())
+
+        expect("address of the other visitor", add("5 Side St", **own, **omer)[0], 201)
+        expect("address that somebody else added", add("1 Main St", **own, **omer)[0], 409)
+        # Many at once, for the same path.
+        with ThreadPoolExecutor(40) as pool:
+            wanted = {"ada <b>&": ["1 Main St, Ankara", "3 Main St, Ankara"], "ömer": ["5 Side St, Ankara"]}
+            expect("own addresses", list(pool.map(mine, names)), [(200, "private, no-store", wanted[name]) for name in names])
+
         expect("sign-out from another website", request(port, "POST", "/session/end", **strange, **ada)[0], 403)
         status, headers, _ = request(port, "POST", "/session/end", **own, **ada)
         expect("sign-out", (status, headers["Location"], headers["Set-Cookie"]), (303, "/session", cleared))
@@ -623,11 +636,13 @@ def check_sign_in(folder, open_port):
         expect("token after its time", add("4 Main St", **own, **omer), (401, cleared))
         status, headers, body = request(port, "GET", "/session", **omer)
         expect("page after its time", (status, headers["Set-Cookie"], b"Your session is over." in body), (200, cleared, True))
+        status, headers, body = request(port, "GET", "/mine", **omer)
+        expect("own addresses after its time", (status, b"Your session is over." in body, b'href="/session"' in body, b"<li>" in body), (200, True, True, False))
         again = {"Cookie": sign_in("ömer", passwords["ömer"])[1].split(";")[0]}
         password_for("ömer")
         expect("token after a new password", add("4 Main St", **own, **again)[0], 401)
         expect("old password", sign_in("ömer", passwords["ömer"])[0], 401)
-        expect("nothing else saved", streets(), ["1 Main St", "3 Main St"])
+        expect("nothing else saved", streets(), ["1 Main St", "3 Main St", "5 Side St"])
         stop(api)
         for method, path in (("GET", "/session"), ("POST", "/session/end"), ("POST", "/api/v1/addresses")):
             status, headers, _ = request(port, method, path, **own, **again)

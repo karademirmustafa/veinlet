@@ -36,15 +36,15 @@ priv fn visitor_of(req: http.Request) -> str needs { std.Log, sql.Db } fails { h
     name ?? fail http.Answered { answer: http.Response.status_problem(401) }
 }
 
-/// The refusal for somebody without a session.
-priv fn unknown(req: http.Request) -> Option<http.Response> needs { std.Log, sql.Db } {
-    let _ = visitor_of(req) catch { e => return .Some(e.answer) }
-    .None
-}
-
 priv fn send_visitor(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
     let name = visitor_of(req) catch { e => return e.answer }
     http.Response.json(200, address_contract.Visitor { name }).with_header("Cache-Control", "no-store")
+}
+
+priv fn send_own(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+    let name = visitor_of(req) catch { e => return e.answer }
+    let own = addresses_of(name) catch { _ => return http.Response.status_problem(500) }
+    http.Response.json(200, own).with_header("Cache-Control", "no-store")
 }
 
 priv fn sign_out(req: http.Request) -> http.Response needs { std.Log, sql.Db } {

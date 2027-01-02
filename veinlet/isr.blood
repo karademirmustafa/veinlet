@@ -13,7 +13,7 @@ pub struct IsrConfig {
     /// Visitors who can wait for a first render at the same time, or 0 for up to 4. Pages
     /// that were already served from their copy have a worker of their own.
     pub workers: u64 = 0
-    /// Streamed pages whose data can load at the same time. 64 more paths wait, and others get a 503.
+    /// Streamed pages whose data can load at the same time. 64 more loads wait, one for each path, or for each visitor with `Start.own`, and others get a 503.
     /// `Pages.begin` is not asked while it is 0.
     pub streams: u64 = 0
     /// Whoever sends this as a bearer token may renew a page with a POST to its path, or every page that shows something with one to `RENEW_PATH`. Nobody may
@@ -39,11 +39,13 @@ pub shareable service Pages {
     /// it shares the workers of first renders, so give every wait a time limit.
     fn answer(_req: http.Request) -> Option<http.Response> { .None }
     /// The first part of a page that is streamed to each visitor, or `.None` for any other path. Asked
-    /// before `http.App`, so it needs no route. Must not block, because every visitor waits for it.
-    fn begin(_path: str) -> Option<Start> { .None }
+    /// before `http.App`, so it needs no route. It may use the whole request. Must not block, because every visitor waits for it.
+    fn begin(_path: str, _req: http.Request) -> Option<Start> { .None }
     /// The rest of a page after `begin`, also when its data is missing: the visitor already has the
     /// first part and its status. May block, so give every wait a time limit.
-    fn finish(_path: str) -> Vec<u8> { [] }
+    /// Visitors who wait for the same path share it, unless `own` is filled: what `Start.own` took from the request goes to
+    /// this visitor alone.
+    fn finish(_path: str, _own: str) -> Vec<u8> { [] }
     /// Whether a streamed page may leave compressed, as `web.http.accepts_gzip(req)` tells.
     fn accepts_gzip(_req: http.Request) -> bool { false }
 }

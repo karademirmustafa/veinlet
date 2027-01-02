@@ -20,7 +20,7 @@ Take the first line that fits:
 3. The visitor asks for it with the query, as in a search: **server**, [from `answer`](../README.md#show-what-the-query-asks-for).
 4. Everyone may see the same copy, and it may be older than a minute now and then: **kept**. This is the fastest way to show data from an API.
 5. Everyone may see it, but it must be new: **server**, streamed.
-6. It needs one visitor's own data from an API, such as their orders: **browser**. Kept and streamed pages get only the path, never cookies or the query.
+6. It shows one visitor's own data, such as their orders: **server**, streamed [with `own`](../README.md#show-a-visitor-their-own-data), or in one part when the status depends on the data.
 
 Then add a browser part, an island, for everything that reacts to the visitor. If it shows a list that everyone may see, stream the first list with the page. In the example this shows the list after 0.17 s instead of 0.94 s on a slow connection. See [Speed](../README.md#speed).
 
@@ -39,7 +39,7 @@ Stop the API with `pkill -f target/api` and try them again: the kept page still 
 
 ## Good to know
 
-- A kept or streamed page must never contain personal data. A kept copy goes to everyone. Show it with a route of its own that sends `Cache-Control: no-store`, as `/session` [does](../README.md#let-visitors-sign-in).
+- A kept page must never contain personal data, because its copy goes to everyone. A streamed page can show a visitor's own data only through `own`, and then nobody else gets it.
 - A visit to a streamed page asks the API, unless it can share a request that has not started yet. For a kept page, each copy of the service asks it about once a minute while people visit, and more often after a failure or a renewal.
 - Search engines and visitors without JavaScript see the list in every way but the last.
 - The form of `/` has an address (`action`), so the browser sends it itself while the WebAssembly still loads, when it fails to load, and without JavaScript. The page service then saves the address in `examples/addresses/server/form.blood` and shows the page again, or says why it did not. Without an `action`, blood-web holds such a try back, and drops it without a message when the WebAssembly fails to load.
