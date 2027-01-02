@@ -16,7 +16,7 @@ enum Command {
     Dev {
         @cli.Command(value_name: "PORT", help: "Port of the page. The two after it are used too")
         port: u16 = 8080,
-        @cli.Command(value_name: "URL", help: "The backend. Without it, sample_api.json answers if nothing runs on the next port")
+        @cli.Command(value_name: "URL", help: "The backend, otherwise API_URL. Without both, sample_api.json answers if nothing runs on the next port")
         api: Option<str>,
     },
     @cli.Command(help: "Add a page with its route, its link and a test")
@@ -64,8 +64,8 @@ fn run(command: Command) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         cli.run<Command>() { command =>
-            // Without this, a signal would leave servers and Chrome behind.
-            let signals = std.sys.Signals.open([.Int, .Term])?
+            // Without this, a signal or a closed terminal would leave servers and Chrome behind.
+            let signals = std.sys.Signals.open([.Int, .Term, .Hup, .Quit])?
             defer { std.sys.Signals.close(move signals) ?? () }
             // Threads may not read it themselves.
             let environment = std.sys.Env.snapshot()

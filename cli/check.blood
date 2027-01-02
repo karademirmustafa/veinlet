@@ -26,13 +26,19 @@ fn free_port() -> u16 needs { std.sys.Net } fails { Refused, std.sys.IoError } {
 }
 
 fn check(root: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
-    if !std.sys.Fs.exists(std.path.join(root, "site/main.blood"))? { fail Refused { reason: "site/main.blood is missing. Run this in the project's directory" } }
+    // The others are backends, which sample_api.json replaces here.
+    let service = load_project(root)?.services[0]
     let steps = read_steps(if std.sys.Fs.exists(std.path.join(root, "browser.txt"))? { std.sys.Fs.read_text(std.path.join(root, "browser.txt"))? } else { "open /" })?
     if !std.sys.Fs.exists(std.path.join(root, "package.lock"))? { blood(root, "pkg lock")? }
     for words in ["check", "lint", "test"] { blood(root, words)? }
     std.sys.Fs.make_dir_all(std.path.join(root, "target"))?
-    blood(root, "build site.main -o target/server")?
-    blood(root, "build site.bw_call -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full")?
+    blood(root, "build ${service.program} -o target/server")?
+    if service.wasm is .Some(entry) { build_wasm(root, entry)? }
+    visit(root, steps, service.wasm is .Some(_))?
+}
+
+fn build_wasm(root: str, entry: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused, std.sys.IoError } {
+    blood(root, "build $entry -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full")?
     // Brotli makes the download about 15% smaller than gzip. The server works without it.
     let packed = std.path.join(root, "target/page.wasm.br")
     if std.sys.which("brotli", .AllowScripts) is .Some(brotli) {
@@ -40,10 +46,9 @@ fn check(root: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net,
         command.args = ["-f", std.path.join(root, "target/page.wasm")]
         let _ = std.sys.Process.run(command) catch { std.sys.Nonzero { output } => fail Refused { reason: "brotli: ${output.stderr}" }, _ => ?, }
     } else if std.sys.Fs.exists(packed)? { std.sys.Fs.remove(packed)? }
-    visit(root, steps)?
 }
 
-fn visit(root: str, steps: Vec<Step>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+fn visit(root: str, steps: Vec<Step>, has_wasm: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
     let backend = bind(0)?
     defer { std.sys.Net.close_quiet(move backend) }
     let api = std.sys.Net.local_port(backend)?
@@ -51,11 +56,11 @@ fn visit(root: str, steps: Vec<Step>) needs { std.sys.Clock, std.sys.Env, std.sy
     scope {
         let sample = fork { serve_sample(backend, std.path.join(root, "sample_api.json")) }
         defer { sample.cancel() }
-        visit_server(root, steps, port, api)?
+        visit_server(root, steps, has_wasm, port, api)?
     }
 }
 
-fn visit_server(root: str, steps: Vec<Step>, port: u16, api: u16) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+fn visit_server(root: str, steps: Vec<Step>, has_wasm: bool, port: u16, api: u16) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
     let server = run_server(root, "target/server", [("PORT", "$port"), ("API_URL", "http://127.0.0.1:$api")], .Null)?
     defer { server.stop() }
     if !server.answers(port) { fail Refused { reason: "target/server does not start. Run it to see why" } }
@@ -64,7 +69,7 @@ fn visit_server(root: str, steps: Vec<Step>, port: u16, api: u16) needs { std.sy
     }
     // The page names the file, and the browser has to get what was built.
     let home = std.text.from_utf8_lossy(ask(port, "GET", "/", "").body.view_of())
-    if home.split("/assets/page.").len() > 1 {
+    if has_wasm && home.split("/assets/page.").len() > 1 {
         let name = home.split("/assets/page.")[1].split(".wasm")[0]
         let built = std.sys.Fs.read(std.path.join(root, "target/page.wasm"))?
         if !std.bytes.eq(ask(port, "GET", "/assets/page.$name.wasm", "").body.view_of(), built.view_of()) { fail Refused { reason: "The server does not send target/page.wasm as it was built" } }
@@ -75,7 +80,9 @@ fn visit_server(root: str, steps: Vec<Step>, port: u16, api: u16) needs { std.sy
         if std.sys.Env.var_non_empty("CI") is .Some(_) { fail Refused { reason: "CI is set, so the browser steps have to run" } }
         return
     }
-    let profile = std.path.join(std.sys.temp_dir(), "veinlet-${std.sys.Process.pid()}")
+    // Not in the shared temporary folder, where others could prepare it.
+    let profile = std.path.join(root, "target/chrome")
+    if std.sys.Fs.exists(profile)? { std.sys.Fs.remove_tree(profile)? }
     let chrome = Chrome.start(binary, profile)?
     defer {
         (move chrome.child).abort()

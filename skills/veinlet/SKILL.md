@@ -30,9 +30,9 @@ veinlet new my-site
 cd my-site && veinlet dev
 ```
 
-Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. `veinlet dev --api URL` names the backend. Without `--api`, it uses the program on the port after its own. If there is none, it answers there from `sample_api.json`, which has an answer for each path, so add yours when the contract changes. A POST to a path with a list adds an entry with the next `id`, without validation, until `veinlet dev` ends. Restart `veinlet dev` after you started a backend. The finished `target/server` never uses the file: there, `API_URL` names the backend. A backend must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
+Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. `veinlet dev --api URL` names the backend, or `API_URL` does. Without both, it uses the program on the port after its own. If there is none, it answers there from `sample_api.json`, which has an answer for each path, so add yours when the contract changes. A POST to a path with a list adds an entry with the next `id`, without validation, until `veinlet dev` ends. Restart `veinlet dev` after you started a backend. The finished `target/server` never uses the file: there, `API_URL` names the backend. A backend must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
 
-`veinlet dev` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev`. `--port` changes its port, and it also uses the two ports after it. It follows `contract` and `site`. For more packages or services, write a `veinlet.json`. The first service is the one that browsers see:
+`veinlet dev` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev`. `--port` changes its port, and it also uses the two ports after it. It follows `contract` and `site`. For more packages or services, write a `veinlet.json`. The first service is the one that browsers see. Any other one needs a `port` of its own, the second is the backend that the page asks, and `sample_api.json` is not used then. `WEB_ORIGIN` tells them the address of the page:
 
 ```json
 {
@@ -44,7 +44,7 @@ Open <http://localhost:8080>. The project has two packages. `contract` holds the
 }
 ```
 
-Run `veinlet check` when you are done: it also checks the style, builds the optimized `target/server`, requests its pages and uses them in Chrome. `browser.txt` has the steps for the last part. Change them along with what a visitor can do on your pages:
+Run `veinlet check` when you are done: it also checks the style, builds the optimized `target/server`, requests its pages and uses them in Chrome, with the answers of `sample_api.json`. Of a `veinlet.json`, it builds the first service only, and checks and tests the packages of all. `browser.txt` has the steps for the last part. Change them along with what a visitor can do on your pages:
 
 | Step | What it does |
 |---|---|
@@ -55,7 +55,7 @@ Run `veinlet check` when you are done: it also checks the style, builds the opti
 | `post /v1/items {"name": "Lemonade"}` | Adds an entry to the answers of `sample_api.json` |
 | `script document.title === "Home"` | Waits until the JavaScript gives true |
 
-Any error on a page fails the check. Without Chrome, the steps other than `open` are left out, except where `CI` is set. `CHROME` can name one. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
+An error or a warning in the console of a page fails the check. Without Chrome, the steps other than `open` are left out, except where `CI` is set. `CHROME` can name one. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
 
 `veinlet add opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route, its line in `render` and its link in the navigation. When `site/main.blood` or `site/layout.blood` has changed too much, it prints the lines that you have to add. `layout.blood` has the navigation and the last line of all pages, so change them there, and put the content of every page inside `layout`. Then fill in the page and run `veinlet check`. `veinlet add 'cities/{name}'` adds a page per record: `/cities/Ankara` is found if the page's `cities_name_known` has `Ankara`, and is a 404 if not. Put your data in that function. A name with a `/`, or one that ends in a dot or a space, cannot be an address, so give such records another name there. Records get no link in the navigation.
 

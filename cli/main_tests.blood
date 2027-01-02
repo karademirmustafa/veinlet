@@ -122,3 +122,16 @@ test "a body in chunks arrives without their sizes" {
         assert body.to_str()? == "hello, wide\r\nworld"
     }
 }
+
+test "a project is the template's, or what veinlet.json names" {
+    provide { std.sys.MemFs } {
+        let missing = try { load_project(".")?; "" } catch { Refused { reason } => reason, _ => ?, }
+        assert missing.contains("site/main.blood is missing")
+        std.sys.Fs.make_dir_all("site")?
+        std.sys.write_text("site/main.blood", "")?
+        assert load_project(".")?.services[0].program == "site.main"
+        std.sys.write_text("veinlet.json", "{\"shared\": \"contract\", \"services\": [{\"name\": \"page\", \"packages\": [\"server\"], \"program\": \"server.main\"}]}")?
+        let named = load_project(".")?.services[0]
+        assert named.program == "server.main" && named.wasm is .None
+    }
+}

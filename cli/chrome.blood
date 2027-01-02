@@ -32,14 +32,16 @@ fn Chrome.receive(mut c: Chrome) -> std.json.Value fails { Refused } {
 }
 
 /// `params` is a JSON object. Returns the result.
-fn Chrome.send(mut c: Chrome, method: str, params: str) -> std.json.Value fails { Refused, std.sys.IoError } {
+fn Chrome.send(mut c: Chrome, method: str, params: str) -> std.json.Value needs { std.sys.Clock } fails { Refused, std.sys.IoError } {
     c.last += 1
     let session = if c.session.is_empty() { "" } else { ",\"sessionId\":\"${c.session}\"" }
     let message = std.bytes.Bytes.new()
     message.push_str("{\"id\":${c.last},\"method\":\"$method\",\"params\":$params$session}")
     message.push_byte(0)
     c.child.write_all(message.view_of())?
-    while true {
+    // A page that never stops sending events must not hold this.
+    let waited = std.time.Timer.start()
+    while waited.elapsed_ns() < PATIENCE_NS {
         let answer = c.receive()?
         c.notice(answer)
         if (answer.get("id") ?? .Null).as_u64() == .Some(c.last) {
@@ -48,21 +50,21 @@ fn Chrome.send(mut c: Chrome, method: str, params: str) -> std.json.Value fails 
             return answer.get("result") ?? .Null
         }
     }
-    .Null
+    fail Refused { reason: "Chrome does not answer" }
 }
 
 fn Chrome.notice(mut c: Chrome, event: std.json.Value) {
     let params = event.get("params") ?? return
     let error = match (event.get("method") ?? .Null).as_str() ?? "" {
         "Runtime.exceptionThrown" => params.get("exceptionDetails") ?? .Null,
-        // blood-web only warns when the browser draws something else than the server sent.
-        "Runtime.consoleAPICalled" => if (params.get("type") ?? .Null).as_str() == .Some("warning") { params.get("args") ?? .Null } else { std.json.Value.Null },
+        // blood-web only writes here when a page does not start, or draws something else than the server sent.
+        "Runtime.consoleAPICalled" => match text_at(params, "type") { "warning" | "error" => params.get("args") ?? .Null, _ => std.json.Value.Null },
         _ => std.json.Value.Null,
     }
     if !error.is_null() { c.errors.push(error.encode()) }
 }
 
-fn Chrome.open(mut c: Chrome, url: str) fails { Refused, std.sys.IoError } {
+fn Chrome.open(mut c: Chrome, url: str) needs { std.sys.Clock } fails { Refused, std.sys.IoError } {
     if c.session.is_empty() {
         let target = text_at(c.send("Target.createTarget", "{\"url\":\"about:blank\"}")?, "targetId")
         c.session = text_at(c.send("Target.attachToTarget", "{\"targetId\":\"$target\",\"flatten\":true}")?, "sessionId")
@@ -73,7 +75,7 @@ fn Chrome.open(mut c: Chrome, url: str) fails { Refused, std.sys.IoError } {
 
 fn text_at(value: std.json.Value, key: str) -> str { (value.get(key) ?? .Null).as_str() ?? "" }
 
-fn Chrome.run(mut c: Chrome, script: str) -> std.json.Value fails { Refused, std.sys.IoError } {
+fn Chrome.run(mut c: Chrome, script: str) -> std.json.Value needs { std.sys.Clock } fails { Refused, std.sys.IoError } {
     let result = c.send("Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
     let error = result.get("exceptionDetails") ?? .Null
     if !error.is_null() { fail Refused { reason: "the script failed: ${error.encode()}" } }
@@ -83,11 +85,15 @@ fn Chrome.run(mut c: Chrome, script: str) -> std.json.Value fails { Refused, std
 /// Repeats `script` until it gives true.
 fn Chrome.wait_for(mut c: Chrome, script: str) needs { std.sys.Clock, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
     let waited = std.time.Timer.start()
-    while c.run("!!($script)")?.as_bool() != .Some(true) {
+    while true {
+        let failure = ""
+        // It fails while the browser changes to another page, and when it needs what has not loaded yet.
+        let done = c.run("!!($script)") catch { Refused { reason } => { failure = "\n$reason"; .Null }, _ => ?, }
+        if done.as_bool() == .Some(true) { return }
         if waited.elapsed_ns() > PATIENCE_NS {
             let seen = c.run("document.body ? document.body.innerText : ''")?.as_str() ?? ""
             let errors = if c.errors.is_empty() { "" } else { "\nErrors on the page: ${std.text.join(c.errors, "\n")}" }
-            fail Refused { reason: "nothing like that within 10 seconds. The page shows:\n$seen$errors" }
+            fail Refused { reason: "nothing like that within 10 seconds. The page shows:\n$seen$failure$errors" }
         }
         std.tasks.sleep(std.time.millis(20)) catch { std.tasks.Cancelled {} => fail Refused { reason: "stopped" } }
     }

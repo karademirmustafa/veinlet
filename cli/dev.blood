@@ -19,36 +19,44 @@ struct Service {
     program: str,
     /// The function of its WebAssembly file, for a service with islands.
     wasm: Option<str> = .None,
-    /// The first one always gets the second port after the one of `veinlet dev`.
+    /// Needed for all but the first one, which gets the second port after the one of `veinlet dev`.
     port: u16 = 0,
 }
 
 /// What is built here does not replace the optimized files of `veinlet check`.
 const TARGET: str = "target/dev"
 
-fn load_project(port: u16) -> Project needs { std.sys.Fs } fails { Refused, std.sys.IoError, std.Malformed } {
+fn load_project(root: str) -> Project needs { std.sys.Fs } fails { Refused, std.sys.IoError, std.Malformed } {
     // New packages of the site go next to `site`.
     let project = Project { shared: "contract", services: [Service { name: "page", packages: ["site"], program: "site.main", wasm: .Some("site.bw_call") }] }
-    if std.sys.Fs.exists("veinlet.json")? {
-        project = std.json.decode(std.sys.Fs.read_text("veinlet.json")?) catch { std.json.Bad { at, expected, .. } => fail Refused { reason: "veinlet.json: wanted $expected at byte $at" }, _ => ?, }
+    let file = std.path.join(root, "veinlet.json")
+    if std.sys.Fs.exists(file)? {
+        project = std.json.decode(std.sys.Fs.read_text(file)?) catch { std.json.Bad { at, expected, .. } => fail Refused { reason: "veinlet.json: wanted $expected at byte $at" }, _ => ?, }
         if project.services.is_empty() { fail Refused { reason: "veinlet.json names no service" } }
-    } else if !std.sys.Fs.exists("site/main.blood")? { fail Refused { reason: "site/main.blood is missing. Run this in the project's directory" } }
-    project.services[0].port = port + 2
+    } else if !std.sys.Fs.exists(std.path.join(root, "site/main.blood"))? { fail Refused { reason: "site/main.blood is missing. Run this in the project's directory" } }
     project
 }
 
 fn dev(port: u16, api: Option<str>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
     if port == 0 || port > 65533 { fail Refused { reason: "--port must be a number from 1 to 65533" } }
-    let project = load_project(port)?
+    let project = load_project(".")?
+    project.services[0].port = port + 2
+    for i in 1..project.services.len() {
+        let service = project.services[i]
+        if service.port == 0 || service.port == port || service.port == port + 2 { fail Refused { reason: "veinlet.json: ${service.name} needs a port of its own, other than $port and ${port + 2}" } }
+    }
     let pages = bind(port)?
     defer { std.sys.Net.close_quiet(move pages) }
-    let backend = api ?? "http://localhost:${port + 1}"
-    let taken = api is .None && answers(port + 1)
-    let stands_in = api is .None && !taken && std.sys.Fs.exists("sample_api.json")?
+    let named = api ?? std.sys.Env.var_non_empty("API_URL") ?? ""
+    // The project's own backend is the second service.
+    let own = project.services.len() > 1
+    let backend = if !named.is_empty() { named } else if own { "http://localhost:${project.services[1].port}" } else { "http://localhost:${port + 1}" }
+    let taken = named.is_empty() && !own && answers(port + 1)
+    let stands_in = named.is_empty() && !own && !taken && std.sys.Fs.exists("sample_api.json")?
     // Any free port when it is not needed.
     let sample = bind(if stands_in { port + 1 } else { 0 })?
     defer { std.sys.Net.close_quiet(move sample) }
-    if taken { say("The page asks the program at $backend") }
+    if taken || !named.is_empty() { say("The page asks the program at $backend") }
     if stands_in { say("sample_api.json answers at $backend. To use a backend, start it first or name it with --api, and run `veinlet dev` again.") }
     std.sys.Fs.make_dir_all("$TARGET/next")?
     let updates = std.sync.Mutex.new(Updates { last: 0, failure: "" })
@@ -58,7 +66,7 @@ fn dev(port: u16, api: Option<str>) needs { std.sys.Clock, std.sys.Env, std.sys.
         defer { page.cancel() }
         let answering = fork { if stands_in { serve_sample(sample, "sample_api.json") } }
         defer { answering.cancel() }
-        follow(project, backend, updates)
+        follow(project, [("API_URL", backend.clone()), ("WEB_ORIGIN", std.sys.Env.var_non_empty("WEB_ORIGIN") ?? "http://localhost:$port")], updates)
     }
 }
 
@@ -101,7 +109,7 @@ fn snapshot(project: Project) -> Vec<(str, i64)> needs { std.sys.Fs } {
 
 struct Running { name: str, server: Server }
 
-fn follow(project: Project, api: str, updates: std.sync.Mutex<Updates>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+fn follow(project: Project, own: Vec<(str, str)>, updates: std.sync.Mutex<Updates>) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     let running: Vec<Running> = []
     defer { for old in move running { let Running { server, .. } = move old; (move server).stop() } }
     // A failed update stays pending, so fixing the page also finishes a contract change for the API.
@@ -114,7 +122,7 @@ fn follow(project: Project, api: str, updates: std.sync.Mutex<Updates>) needs { 
             let began = std.time.Timer.start()
             let services = project.services.filter { service => pending.contains(service.name) }
             let before = updates.with { u => u.last }
-            let error = update(project, services, api, mut running, updates, began)
+            let error = update(project, services, own, mut running, updates, began)
             if std.tasks.scope_cancelled() { return }
             if error.is_empty() {
                 pending.clear()
@@ -177,7 +185,7 @@ fn compile(store: str, args: Vec<str>) -> str needs { std.sys.Process } {
 }
 
 /// Returns an error, or nothing when every service runs its new version and the tests passed too.
-fn update(project: Project, services: Vec<Service>, api: str, mut running: Vec<Running>, updates: std.sync.Mutex<Updates>, began: std.time.Timer) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+fn update(project: Project, services: Vec<Service>, own: Vec<(str, str)>, mut running: Vec<Running>, updates: std.sync.Mutex<Updates>, began: std.time.Timer) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     let (builds, packages): (Vec<(str, Vec<str>)>, Vec<str>) = ([], [project.shared.clone()])
     for service in services {
         packages.append_cloned(service.packages)
@@ -193,7 +201,7 @@ fn update(project: Project, services: Vec<Service>, api: str, mut running: Vec<R
         let tested = fork { compile("test", named) }
         let errors = std.tasks.par_map(builds) { build => compile(build.0, build.1) }.filter { error => !error.is_empty() }
         if errors.is_empty() {
-            let error = replace(builds, services, api, mut running) catch { std.sys.IoError { kind, path } => "$path: $kind" }
+            let error = replace(builds, services, own, mut running) catch { std.sys.IoError { kind, path } => "$path: $kind" }
             if !error.is_empty() { errors.push(error) }
         }
         if errors.is_empty() {
@@ -209,21 +217,23 @@ fn update(project: Project, services: Vec<Service>, api: str, mut running: Vec<R
 }
 
 /// Files stay in `next` until every build passes, so a failed one leaves the last ones that were built in place.
-fn replace(builds: Vec<(str, Vec<str>)>, services: Vec<Service>, api: str, mut running: Vec<Running>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+fn replace(builds: Vec<(str, Vec<str>)>, services: Vec<Service>, own: Vec<(str, str)>, mut running: Vec<Running>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
     for build in builds { std.sys.Fs.rename("$TARGET/next/${build.0}", "$TARGET/${build.0}")? }
     let errors = ""
-    for service in services { errors.push(restart(service, api, mut running)?) }
+    for service in services { errors.push(restart(service, own, mut running)?) }
     errors
 }
 
-fn restart(service: Service, api: str, mut running: Vec<Running>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+fn restart(service: Service, own: Vec<(str, str)>, mut running: Vec<Running>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
     let old = running.find_index { r => r.name == service.name }
     if old is .Some(i) {
         let Running { server, .. } = running.remove(i) ?? return ""
         (move server).stop()
     }
     if healthy(service.port) { return "${service.name}: port ${service.port} is used by another program" }
-    let server = run_server(".", "$TARGET/${service.name}", [("PORT", "${service.port}"), ("API_URL", api.clone()), ("VEINLET_TARGET", TARGET), ("VEINLET_DEV", "1")], .Inherit)?
+    let all = own.clone()
+    all.append_cloned([("PORT", "${service.port}"), ("VEINLET_TARGET", TARGET), ("VEINLET_DEV", "1")])
+    let server = run_server(".", "$TARGET/${service.name}", all, .Inherit)?
     let started = server.answers(service.port)
     running.push(Running { name: service.name.clone(), server: move server })
     if started { "" } else { "${service.name}: built, but did not start" }

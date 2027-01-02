@@ -29,8 +29,8 @@ def main(compiler):
         def start():
             return subprocess.Popen([tool, "dev"], cwd=copy, env=env, text=True, stdout=subprocess.PIPE)
 
-        def stop():
-            dev.send_signal(signal.SIGTERM)
+        def stop(how=signal.SIGTERM):
+            dev.send_signal(how)
             dev.wait(timeout=15)
 
         def wait(text):
@@ -118,7 +118,7 @@ def main(compiler):
                 chrome.process.wait()
             # Chrome may still be writing to its profile.
             shutil.rmtree(profile, ignore_errors=True)
-            stop()
+            stop(signal.SIGHUP)  # As a closed terminal does.
             signal.alarm(0)
         for port in (8080, 8081, 8082):
             try:
