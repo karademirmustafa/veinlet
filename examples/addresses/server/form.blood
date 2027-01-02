@@ -17,7 +17,9 @@ priv fn save(req: http.Request, api_url: str) -> http.Response needs { http.Clie
     }
     if reply.is_ok() { return web.http.see_other("/") }
     if reply.status >= 500 { return unknown() }
-    let why = reply.json<address_contract.AddressError>() catch { _ => return not_saved(502, "Try again later.") }
+    let why = reply.json<address_contract.AddressError>() catch { _ => return not_saved(reply.status, "The service refused it.") }
+    // Somebody who tries again after an unclear answer has what they wanted.
+    if why == .Duplicate { return problem_page(reply.status, address_page.explain(why), "You can find it in the list.") }
     not_saved(reply.status, address_page.explain(why))
 }
 

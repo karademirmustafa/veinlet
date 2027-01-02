@@ -62,7 +62,7 @@ Like a kept page, it depends on its path alone. Unlike one, its data is never ol
 `http.App.handle` runs on the thread that answers every visitor, so a route there must never wait for a backend. The example saves the form of `/` for browsers without JavaScript, and that route may wait:
 
 1. Give the route the `.Worker {}` plan: `b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?`.
-2. Reply to it from `answer` in the `veinlet.Pages` layer, as in `server/pages.blood`. Return `.None` for every other request, because those are kept pages.
+2. Reply to it from `answer` in the `veinlet.Pages` layer, as in `server/pages.blood`. Return `.None` for every other request, because those are kept pages. Decide by the route, not by the rest of the request.
 3. Refuse forms of other websites with `web.http.check_csrf`, and give each call to the backend a time limit, as in `server/form.blood`.
 
 The reply is not kept, so it may depend on the query, the cookies and the body. Such requests share the workers of first visits to kept pages: 4 at a time unless `workers` says otherwise, at most 64 in all, and others get a 503. During a stop, requests that still wait for a worker after 5 s are cut off.

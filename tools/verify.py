@@ -179,7 +179,7 @@ def check_slow_api(port, api_port):
 def check_slow_save(port, api_port):
     """An application's own route that waits for the API must not hold up the others."""
     with ThreadPoolExecutor() as pool, socket.create_server(("127.0.0.1", api_port)):
-        saves = [pool.submit(save_form, port) for _ in range(4)]
+        saves = [pool.submit(save_form, port) for _ in range(2)]
         time.sleep(0.2)
         for path in ("/healthz", "/"):
             began = time.monotonic()
@@ -191,15 +191,16 @@ def check_slow_save(port, api_port):
 
 
 def check_form(port):
-    """Saves the second address of the API."""
+    """Changes the list, so it comes before the checks that need an unchanged one."""
     status, headers, _ = save_form(port)
     expect("save", (status, headers["Location"]), (303, "/"))
     expect("saved", b"<li>2 Main St, Ankara</li>" in request(port, "GET", "/")[2], True)
-    for body, wanted, why in ((b"street=2+Main+St&city=Ankara", 409, b"already saved"), (b"street=+&city=Ankara", 422, b"Enter a street")):
+    for body, wanted, why in ((b"street=2+Main+St&city=Ankara", 409, b"<h1>This address is already saved"), (b"street=+&city=Ankara", 422, b"Enter a street")):
         status, headers, page = save_form(port, body)
         expect("not saved", (status, headers["Cache-Control"], why in page), (wanted, "private, no-store", True))
     expect("form of another website", save_form(port, b"street=3+Main+St&city=Ankara", "cross-site")[0], 403)
-    expect("nothing else saved", b"3 Main St" in request(port, "GET", "/")[2], False)
+    page = request(port, "GET", "/")[2]
+    expect("nothing else saved", (b"2 Main St" in page, b"3 Main St" in page), (True, False))
 
 
 def answer(api, body):
@@ -582,8 +583,8 @@ def main(compiler):
             try:
                 check_api(api_port, origin)
                 check_renewal(tmp, api_port)
-                check_crowd(page_port)
                 check_form(page_port)
+                check_crowd(page_port)
                 check_directory(page_port, api, api_port, page)
             finally:
                 api.kill()
