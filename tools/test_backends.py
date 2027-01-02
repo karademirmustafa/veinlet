@@ -1,4 +1,5 @@
 """Check that the page works with APIs that are not part of its workspace: one on Blood Boot and one in Python."""
+import json
 import os
 import subprocess
 import sys
@@ -6,6 +7,25 @@ import tempfile
 from pathlib import Path
 
 from verify import MAIN_ST, ROOT, check_api, expect, free_port, request, start, stop
+
+
+def check_details(port):
+    """What docs/CONTRACT.md adds to the types. Starts with one address in the list."""
+    def add(**address):
+        status, _, data = request(port, "POST", "/v1/addresses", address)
+        return status, json.loads(data or "null")
+
+    for street in ("x", "X", " x ", "ş" * 40, "\u00a0"):
+        status, saved = add(street=street, city="b", added_later=True)
+        expect(f"street {street!r}", (status, saved["street"]), (201, street))
+    for street in ("", " \t\n\f\r"):
+        expect(f"street {street!r}", add(street=street, city=""), (422, {"Missing": {"field": "street"}}))
+    for body in ([1], {"street": "a"}, {"street": None, "city": "b"}, {"street": 1, "city": "b"}):
+        expect(f"body {body}", request(port, "POST", "/v1/addresses", body)[0], 422)
+    addresses = json.loads(request(port, "GET", "/v1/addresses")[2])
+    expect("oldest first", [a["street"] for a in addresses[1:]], ["x", "X", " x ", "ş" * 40, "\u00a0"])
+    status, headers, _ = request(port, "GET", "/v1/addresses", Origin="http://other.test")
+    expect("list for another website", (status, headers["Access-Control-Allow-Origin"]), (403, None))
 
 
 def check_backend(name, api, page, folder):
@@ -26,6 +46,7 @@ def check_backend(name, api, page, folder):
     backend = start(api, api_port, WEB_ORIGIN=f"{origin}/", **database)
     try:
         check_api(api_port, origin)
+        check_details(api_port)
         pages = start(page, page_port, API_URL=f"http://localhost:{api_port}")
         try:
             for path in ("/", "/cities", "/directory"):
