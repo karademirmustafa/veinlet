@@ -25,12 +25,13 @@ ul { margin: 1.5rem 0 0; padding: 0; list-style-type: \"\" }
 li { padding: .625rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
 "
 
-priv fn head(title: str) -> web.Head {
-    web.Head { title: title.clone(), more: [web.Head.Tag { kind: "style", attrs: [], body: STYLE.clone() }] }
+/// `more` is the style that only this page needs. Name it in `static_csp` as well.
+priv fn head(title: str, more: str = "") -> web.Head {
+    web.Head { title: title.clone(), more: [web.Head.Tag { kind: "style", attrs: [], body: "$STYLE$more" }] }
 }
 
 /// The framework's policy for pages without an island allows no style in the HTML, so this names the only one.
-priv fn static_csp() -> str {
-    let hash = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(STYLE)), .Standard)
+priv fn static_csp(more: str = "") -> str {
+    let hash = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str("$STYLE$more")), .Standard)
     web.http.csp_for(.Static).replace("style-src 'self'", "style-src 'sha256-$hash'")
 }
