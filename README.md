@@ -94,6 +94,16 @@ It takes the [variables](#deploy-it) of the example API, and `HOST=0.0.0.0` to a
 - Send the contract's error with its details, through `http.Answered`. The page would otherwise only say that the address did not save.
 - Log why the database failed.
 
+### With a backend in another language
+
+`examples/python-api/server.py` is the same API in Python, without Blood and without packages. Start it in place of the example API, and the page works unchanged:
+
+```sh
+python3 examples/python-api/server.py      # port 8081
+```
+
+[The contract in HTTP and JSON](docs/CONTRACT.md) says what such a backend must send. The types in `contract.blood` do not show all of it, and that page lists what we had to find out.
+
 ## Run it
 
 You need Git, curl, Python 3.9 or newer and `wasm-ld`: `sudo apt install clang curl lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
@@ -180,6 +190,8 @@ Paths are relative to `examples/addresses`.
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
+The compiler does not see the API in another language. After a change to the contract, also edit `examples/python-api/server.py` and [docs/CONTRACT.md](docs/CONTRACT.md).
+
 Nothing is generated from the contract, because both sides already use its path and types directly. Blood can derive routes and a client with `@derive(http.Api)`. We tried it on this contract with Blood 0.0.30 and left it out for two reasons:
 
 - It does not keep the contract's error type on both sides. An error sent through `http.Status` keeps only its status. `http.Answered` can send the details, but then the operation no longer names the error and the derived client returns the reply undecoded. blood-web's `Endpoint` gives the form the typed error.
@@ -195,10 +207,10 @@ Old and new versions run side by side during a deployment. Only add optional fie
 python3 tools/verify.py .blood-toolchain/blood
 python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
-python3 tools/test_boot.py .blood-toolchain/blood
+python3 tools/test_backends.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_boot.py` sends the requests of `verify.py` to the Blood Boot API and reads its addresses on the pages. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 
