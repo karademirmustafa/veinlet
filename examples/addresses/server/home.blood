@@ -17,8 +17,8 @@ priv fn home_begin(links: Links, without_list: Vec<u8>) -> veinlet.Start {
     // The framework's policy only lets the page call its own server.
     let csp = web.http.csp_for(.Island).replace("connect-src 'self'", "connect-src 'self' ${links.api_url}")
     veinlet.Start {
-        head: web.http.stream_head(.Island, web.http.StreamOptions { csp }),
-        first: top(home_head(links)),
+        head: stream_head(.Island, csp),
+        first: top(home_head(links), "/"),
         otherwise: .Some(without_list.clone()),
     }
 }

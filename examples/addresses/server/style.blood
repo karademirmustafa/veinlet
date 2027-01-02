@@ -6,7 +6,9 @@ priv const STYLE: str = "
 :root { color-scheme: light dark; --page: #fff; --text: #221c1e; --accent: #a3142e; --edge: #8a8083; --line: #d9d4d5 }
 @media (prefers-color-scheme: dark) { :root { --page: #191617; --text: #eee8ea; --accent: #ff8fa0; --line: #474044 } }
 body { margin: 0; font: 1.0625rem/1.5 system-ui, sans-serif; background: var(--page); color: var(--text) }
-main { max-width: 34rem; margin: 0 auto; padding: 2rem 1rem }
+nav, main { max-width: 34rem; margin: 0 auto; padding: 1rem }
+nav { display: flex; gap: 1.5rem }
+[aria-current] { color: inherit; font-weight: 600 }
 h1 { margin: 0 0 1.5rem; line-height: 1.2; overflow-wrap: anywhere }
 a { color: var(--accent) }
 form { display: grid; gap: 1rem; margin-bottom: 1rem }

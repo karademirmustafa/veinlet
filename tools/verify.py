@@ -149,6 +149,13 @@ def check_store(folder):
             server.kill()
 
 
+def expect_links(headers, page, path):
+    """Every page leads to the others, marks itself, and lets the browser load the next one early."""
+    links = re.findall(r'<a href="([^"]+)"( aria-current="page")?>', re.search(r"<nav>(.*?)</nav>", page.decode())[1])
+    expect(f"links of {path}", links, [(to, ' aria-current="page"' if to == path else "") for to in ("/", "/directory", "/cities")])
+    expect(f"rules of {path}", headers.get_all("Speculation-Rules"), ['"/speculation-rules.json"'])
+
+
 def expect_style(headers, page, island=False):
     """The policy allows the style in the page and, on a page without an island, no other."""
     policy = re.search("style-src ([^;]*)", headers["Content-Security-Policy"])[1].split()
@@ -160,8 +167,9 @@ def expect_style(headers, page, island=False):
 def expect_problem(port, path, status, title):
     """An error page that leads back to the start and that nobody keeps."""
     found, headers, page = request(port, "GET", path)
-    expect(f"error page of {path}", (found, headers.get_content_type(), f"<h1>{title}</h1>".encode() in page, b'href="/"' in page, "no-store" in headers["Cache-Control"]),
-           (status, "text/html", True, True, True))
+    expect(f"error page of {path}", (found, headers.get_content_type(), f"<h1>{title}</h1>".encode() in page, "no-store" in headers["Cache-Control"]),
+           (status, "text/html", True, True))
+    expect_links(headers, page, "")
     expect_style(headers, page)
 
 
@@ -170,6 +178,10 @@ def check_page(port, api_url, wasm):
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
     expect("page may call the API", f"connect-src 'self' {api_url};" in headers["Content-Security-Policy"], True)
     expect_style(headers, page, island=True)
+    for path in ("/", "/cities"):
+        expect_links(*request(port, "GET", path)[1:], path)
+    status, headers, rules = request(port, "GET", "/speculation-rules.json")
+    expect("rules", (status, headers.get_content_type(), [*json.loads(rules)]), (200, "application/speculationrules+json", ["prefetch"]))
     # Follow the page's own links, so a broken one fails here and not in a browser.
     status, headers, data = request(port, "GET", island(page))
     expect("wasm", (status, headers.get_content_type(), data == wasm), (200, "application/wasm", True))
@@ -522,6 +534,7 @@ def check_directory(port, api, api_port, page):
     wait_for(b"1 Main St, Ankara")
     _, headers, body = request(port, "GET", "/directory")
     expect_style(headers, body)
+    expect_links(headers, body, "/directory")
     etag = headers["ETag"]
     known = {"If-None-Match": etag}
     status, headers, body = request(port, "GET", "/directory", **known)
