@@ -373,7 +373,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | Variable | Service | Meaning |
 |---|---|---|
 | `PORT` | Both | Port to listen on. 8080 in an image. Without one, the page uses 8080 and the API 8081. |
-| `API_URL` | Page | Origin of the API as the browser sees it |
+| `API_URL` | Page | Origin of the API as the browser sees it. Empty when a proxy sends `/v1/*` of the page's own address to the API. |
 | `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it, with `http` or `https`. `API_URL` if not set. |
 | `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory, the city pages and the sitemap are rendered again. 60 if not set. |
@@ -510,7 +510,7 @@ On this connection, a first visit spends most of its time on the download, and t
 
 ### What the WebAssembly file contains
 
-Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`:
+Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`, before an update of blood-web that made the form 0.7 KB larger:
 
 | Island | Size | With gzip |
 |---|---|---|
@@ -558,7 +558,6 @@ More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the s
 ## Known gaps
 
 - Without [`ASSET_STORE`](#update-a-page), a browser can ask a copy of the new version for the WebAssembly file of the old one during an update. It gets a 404, never the wrong file, and the form does not start until the page is reloaded.
-- The page needs its own line to let the browser call another origin. blood-web assumes one server for both.
 
 ## Contribute
 
