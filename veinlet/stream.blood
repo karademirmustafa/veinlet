@@ -3,7 +3,7 @@ namespace veinlet
 
 /// Larger than any burst a few waiting visitors make, so beyond it the backend is the problem.
 priv const MAX_QUEUED: u64 = 64
-/// With a `finish` of up to 2 s, every page is complete within the 5 s that a stopping server gives it.
+/// With a `finish` of up to 2 s, a page requested before a stop is complete within the 5 s that the server gives it.
 priv const PATIENCE_NS: u64 = 2_500_000_000
 /// Blood closes a connection with more than 256 KiB waiting.
 priv const MAX_CHUNK: u64 = 32_768
@@ -28,6 +28,7 @@ priv struct Flight {
     body: std.bytes.Bytes
     sent: u64 = 0
     finished: bool = false
+    late: bool = false
 }
 
 /// What the end of a gzip file needs to know about the first part.
@@ -125,7 +126,7 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages, std.sys.Clock } 
         let job = f.jobs.recv() catch { _ => return }
         defer { let _ = f.loading.fetch_sub(1, .SeqCst) }
         if !f.open.with({ o => o.contains(job.id) }) { continue }
-        let late = std.sys.Clock.now().saturating_sub(job.start_ns) > PATIENCE_NS
+        let late = std.sys.Clock.now().saturating_sub(job.start_ns) > PATIENCE_NS && job.too_late is .Some(_)
         let page = match job.too_late {
             .Some(apology) if late => apology.clone(),
             _ => Pages.finish(job.path),
@@ -135,6 +136,7 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages, std.sys.Clock } 
             if o.remove(job.id) is .Some(flight) {
                 flight.body.push_bytes(rest[..])
                 flight.finished = true
+                flight.late = late
                 let _ = o.put(job.id, move flight)
             }
         }
@@ -176,7 +178,7 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
 
     fn on_close(meta: http.RequestMeta, reason: http.StreamCloseReason) {
         if streams > 0 && flights.with({ f => land(f, meta.request_id) }) is .Some(f) {
-            log_done("request", f.path, f.status, f.start_ns, if reason == .Closed { "" } else { "cut off: ${reason}" })
+            log_done("request", f.path, f.status, f.start_ns, if reason != .Closed { "cut off: ${reason}" } else if f.late { "its turn came too late" } else { "" })
         }
     }
 }

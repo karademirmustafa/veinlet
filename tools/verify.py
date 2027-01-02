@@ -468,12 +468,14 @@ def check_api(port, origin):
 
 def check_busy_stop(folder):
     """A stop with a silent API and a full queue ends within the 10 s that Docker gives, and nobody gets half a page."""
-    with socket.create_server(("127.0.0.1", 0), backlog=100) as api, ThreadPoolExecutor(72) as pool:
+    with socket.create_server(("127.0.0.1", 0), backlog=100) as api, ThreadPoolExecutor(72) as pool, open(f"{folder}/stop.log", "w+") as log:
         port = free_port()
-        page = start(f"{folder}/page", port, API_URL=f"http://localhost:{api.getsockname()[1]}")
+        page = start(f"{folder}/page", port, stderr=log, API_URL=f"http://localhost:{api.getsockname()[1]}")
         try:
             # Eight load at a time and 64 can wait.
-            visits = [pool.submit(request, port, "GET", "/cities") for _ in range(72)]
+            visits = [pool.submit(request, port, "GET", "/cities") for _ in range(8)]
+            time.sleep(0.2)
+            visits += [pool.submit(request, port, "GET", "/cities") for _ in range(64)]
             time.sleep(1)
             stop(page)
             for visit in visits:
@@ -481,6 +483,9 @@ def check_busy_stop(folder):
                 expect("page during a stop", (status, b'<p role="alert">' in data, data.endswith(b"</html>")), (200, True, True))
         finally:
             page.kill()
+        log.seek(0)
+        lines = log.read()
+        expect("a cause for each page", lines.count('"msg":"no list"') + lines.count('"cause":"its turn came too late"'), 72)
 
 
 def main(compiler):

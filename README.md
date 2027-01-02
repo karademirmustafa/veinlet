@@ -50,7 +50,7 @@ To add such a page:
 
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
-3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded. Give the page a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page within the 5 s it has.
+3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
 4. Let `accepts_gzip` return `web.http.accepts_gzip(req)` to send the rest compressed. The first part stays as it is, because it leaves before there is anything else to compress.
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
@@ -79,7 +79,7 @@ We compared this with copying the last version's file into the next image. That 
 {"ts":"2027-01-02T02:11:55.33397323Z","level":"error","kind":"event","target":"veinlet","msg":"request","fields":{"path":"/directory","status":503,"ms":1}}
 ```
 
-A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time ends when the answer is ready, or for a streamed page when its last part was sent or the visitor left. Veinlet adds a `cause` when it refuses a request because it is too busy, when a page has no copy to serve, and when a streamed page is cut off. Requests that Blood refuses itself have no line, such as a malformed one or one with a body that is too large. `log.Filter.By` can drop events by level or target.
+A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time ends when the answer is ready, or for a streamed page when its last part was sent or the visitor left. Veinlet adds a `cause` when it refuses a request because it is too busy, when a page has no copy to serve, and when a streamed page is cut off or its turn came too late. Requests that Blood refuses itself have no line, such as a malformed one or one with a body that is too large. `log.Filter.By` can drop events by level or target.
 
 Once a minute, and when the service stops, a line counts what happened to the kept pages since the start. `tick_ms` in `http.ServerConfig` changes the minute and must be above 0. A renewal that meets a visitor of the same page can shift a number by one.
 
