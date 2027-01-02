@@ -13,6 +13,9 @@ pub const MAX_PICTURE: u64 = 2_000_000
 /// `POST` takes `SignIn` and answers with a `Session`. With its token as `Authorization: Bearer`, `GET` names the visitor and `DELETE` ends it.
 pub const SESSION: str = "/v1/session"
 
+/// `GET` with the token answers with the addresses that this visitor added, oldest first.
+pub const OWN_ADDRESSES: str = "/v1/session/addresses"
+
 @derive(std.Json)
 pub struct SignIn { pub name: str, pub password: str }
 
