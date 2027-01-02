@@ -48,6 +48,10 @@ def check_backend(name, api, page, folder):
                 ("Error.Usage", "INSERT INTO addresses(street, city) VALUES(?, ?) RETURNING id, street, city")])
             expect("no address in the log", MAIN_ST["street"] in str(causes), False)
         subprocess.run([api, "migrate"], env={**os.environ, **database}, check=True, timeout=10)
+        # No page has an origin with a path, so this service would refuse every page.
+        unusable = {"PORT": str(api_port), "WEB_ORIGIN": f"{origin}/app"}
+        refused = subprocess.run([api], env={**os.environ, **database, **unusable}, capture_output=True, timeout=10)
+        expect("stopped for its origin", b"InvalidOrigins" in refused.stderr, True)
     backend = start(api, api_port, WEB_ORIGIN=f"{origin}/", **database)
     try:
         check_api(api_port, origin)
