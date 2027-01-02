@@ -162,10 +162,14 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     if problem(s) is .Some(text) {
         v.p(role: "alert", id: problem_id().dom_id()) { v => v.text(text) }
     }
-    // Always there, because screen readers only announce changes inside an element they know.
-    v.p(role: "status") { v => v.text(status(s)) }
+    // Always there, because screen readers only announce changes inside an element they know. Without
+    // the key, blood-web turns it into the alert above and back.
+    v.p(key: "status", role: "status") { v => v.text(status(s)) }
     // Always there too, because a button that disappears takes the keyboard focus with it.
     v.button("load", "Load the list again", .Load)
+    if !s.addresses.is_waiting() && s.addresses.state() is .Failed { .. } {
+        v.p(key: "list-problem", role: "alert") { v => v.text("The list did not load.") }
+    }
     if s.addresses.value() is .Some(addresses) {
         v.ul { v =>
             v.each(addresses[..], { a => "${a.id}" }) { a, v =>
@@ -178,7 +182,6 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 priv fn problem(s: State) -> Option<str> {
     if refused(s) is .Some(why) { return .Some(explain(why)) }
     if save_error(s) is .Some(_) { return .Some("That did not save. Try again.") }
-    if !s.addresses.is_waiting() && s.addresses.state() is .Failed { .. } { return .Some("The list did not load.") }
     .None
 }
 
@@ -308,6 +311,14 @@ test "the list can be loaded again while an address is typed" {
     assert t.render_html().contains("Loading...") && !t.render_html().contains("The list did not load.")
     reply(mut t, 200, "[{\"id\":1,\"street\":\"2 Side St\",\"city\":\"Izmir\"}]")
     assert t.render_html().contains("2 Side St, Izmir") && t.state().street == "1 Main St"
+}
+
+test "a list that fails again is reported next to another problem" {
+    let t = loaded()?
+    t.send(.Save)
+    t.send(.Load)
+    reply(mut t, 500, "")
+    assert t.render_html().contains("Enter a street.") && t.render_html().contains("The list did not load.")
 }
 
 test "a refusal is not a lost answer, and does not settle one" {
