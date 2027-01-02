@@ -56,6 +56,12 @@ class Chrome(browser_test.Chrome):
                 raise SystemExit(f"The form does not react. Errors: {self.errors}")
             time.sleep(0.02)
 
+    def point(self, element):
+        """Gives a function that clicks where the pointer is now."""
+        x, y = json.loads(self.run(f"(() => {{ const r = document.querySelector('{element}').getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]) }})()"))
+        self.send("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        return lambda: [self.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1) for kind in ("mousePressed", "mouseReleased")]
+
     def press(self, name, code, text=""):
         for kind in ("keyDown", "keyUp"):
             self.send("Input.dispatchKeyEvent", type=kind, key=name, windowsVirtualKeyCode=code,
@@ -88,6 +94,9 @@ def check_keyboard(chrome, origin):
     expect("visible labels", chrome.run("[...document.querySelectorAll('label')].map(e => e.innerText.trim()).join()"), "Street,City")
     expect("live status before a change", chrome.run("document.querySelector('[role=status]')?.textContent"), "")
     chrome.run("window.live = document.querySelector('[role=status]')")
+    for name in ("Form", "Directory", "Cities"):
+        chrome.press("Tab", 9)
+        expect("link before the form", chrome.run("document.activeElement.innerText"), name)
     chrome.press("Tab", 9)
     expect("first field", chrome.focused_field(), ("Street", "false", ""))
     enter("2 Side St")
@@ -124,6 +133,25 @@ def check_lost_answer(chrome):
     chrome.wait_for("\n3 Lost St, Ankara")
     chrome.save("3 Lost St", "Ankara")
     chrome.wait_for("This address is already saved.")
+
+
+def check_links(chrome, origin, log):
+    """The page behind a link is requested before the click."""
+    def requested():
+        return log.read_text().count('"path":"/cities"')
+
+    before = requested()
+    chrome.open(f"{origin}/directory")
+    chrome.wait_for("Directory")
+    time.sleep(1)  # The browser uses the rules a moment after it has them, and tells nobody.
+    click = chrome.point('nav a[href="/cities"]')
+    deadline = time.monotonic() + 5
+    while requested() == before:
+        expect("page requested before the click", time.monotonic() < deadline, True)
+        time.sleep(0.05)
+    click()
+    chrome.wait_for("Ankara:")
+    expect("way of the page", chrome.run("performance.getEntriesByType('navigation')[0].deliveryType"), "navigational-prefetch")
 
 
 def check_without_island(chrome, origin, street, **how):
@@ -175,7 +203,8 @@ def main(compiler):
         # A read from a hung Chrome would never end.
         signal.signal(signal.SIGALRM, lambda *_: sys.exit("The browser test took over 60 seconds"))
         signal.alarm(60)
-        running = [start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")]
+        log = Path(tmp, "log")
+        running = [start(f"{tmp}/page", page_port, stderr=log.open("w"), API_URL=f"http://localhost:{api_port}")]
         try:
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
@@ -197,12 +226,14 @@ def main(compiler):
             chrome.wait_for("This address is already saved.")
             check_lost_answer(chrome)
             check_keyboard(chrome, origin)
+            check_links(chrome, origin, log)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)
             check_without_island(chrome, origin, "5 Early St", held="*.wasm")
         finally:
             signal.alarm(0)
+            print(log.read_text(), file=sys.stderr)
             for process in running:
                 process.kill()
                 process.wait()

@@ -1,0 +1,27 @@
+/// The links at the top of every page. Browsers that know speculation rules load the page behind one of them while the
+/// visitor still points at it.
+namespace address_server
+
+priv const RULES_PATH: str = "/speculation-rules.json"
+
+priv fn navigation(mut v: web.View<()>, path: str) {
+    v.nav { v =>
+        for (target, name) in [("/", "Form"), ("/directory", "Directory"), ("/cities", "Cities")] {
+            v.link(target) { v =>
+                if target == path { v.aria(.Current("page")) }
+                v.text(name)
+            }
+        }
+    }
+}
+
+/// Every page sends it. Rules inside the HTML would need an exception in its policy.
+priv const RULES_HEADER: str = "Speculation-Rules"
+
+priv fn with_rules(move page: http.Response) -> http.Response { page.with_header(RULES_HEADER, "\"$RULES_PATH\"") }
+
+priv fn stream_head(tier: web.http.Tier, csp: str) -> http.ResponseHead {
+    let head = web.http.stream_head(tier, web.http.StreamOptions { csp: csp.clone() })
+    assert (try head.headers.set(RULES_HEADER, "\"$RULES_PATH\"")) is .Ok(())
+    head
+}
