@@ -41,4 +41,6 @@ Stop the API with `pkill -f target/api` and try them again: the kept page still 
 - A kept or streamed page must never contain personal data. A kept copy goes to everyone.
 - Every visit to a streamed page asks the API. For a kept page, each copy of the service asks it about once a minute while people visit, and more often after a failure or a renewal.
 - Search engines and visitors without JavaScript see the list in every way but the last.
+- A form in an island needs JavaScript and WebAssembly. Text typed and sent before the WebAssembly arrives is kept and saved. When it never arrives, the browser sends the form to the page service, which answers that nothing was saved. Chrome keeps the text when the visitor goes back.
+- The page service could save such a form itself, but the example does not. It would need a way to write to the API without holding up other pages, a check that the form comes from its own site, and a second version of every message. The page service would also no longer only read. Do it when your visitors cannot run WebAssembly.
 - The steps for kept and streamed pages are in the README: [Regenerate a page](../README.md#regenerate-a-page) and [Stream a page](../README.md#stream-a-page).
