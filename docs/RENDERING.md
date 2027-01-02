@@ -21,7 +21,7 @@ Take the first line that fits:
 4. Everyone may see it, but it must be new: **server**, streamed.
 5. It needs one visitor's own data from an API, such as their orders: **browser**. Kept and streamed pages get only the path, never cookies or the query.
 
-Then add a browser part, an island, for everything that reacts to the visitor. If it shows a list that everyone may see, stream the first list with the page. In the example this shows the list after 0.17 s instead of 1.11 s on a slow connection. See [Speed](../README.md#speed).
+Then add a browser part, an island, for everything that reacts to the visitor. If it shows a list that everyone may see, stream the first list with the page. In the example this shows the list after 0.17 s instead of 0.94 s on a slow connection. See [Speed](../README.md#speed).
 
 ## See each one
 
