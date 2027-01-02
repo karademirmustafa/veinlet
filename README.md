@@ -97,7 +97,7 @@ Each visit asks the API. When only a few values make sense, give each one a kept
 
 ## One rule for many pages
 
-`check` in the `veinlet.Pages` layer is asked before every request: for kept, streamed and other pages, files, forms and addresses without a page. What it returns is sent in place of the page, so a rule for everything below a path is written once, and a page that you add there later follows it too:
+`check` in the `veinlet.Pages` layer is asked before every kept, streamed or other page, every file and form, and every address without a page. What it returns is sent in place of the page, so a rule for everything below a path is written once, and a page that you add there later follows it too:
 
 ```blood
 fn check(req: http.Request) -> Option<http.Response> {
@@ -109,10 +109,10 @@ fn check(req: http.Request) -> Option<http.Response> {
 
 - `check` runs on the thread that answers every visitor, so it must not wait for a backend or a database.
 - A kept page below the path is still the same for everyone who may see it.
-- Nobody keeps the answer of `check`, but a CDN may hand out files from `/assets/` without asking, so nothing in them may be secret.
+- Nobody keeps the answer of `check`, but a CDN may hand out files from `/assets/`, [moves](#move-a-page) and the rules for early loading without asking, so nothing in them may be secret.
 - A renewal with a POST to the page's own path is checked as well. Renew pages behind a rule by name.
 
-It costs too little to measure: with a password, `/directory` was answered 48,600 and 49,000 times per second, and 47,900 times without, in runs [like these](#under-load).
+It costs too little to measure: with a password, `/directory` was answered 48,600 and 49,000 times per second, and 47,900 times without, in runs [like these](#under-load). Repeat it with `SITE_PASSWORD` set for `tools/load.py`.
 
 ## Move a page
 

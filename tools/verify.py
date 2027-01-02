@@ -477,6 +477,8 @@ def check_password(folder, api_port):
     def basic(text):
         return {"Authorization": "Basic " + base64.b64encode(text.encode()).decode()}
 
+    unreadable = subprocess.run([f"{folder}/page"], cwd=folder, env={**os.environ, "PICTURES": str(ROOT / "examples/addresses/server"), "PORT": str(free_port()), "SITE_PASSWORD": "\udcff"}, stderr=subprocess.DEVNULL, timeout=5)
+    expect("start with an unreadable password", unreadable.returncode == 0, False)
     port, right = free_port(), basic("anyone:geheim:ü")
     page = start(f"{folder}/page", port, stderr=subprocess.DEVNULL, API_URL=f"http://localhost:{api_port}", PUBLIC_URL="https://veinlet.example", RENEW_KEY="key", SITE_PASSWORD="geheim:ü")
     try:
@@ -485,6 +487,7 @@ def check_password(folder, api_port):
         for path in pages * 3:  # From the second visit on, kept pages have a worker of their own.
             expect(f"{path} with the password", request(port, "GET", path, **right)[0], 200)
         kept = request(port, "GET", "/directory", **right)[1]["ETag"]
+        expect("scheme in small letters", request(port, "GET", "/", Authorization=right["Authorization"].replace("Basic", "basic"))[0], 200)
         for path in (*pages, "/nothing", "/%64irectory"):
             for method in ("GET", "HEAD", "POST"):
                 for headers in ({}, {"If-None-Match": kept}, basic("geheim:ü:"), basic("geheim"), {"Authorization": "Basic ?"}, {"Authorization": "Bearer key"}):

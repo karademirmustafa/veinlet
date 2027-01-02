@@ -26,7 +26,7 @@ pub struct InvalidConfig {}
 
 /// A page depends on its path alone: no query, cookies or other personal data.
 pub shareable service Pages {
-    /// Asked before every request, whichever kind of page it is for. What it returns is sent in place of the page, such as
+    /// Asked before every page, file, form and unknown address. What it returns is sent in place of the page, such as
     /// a redirect to the sign-in, and `.None` lets the request through. It may use the whole request. Must not block, because every visitor waits for it.
     /// A layer that wraps another one has to pass it on, or nothing is checked.
     fn check(_req: http.Request) -> Option<http.Response> { .None }

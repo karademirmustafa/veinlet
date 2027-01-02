@@ -27,8 +27,16 @@ priv layer Everything: http.App {
     fn handle(mut req: http.Request) -> http.Response { http.Response.status(if is_below(req, "/") { 200 } else { 404 }) }
 }
 
-test "a slash stands for the whole site" {
+priv layer Slashed: http.App {
+    fn routes(mut _b: http.RouterBuilder) {}
+    fn handle(mut req: http.Request) -> http.Response { http.Response.status(if is_below(req, "/members/") { 200 } else { 404 }) }
+}
+
+test "a slash at the end changes nothing, and alone it stands for the whole site" {
     provide { Everything } {
         for path in ["/", "/a", "/a/b"] { assert http.call(.Get, path).status == 200 }
+    }
+    provide { Slashed } {
+        for (path, status) in [("/members", 200u16), ("/members/", 200), ("/members/a", 200), ("/membership", 404)] { assert http.call(.Get, path).status == status }
     }
 }

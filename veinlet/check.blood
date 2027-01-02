@@ -6,7 +6,8 @@ namespace veinlet
 pub fn is_below(req: http.Request, base: str) -> bool {
     let path = ""
     std.enc.push_percent_decode_lossy(mut path, std.text.from_utf8_lossy(req.path()))
-    path == base || path.starts_with(if base.ends_with("/") { base.clone() } else { "$base/" })
+    let top = std.text.strip_suffix(base, "/") ?? base.clone()
+    path == top || path.starts_with("$top/")
 }
 
 /// The refusal of `Pages.check`. Nobody may keep it: after a sign-in, the same address has to show the page.
