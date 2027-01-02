@@ -15,7 +15,7 @@ python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real r
 python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py, needs Chrome
 python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills/ or veinlet
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
-python3 tools/test_boot.py .blood-toolchain/blood     # after a change to examples/boot-api or the pages: its contract is the older, pinned one
+python3 tools/test_backends.py .blood-toolchain/blood # after a change to another backend in examples/, the contract or the pages
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files
@@ -35,10 +35,12 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `examples/addresses/page` | The island and its tests |
 | `examples/addresses/server` | The page service: delivers the island and renders the pages that need the API's data |
 | `examples/boot-api` | The same API on Blood Boot, in a workspace of its own |
+| `examples/python-api` | The same API in Python, from `docs/CONTRACT.md` alone |
 | `examples/static` | Static generation with blood-web's site builder |
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
 | `.githooks/` | Fast checks before each commit |
 | `tools/` | Pinned toolchain, development loop and checks |
+| `docs/CONTRACT.md` | The example contract in HTTP and JSON, for backends in other languages |
 | `docs/RENDERING.md` | When to use which kind of page |
 | `docs/REVIEW.md` | Review rubric |
 
