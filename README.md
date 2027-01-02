@@ -81,6 +81,18 @@ Like a kept page, it depends on its path alone. Unlike one, its data is never ol
 
 The reply is not kept, so it may depend on the query, the cookies and the body. Such requests share the workers of first visits to kept pages: 4 at a time unless `workers` says otherwise, at most 64 in all, and others get a 503. During a stop, requests that still wait for a worker after 5 s are cut off.
 
+## Move a page
+
+`veinlet.moved` sends visitors of an old address on, with their query, when no page takes it. The list is `moves` in `server/server.blood`:
+
+```blood
+veinlet.Moved { from: "/list", to: "/directory" },
+veinlet.Moved { from: "/list/*", to: "/directory/*" },
+veinlet.Moved { from: "/map", to: "/cities", for_now: true },
+```
+
+The first entry that fits counts. Browsers remember a move for an hour, and search engines replace the address. With `for_now: true` nobody does. Without `/*` at the end of `to`, everything below `from` leads to that one address. `to` can also name another site, but a visitor cannot choose one. Remove the route of the old page, because a page wins over a move.
+
 ## Describe pages for search engines
 
 `described` in `server/search.blood` gives a page its description, its one address and what a message with a link to it shows, all through `web.Head`. `PUBLIC_URL` names the origin that visitors use. With it, the service also answers `/robots.txt` and `/sitemap.xml`, which lists the city pages too. The sitemap is a kept page: a visitor after a quiet time gets the last copy while a new one is made, and the last copy stays when the API is down. Cities whose address Blood's router refuses are left out. When you add a page, add it to the list in `sitemap_of`.
