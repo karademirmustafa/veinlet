@@ -91,7 +91,7 @@ Once a minute, and when the service stops, a line counts what happened to the ke
 | `waited` | Visitors who waited for a render that another one had started |
 | `refused` | Visitors who got the error of a render that failed less than `retry_ns` ago |
 | `renders`, `failures` | Renders that gave a copy or failed. A renewal that fails has only its own line. |
-| `dropped` | Copies that were pushed out because `max_pages` was reached. If it keeps growing, raise `max_pages`, unless somebody requests random paths. |
+| `dropped` | Copies that were pushed out because `max_pages` was reached. If it keeps growing, raise `max_pages`, unless somebody requests random paths. Copies added by a renewal or in the background are not counted, and failures also take room for `retry_ns`, so it can be low. |
 
 They are in the log and not at an address of their own, which would need a key. Each copy of the service counts for itself.
 
