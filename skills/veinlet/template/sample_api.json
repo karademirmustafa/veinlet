@@ -1,0 +1,6 @@
+{
+  "/v1/items": [
+    {"id": 1, "name": "Tea"},
+    {"id": 2, "name": "Coffee"}
+  ]
+}

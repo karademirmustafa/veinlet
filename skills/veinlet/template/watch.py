@@ -1,6 +1,7 @@
 """Run the site, and after each save rebuild, restart and test only what changed: python3 watch.py
 
 Browsers reach the page through a proxy, which reloads open pages after each update and tells them when its tests fail.
+Without API_URL, sample_api.json answers in place of a backend on the port after PORT.
 BLOOD names another compiler than `blood`, PORT another port than 8080.
 """
 import http.client
@@ -9,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -291,6 +293,51 @@ def main(compiler, project, port=8080):
             server.wait()
 
 
+class Sample(BaseHTTPRequestHandler):
+    """Answers GET requests from a file with an answer for each path, read again each time."""
+
+    def do_GET(self):
+        try:
+            answers = json.loads(self.server.file.read_text(encoding="utf-8"))
+            if not isinstance(answers, dict):
+                raise ValueError("It needs an object with an answer for each path.")
+            status, answer = (200, answers[self.path]) if self.path in answers else (404, None)
+        except (OSError, ValueError) as error:
+            print(f"{self.server.file.name}: {error}", flush=True)
+            status, answer = 500, None
+        body = json.dumps(answer).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+def sample(file, port):
+    """Stands in for a backend until there is one."""
+    url = os.environ["API_URL"] = f"http://localhost:{port}"
+    try:
+        # On macOS a second program could listen on the port of a running backend.
+        socket.create_connection(("localhost", port), timeout=1).close()
+    except OSError:
+        pass
+    else:
+        return print(f"The page asks the program at {url}", flush=True)
+    if not file.exists():
+        return
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Sample)
+    except OSError as error:
+        sys.exit(f"Port {port}: {error.strerror}")
+    server.file = file
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"{file.name} answers at {url}. To use a backend, start it first or set API_URL, and run watch.py again.", flush=True)
+
+
 if __name__ == "__main__":
     blood = shutil.which(os.environ.get("BLOOD") or "blood")
     if not blood:
@@ -299,7 +346,10 @@ if __name__ == "__main__":
     if not re.fullmatch("[0-9]{1,5}", port) or not 0 < int(port) < 65534:
         sys.exit("PORT must be a number from 1 to 65533.")
     port = int(port)
-    # The port after PORT is free for a backend. New packages of the site go next to `site`.
+    root = Path(__file__).resolve().parent
+    if not os.environ.get("API_URL"):
+        sample(root / "sample_api.json", port + 1)
+    # New packages of the site go next to `site`.
     # A folder of its own keeps the optimized files of check.sh.
-    main(os.path.abspath(blood), Project(Path(__file__).resolve().parent, "contract", {"page": Service(port + 2, ["site"], {
+    main(os.path.abspath(blood), Project(root, "contract", {"page": Service(port + 2, ["site"], {
         "page": ["site.main", "--dev"], "page.wasm": ["site.bw_call", *WASM]})}, "target/dev"), port)
