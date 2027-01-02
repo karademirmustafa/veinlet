@@ -586,7 +586,7 @@ def check_sign_in(folder, open_port):
     def streets():
         return [a["street"] for a in json.loads(request(api_port, "GET", "/v1/addresses")[2])]
 
-    for method, path in (("GET", "/session"), ("POST", "/session"), ("POST", "/session/end"), ("GET", "/mine"), ("GET", "/api/v1/addresses"), ("POST", "/api/v1/addresses")):
+    for method, path in (("GET", "/session"), ("GET", "/session/visitor"), ("POST", "/session"), ("POST", "/session/end"), ("GET", "/mine"), ("GET", "/api/v1/addresses"), ("POST", "/api/v1/addresses")):
         expect(f"{method} {path} without the setting", request(open_port, method, path)[0], 404)
     cleared = "session=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly"
     try:
@@ -623,6 +623,15 @@ def check_sign_in(folder, open_port):
         for path in ("/", "/directory", "/cities"):
             answers = [request(port, "GET", path, **visitors[name]) for name in visitors]
             expect(f"{path} is the same for everyone", (answers[0][2], [a[0] for a in answers], [a[1]["Set-Cookie"] for a in answers]), (answers[1][2], [200, 200], [None, None]))
+
+        def part(path="/session/visitor", **headers):
+            status, got, body = request(port, "GET", path, **headers)
+            return status, got["Cache-Control"], re.sub("<.*?>", "", body.decode())
+
+        expect("place for the visitor's part", b'data-part="/session/visitor"><a href="/session">Sign in</a>' in request(port, "GET", "/directory")[2], True)
+        expect("visitor's part", list(map(lambda name: part(**visitors[name]), visitors)), [(200, "no-store", "Signed in as " + html.escape(name)) for name in visitors])
+        expect("visitor's part in Turkish", part("/tr/session/visitor", **visitors["ömer"])[2], "ömer olarak giriş yapıldı")
+        expect("no visitor", [part(**headers) for headers in ({}, {"Cookie": "session=x"})], [(204, "no-store", "")] * 2)
 
         ada, omer = visitors.values()
         expect("address with a session", add("1 Main St", **own, **ada), (201, None))

@@ -135,3 +135,8 @@ test "a project is the template's, or what veinlet.json names" {
         assert named.program == "server.main" && named.wasm is .None
     }
 }
+
+test "the reload script is allowed next to the rules of the page" {
+    assert allowing_reload("default-src 'none'") == "default-src 'none'; script-src 'self'; connect-src 'self'"
+    assert allowing_reload("script-src 'sha256-x'; connect-src 'self' https://a.test") == "script-src 'sha256-x' 'self'; connect-src 'self' https://a.test"
+}

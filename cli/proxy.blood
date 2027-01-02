@@ -89,12 +89,24 @@ fn forward(browser: std.os.Fd, move head: Head, mut rx: std.bytes.Bytes, page: u
     let is_html = (reply.get("Content-Type") ?? "").starts_with("text/html")
     leave_out(mut reply, if is_html { ["connection", "transfer-encoding", "content-length", "etag"] } else { ["connection"] })
     if is_html {
-        // Pages without an island allow no script. Where the policy has these rules, the first ones count.
-        for field in mut reply.fields { if field.0.eq_ignore_ascii_case("content-security-policy") { field.1.push("; script-src 'self'; connect-src 'self'") } }
+        for field in mut reply.fields { if field.0.eq_ignore_ascii_case("content-security-policy") { field.1 = allowing_reload(field.1) } }
     }
     send_text(browser, reply.text())?
     if is_html && chunked { copy_chunks(service, mut back, browser)? } else { copy(service, mut back, browser, std.u64.MAX)? }
     if is_html && !head.first.starts_with("HEAD ") { std.sys.Net.send(browser, std.bytes.of_str(script).view_of())? }
+}
+
+/// Pages without an island often allow no script, and of two rules with one name only the first counts.
+fn allowing_reload(policy: str) -> str {
+    let rules = [std.text.trim(rule).clone() for rule in policy.split(";")]
+    for name in ["script-src", "connect-src"] {
+        if rules.find_index({ r => r.starts_with("$name ") }) is .Some(i) {
+            if !rules[i].contains("'self'") { rules[i].push(" 'self'") }
+        } else {
+            rules.push("$name 'self'")
+        }
+    }
+    std.text.join(rules, "; ")
 }
 
 /// The end of the connection ends the body.

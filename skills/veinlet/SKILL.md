@@ -69,6 +69,7 @@ Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `veinlet ch
 | Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `items.blood` in the template |
 | Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. `veinlet add` adds one. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
 | Shows a visitor's own data from a backend | A streamed page that returns the visitor's token as `own` from `begin`, or `answer` when the status depends on the data | [mine.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/mine.blood) |
+| Is the same for everyone except for a small part, such as a name | A kept page with `data-part="/address"` and `veinlet.PART_SCRIPT`, and `veinlet.part` from `answer` | [visitor.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/visitor.blood) |
 | Must be current, is slow to load and is the same for everyone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
 

@@ -44,12 +44,13 @@ pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.
             SEARCH | TURKISH_SEARCH => .Some(filtered(req, links)),
             PICTURE => .Some(picture_page(req, links)),
             SAVE_PICTURE => .Some(save_picture(req, links)),
+            VISITOR | TURKISH_VISITOR if links.sign_in => .Some(visitor_part(req, links)),
             SESSION if links.sign_in => .Some(session_page(req, links)),
             SIGN_IN if links.sign_in => .Some(sign_in(req, links)),
             SIGN_OUT if links.sign_in => .Some(sign_out(req, links)),
             FORM_LIST if links.sign_in => .Some(pass_on(req, links)),
             FORM_ADD if links.sign_in => .Some(pass_on(req, links)),
-            SESSION | SIGN_IN | SIGN_OUT | FORM_LIST | FORM_ADD => .Some(no_page()),
+            VISITOR | TURKISH_VISITOR | SESSION | SIGN_IN | SIGN_OUT | FORM_LIST | FORM_ADD => .Some(no_page()),
             _ => .None,
         }
     }

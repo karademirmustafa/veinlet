@@ -1,4 +1,4 @@
-"""Measure when a visitor sees the first text of a page with their own data: sent in one part as `/session` is, or streamed as `/mine` is."""
+"""Measure when a visitor sees the first text of a page with their own data: sent in one part as `/session` is, streamed as `/mine` is, or kept with a part of their own as `/directory` is."""
 import json
 import os
 import shutil
@@ -17,10 +17,13 @@ RUNS = 5
 SEEN = "(() => { const p = performance.getEntriesByName('first-contentful-paint')[0]; return document.readyState === 'complete' && p ? Math.round(p.startTime) : 0 })()"
 
 
-def first_text(chrome, url):
+PART = "(() => { const r = performance.getEntriesByType('resource').find(r => r.name.endsWith('/session/visitor')); return r && document.body.innerText.includes('Signed in as') ? Math.round(r.responseEnd) : 0 })()"
+
+
+def seen_after(chrome, url, script=SEEN):
     chrome.open(url)
     deadline = time.monotonic() + 10
-    while not (seen := chrome.run(SEEN)):
+    while not (seen := chrome.run(script)):
         expect("text on the page", time.monotonic() < deadline, True)
         time.sleep(0.02)
     return seen
@@ -46,7 +49,8 @@ def main(compiler):
         for wait in (0, 0.1, 0.3):
             measure_links.DELAY = wait
             print(json.dumps({"api_waits_ms": round(wait * 1000), **{
-                f"{name}_first_text_ms": statistics.median(first_text(chrome, origin + path) for _ in range(RUNS)) for name, path in (("one_part", "/session"), ("streamed", "/mine"))}}))
+                f"{name}_first_text_ms": statistics.median(seen_after(chrome, origin + path) for _ in range(RUNS)) for name, path in (("one_part", "/session"), ("streamed", "/mine"), ("kept", "/directory"))},
+                "kept_own_part_ms": statistics.median(seen_after(chrome, f"{origin}/directory", PART) for _ in range(RUNS))}))
     finally:
         for process in running:
             process.kill()
