@@ -1,0 +1,173 @@
+namespace forms
+
+@derive(Copy, Eq, Show, rules.Rules)
+enum Size { Small, Large }
+
+@derive(Eq, Show, rules.Rules)
+struct Guest {
+    @rules.Rules(min: 1, max: 20)
+    name: str
+    vegan: bool
+}
+
+@derive(Eq, Show, rules.Rules)
+struct Booking {
+    @rules.Rules(min: 1, max: 20)
+    title: str
+    @rules.Rules(format: .Email)
+    contact: Option<str>
+    @rules.Rules(min: 1, max: 9)
+    tables: u32
+    size: Size
+    extras: Vec<Size>
+    outside: bool
+    @rules.Rules(max: 3)
+    guests: Vec<Guest>
+}
+
+struct State { form: Form<Booking>, saved: Option<Booking> }
+
+enum Msg { Form(Event), Refused(str) }
+
+fn draw(s: State, mut v: web.View<Msg>) {
+    let sizes: Vec<(str, str)> = [("Small", "For two"), ("Large", "For six")]
+    s.form.draw(mut v, "/book", { move e => .Form(move e) }) { f, v =>
+        f.text(mut v, "title", "Title", Options { hint: "Shown at the door" })
+        f.text(mut v, "contact", "Email")
+        f.text(mut v, "tables", "Tables")
+        f.radios(mut v, "size", "Size", sizes[..])
+        f.ticks(mut v, "extras", "Extras", sizes[..])
+        f.tick(mut v, "outside", "Outside")
+        f.rows(mut v, "guests", "Guests", RowWords { add: "Add a guest", remove: "Remove guest" }) { at, n, v =>
+            f.text(mut v, "$at/name", "Name of guest $n")
+            f.tick(mut v, "$at/vegan", "Vegan")
+        }
+        v.submit("Book")
+    }
+}
+
+fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Form(e) => if s.form.receive(move e, mut c) is .Some(x) { s.saved = .Some(move x) },
+        .Refused(body) => { let _ = s.form.refuse_all(body) },
+    }
+}
+
+fn init(move k: Kept) -> State { State { form: Form.resume("book", k), saved: .None } }
+
+fn page(k: Kept) -> web.TestApp<State, Msg> fails { std.NotFound } { web.TestApp.new(web.App.from("book", init, draw, on), k.clone())? }
+
+const GOOD: str = "title=+Party+&contact=&tables=2&size=Large&extras=Small&extras=Large&outside=on&guests%2F0=&guests%2F0%2Fname=Ada&guests%2F0%2Fvegan=on"
+
+fn party() -> Booking {
+    Booking { title: "Party", contact: .None, tables: 2, size: .Large, extras: [.Small, .Large], outside: true, guests: [Guest { name: "Ada", vegan: true }] }
+}
+
+test "a form that the browser sends by itself becomes a typed value" {
+    let f = Form.new<Booking>("book")
+    assert f.accept(GOOD) == .Some(party()) && !f.is_wrong()
+}
+
+test "the browser builds the same value while the visitor types" {
+    let t = page(Kept {})?
+    assert t.input("book/form/title.field/title", "Party") && t.input("book/form/tables.field/tables", "2")
+    t.send(.Form(.Chosen { at: "size", value: "Large" }))
+    t.send(.Form(.Ticked { at: "extras", value: "Small", on: true }))
+    t.send(.Form(.Ticked { at: "extras", value: "Large", on: true }))
+    t.send(.Form(.Ticked { at: "extras", value: "Small", on: false }))
+    assert t.state().form.text_at("title") == "Party"
+    assert rules.read<Booking>(t.state().form.shown.texts) is .Ok(x) && x.extras == [.Large] && x.size == .Large
+}
+
+test "a wrong field is named in words that belong to it" {
+    let t = page(Kept {})?
+    t.send(.Form(.Sent("title=&contact=me&tables=12&size=Large")))
+    let html = t.render_html()
+    assert t.state().saved is .None
+    assert html.contains("id=\"book-title.problem\" class=\"problem\">Title must not be empty.</p>")
+    assert html.contains("Email must be an email address, such as name@example.com.") && html.contains("Tables must be 9 or less.")
+    assert html.contains("aria-invalid=\"true\" aria-describedby=\"book-title.problem book-title.hint\"")
+    assert html.contains("value=\"12\"")
+}
+
+test "a corrected field loses its problem, and the others keep quiet" {
+    let t = page(Kept {})?
+    t.send(.Form(.Sent("title=&contact=&tables=12&size=Large")))
+    t.send(.Form(.Typed { at: "title", text: "A" }))
+    assert !t.render_html().contains("Title must") && t.render_html().contains("Tables must be 9")
+    t.send(.Form(.Typed { at: "contact", text: "m" }))
+    assert !t.render_html().contains("Email must")
+}
+
+test "the server's page shows the same words, and the browser goes on from there" {
+    let f = Form.new<Booking>("book")
+    assert f.accept("title=&tables=x&size=Large") is .None
+    let sent = f.keep()
+    let t = page(web.decode<Kept>(web.encode(sent))?)?
+    let html = t.render_html()
+    assert html.contains("Title must not be empty.") && html.contains("Tables must be a number.") && html.contains("value=\"x\"")
+    t.send(.Form(.Typed { at: "title", text: "A" }))
+    assert !t.render_html().contains("Title must")
+}
+
+test "rows are added and removed by the same buttons with and without the WebAssembly" {
+    let t = page(Kept {})?
+    t.send(.Form(.Sent("title=A&forms.add=guests")))
+    assert t.render_html().contains("Name of guest 1") && !t.state().form.is_wrong()
+    let f = Form.new<Booking>("book")
+    let three = "guests%2F0=&guests%2F0%2Fname=Ada&guests%2F1=&guests%2F1%2Fname=Bob&guests%2F2=&guests%2F2%2Fname=Cem"
+    assert f.accept("$three&forms.remove=guests%2F1") is .None
+    assert f.text_at("guests/1/name") == "Cem" && f.shown.rows("guests") == 2
+    for bad in ["guests", "guests/x", "", "/"] { assert f.accept("$three&forms.remove=$bad") is .None && f.shown.rows("guests") == 3 }
+}
+
+@derive(Eq, Show, rules.Rules)
+struct Tags {
+    @rules.Rules(max: 3)
+    tags: Vec<str>
+}
+
+test "the text of a browser is decoded, and a broken one does no harm" {
+    let all = [(t.0.clone(), t.1.clone()) for t in texts_of("a+b=%C5%9F%2f+%26=&c&&d=%4&e=%zz&f=%ff").all()]
+    assert all == [("a b", "ş/ &="), ("c", ""), ("d", "%4"), ("e", "%zz"), ("f", "\u{fffd}")]
+}
+
+test "rows can be plain texts" {
+    let f = Form.new<Tags>("tags")
+    assert f.accept("tags%2F0=a&tags%2F0%2F-=&forms.add=tags") is .None && f.text_at("tags/0") == "a" && f.text_at("tags/1") == ""
+    assert f.accept("tags%2F0%2F-=&tags%2F0=a&tags%2F1%2F-=&tags%2F1=b") == .Some(Tags { tags: ["a", "b"] })
+}
+
+test "what the API refuses appears under its field, or above the form" {
+    let t = page(Kept {})?
+    t.send(.Form(.Sent(GOOD)))
+    assert t.state().saved == .Some(party())
+    let body = "{\"title\":\"Unprocessable Content\",\"status\":422,\"errors\":[{\"detail\":\"is already taken\",\"pointer\":\"#/title\"},{\"detail\":\"We are closed\",\"pointer\":\"#/day\"}]}"
+    t.send(.Refused(body))
+    assert t.render_html().contains("Title is already taken.") && t.render_html().contains("role=\"alert\">We are closed</p>")
+    t.send(.Form(.Typed { at: "title", text: "Fest" }))
+    assert !t.render_html().contains("already taken") && t.render_html().contains("We are closed")
+    let f = Form.new<Booking>("book")
+    assert !f.refuse_all("<html>") && !f.refuse_all("{}") && f.refuse_all("{\"detail\":\"We are closed\"}")
+}
+
+test "a record can be shown, and the form emptied again" {
+    let f = Form.new<Booking>("book")
+    f.show(party())
+    assert f.text_at("title") == "Party" && f.shown.has("extras", "Large") && f.shown.rows("guests") == 1
+    f.clear()
+    assert f.text_at("title") == "" && f.shown.rows("guests") == 0
+}
+
+fn in_turkish(label: str, why: rules.Why) -> str {
+    match why { .Missing => "$label boş olamaz.", _ => "$label geçersiz." }
+}
+
+test "the messages can be in another language" {
+    let f = Form.new<Booking>("book")
+    let _ = f.accept("title=")
+    let html = web.render_view<Event> { v =>
+        f.draw(mut v, "/book", { move e => e }) { f, v => f.saying(in_turkish).text(mut v, "title", "Başlık") }
+    }
+    assert html.contains("Başlık boş olamaz.")
+}

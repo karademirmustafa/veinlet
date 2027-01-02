@@ -919,6 +919,33 @@ def check_trace(folder):
     expect("no forged line", "forged" in str(logs[1]), False)
 
 
+def check_booking(folder):
+    """The same type, rules and words for a form that the browser sends and for the API."""
+    port = free_port()
+    server = start(f"{folder}/booking", port, VEINLET_TARGET=f"{folder}/target")
+    good = {"title": "Ali", "email": "a@b.co", "day": "2027-02-03", "tables": 3, "room": "Cellar"}
+    def send(form, **headers):
+        status, _, page = request(port, "POST", "/", urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded", **{"Sec-Fetch-Site": "same-origin", **headers})
+        return status, page.decode()
+    def problems(booking):
+        status, _, body = request(port, "POST", "/api/bookings", booking)
+        return status, [(e["pointer"], e["detail"]) for e in json.loads(body)["errors"]]
+    try:
+        expect("booked", send(good)[0], 303)
+        expect("another website", send(good, **{"Sec-Fetch-Site": "cross-site"})[0], 403)
+        status, page = send({"title": "<b>", "email": "x", "day": "", "tables": "13", "room": "Cellar"})
+        expect("refused form", status, 422)
+        for text in ("Email must be an email address", "Day must not be empty.", "Tables must be 12 or less.", 'value="&lt;b&gt;"', 'value="13"'):
+            expect(text, text in page, True)
+        status, page = send({"title": "Ali", "forms.add": "guests"})
+        expect("new row", (status, "Name of guest 1" in page, "must not" in page), (200, True, False))
+        expect("taken, sent by the browser", "Title is already taken." in send({**good, "title": "Party"})[1], True)
+        expect("taken, sent to the API", problems({**good, "title": "Party", "guests": []}), (422, [("#/title", "is already taken")]))
+        expect("refused by the API", problems({**good, "guests": [{"name": " ", "vegan": False}]}), (422, [("#/guests/0/name", "must not be empty")]))
+    finally:
+        stop(server)
+
+
 def main(compiler):
     def run(*args):
         subprocess.run([compiler, *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300)
@@ -933,8 +960,11 @@ def main(compiler):
             ("address_page.bw_call", "-o", str(wasm), *WASM),
             ("address_server.main", "--dev", "-o", f"{tmp}/page"),
             ("address_api.main", "--dev", "-o", f"{tmp}/api"),
+            ("booking.main", "--dev", "-o", f"{tmp}/booking"),
+            ("booking.bw_call", "-o", f"{tmp}/target/booking.wasm", *WASM),
         ]))
         check_size(wasm.stat().st_size)
+        check_booking(tmp)
         check_https(Path(tmp))
         check_log(Path(tmp))
         check_busy_stop(tmp)
