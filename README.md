@@ -79,7 +79,7 @@ We compared this with copying the last version's file into the next image. That 
 
 A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time ends when the answer is ready, or for a streamed page when its last part was sent or the visitor left. Veinlet adds a `cause` when it refuses a request because it is too busy, when a page has no copy to serve, and when a streamed page is cut off. Requests that Blood refuses itself have no line, such as a malformed one or one with a body that is too large. `log.Filter.By` can drop events by level or target.
 
-Once a minute, and when the service stops, a line counts what happened to the kept pages since the start. `tick_ms` in `http.ServerConfig` changes the minute.
+Once a minute, and when the service stops, a line counts what happened to the kept pages since the start. `tick_ms` in `http.ServerConfig` changes the minute and must be above 0. A renewal that meets a visitor of the same page can shift a number by one.
 
 ```json
 {"ts":"2027-01-02T02:40:12.120394811Z","level":"info","kind":"event","target":"veinlet","msg":"kept pages","fields":{"hits":3,"waited":0,"refused":0,"renders":2,"failures":0,"dropped":0}}
@@ -91,7 +91,7 @@ Once a minute, and when the service stops, a line counts what happened to the ke
 | `waited` | Visitors who waited for a render that another one had started |
 | `refused` | Visitors who got the error of a render that failed less than `retry_ns` ago |
 | `renders`, `failures` | Renders that gave a copy or failed. A renewal that fails has only its own line. |
-| `dropped` | Renders for a visitor because the copy had been pushed out. If it grows, raise `max_pages`. |
+| `dropped` | Copies that were pushed out because `max_pages` was reached. If it keeps growing, raise `max_pages`, unless somebody requests random paths. |
 
 They are in the log and not at an address of their own, which would need a key. Each copy of the service counts for itself.
 

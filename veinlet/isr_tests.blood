@@ -160,7 +160,7 @@ test "only a page that was just served from a copy counts as known" {
     defer pages.release()
     let down = std.sync.Shared.new_atomic<u64>(0)
     defer down.release_atomic()
-    let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<Key, bool>(10)?), dropped: std.sync.Atomic.new<u64>(0) }
+    let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<Key, bool>(10)?), added: std.sync.Atomic.new<u64>(0) }
     defer { let _ = std.sync.Mutex.into_inner(move known.paths) }
     provide { std.sys.Clock.Test, std.Log.Null, Counting(down) } {
         assert !known_after(known, pages, "/a")
@@ -172,11 +172,32 @@ test "only a page that was just served from a copy counts as known" {
         down.with { d => d.store(1, .SeqCst) }
         assert !known_after(known, pages, "/a")
         assert !known_after(known, pages, "/a")
-        provide { std.Log.Sim } {
-            log_counters(pages, known.dropped.load(.Relaxed))
-            let counted = std.sim.Log.events()[0].fields.map({ f => if f.value is .Uint(n) { "${f.key}=$n" } else { f.key.clone() } })
-            assert counted == ["hits=2", "waited=0", "refused=1", "renders=2", "failures=1", "dropped=2"]
-        }
+    }
+}
+
+priv fn counted(pages: cache.Loading<Key, Kept, Kept>, known: Known) -> Vec<str> needs { std.Log, std.sim.Log } {
+    let _ = std.sim.Log.drain()
+    log_counters(pages, known.added.load(.Relaxed), 2)
+    std.sim.Log.events()[0].fields.map({ f => if f.value is .Uint(n) { "${f.key}=$n" } else { f.key.clone() } })
+}
+
+test "the counters match the visits, also when the cache is too small" {
+    let pages = open(IsrConfig { max_pages: 2, retry_ns: 1 })?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    let known = Known { paths: std.sync.Mutex.new(cache.Lru.new<Key, bool>(2)?), added: std.sync.Atomic.new<u64>(0) }
+    defer { let _ = std.sync.Mutex.into_inner(move known.paths) }
+    provide { std.sys.Clock.Test, std.Log.Sim, Counting(down) } {
+        for path in ["/a", "/b", "/a", "/b"] { let _ = known_after(known, pages, path) }
+        assert counted(pages, known) == ["hits=2", "waited=0", "refused=0", "renders=2", "failures=0", "dropped=0"]
+        down.with { d => d.store(1, .SeqCst) }
+        for _ in 0..2 { let _ = known_after(known, pages, "/down") }
+        assert counted(pages, known) == ["hits=2", "waited=0", "refused=1", "renders=2", "failures=1", "dropped=0"]
+        down.with { d => d.store(0, .SeqCst) }
+        // No page is visited twice in a row, so none of them ever counted as known.
+        for n in 0..10 { let _ = known_after(known, pages, "/many/$n") }
+        assert counted(pages, known) == ["hits=2", "waited=0", "refused=1", "renders=12", "failures=1", "dropped=10"]
     }
 }
 
