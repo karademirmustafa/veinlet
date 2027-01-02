@@ -309,15 +309,16 @@ Almost all of it is blood-web and Blood's standard library. Sizes of smaller isl
 
 | Island | Size | With gzip |
 |---|---|---|
-| One button | 107 KB | 46 KB |
-| A button and a list that arrives as plain text | 116 KB | 49 KB |
-| A button and a list of a type of the contract | 143 KB | 61 KB |
+| One button, without support for requests (`dispatch_bare`) | 62 KB | 28 KB |
+| One button (`dispatch_prod`, as in all rows below) | 107 KB | 46 KB |
+| And a list that arrives as plain text | 116 KB | 49 KB |
+| Or a list of a type of the contract | 143 KB | 61 KB |
 | That, a typed save and a text field in a form | 165 KB | 69 KB |
 | The example's form | 179 KB | 74 KB |
 
-Reading JSON into types is the largest step, and every request after the first shares it. The form's own rules and messages are the last 5 KB. None of its parts that we took out on trial saved 1 KB, so they stay.
+An island that only reacts to clicks and typing should use `dispatch_bare`. It ignores requests without an error, so the form cannot use it. Reading JSON into types adds 11 KB with gzip, and the save uses most of that code again. Everything else in the form is the last 5 KB. Without the text about saving and loading, the items of the list, the marks on a wrong field or the list that comes with the page, the file was less than 1 KB smaller with gzip each time, so they stay.
 
-Two things that help elsewhere are not used. `wasm-opt -Oz` saves 2% after compression and would be one more tool to install. Brotli at its highest level saves 15%, but the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip.
+Two more ways are not used. `wasm-opt -Oz` saves 2% after compression and would be one more tool to install. Brotli at level 11 saves 15%, but the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip. Another tool could compress the file during the build, but `veinlet.Asset` cannot send such a file yet.
 
 ### Under load
 
