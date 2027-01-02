@@ -460,7 +460,7 @@ Over `https`, the page service checks the API's certificate and its host name, a
 
 Each Markdown file in `examples/static/posts` becomes a page such as `/posts/write-a-post`, and the home page lists them, newest first. The file starts with a title, a date and a description. A mistake there stops the build and names the file and the line. So do parts that blood-web would leave out or draw as something else, with the line where their paragraph or table starts: pictures, blocks of HTML, checkboxes, crossed out text and headings with a single `#`. It labels every quote as a note, starts every numbered list at 1 and shows other HTML as it is typed. Code gets a copy button, which needs a script of 2 KB. Pages without code have none. To use this in your own static site, copy `posts.blood` and add the dependencies `md` and `web.docs` from `package.blood`.
 
-Without such a host, serve the pages from a container. `examples/static/nginx.py` translates the same `_headers` file for nginx, so there is one place to change a header. It stops at a rule that it cannot translate:
+Without such a host, serve the pages from a container. `examples/static/nginx.blood` translates the same `_headers` file for nginx, so there is one place to change a header. It stops at a rule that it cannot translate:
 
 ```sh
 docker build --target site -t address-site .
