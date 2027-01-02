@@ -275,7 +275,7 @@ def main(compiler, project, port=8080):
                     print(f"{names}: running after {time.monotonic() - began:.1f} s, still testing", flush=True)
 
                 if error := update(compiler, project, sorted(pending), running, shown):
-                    proxy.updates.fail(("The last save did not build or start. This page is older.\n" if proxy.updates.last == version
+                    proxy.updates.fail(("The newest version did not build or start.\n" if proxy.updates.last == version
                                         else "The tests of this version failed.\n") + error)
                     print(f"{error}\n{names}: waiting for a fix", flush=True)
                 else:
