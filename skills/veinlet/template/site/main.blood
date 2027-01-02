@@ -66,6 +66,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let target = std.os.env("VEINLET_TARGET") ?? "target"
         let wasm = veinlet.Asset.read("${target}/page.wasm", "page.wasm", "application/wasm")?
         let api_url = std.os.env("API_URL") ?? "http://localhost:8081"
+        // The policy of the page would leave out such an address without a word.
+        if !api_url.is_empty() && !web.runtime.is_valid_csp_source(api_url) { fail std.Malformed { at: 0 } }
         // An origin has no path, and "http://host/" would never equal one.
         provide { Site(wasm, std.text.strip_suffix(api_url, "/") ?? api_url.clone()), Kept } {
             veinlet.serve(veinlet.server_config(8080)?)?

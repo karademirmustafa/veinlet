@@ -217,6 +217,8 @@ def main(compiler):
         expect("existing directory", again.returncode, 2)
         lost = subprocess.run(["sh", skill / "new.sh", f"{project}2"], stderr=subprocess.DEVNULL, env={**os.environ, "BLOOD": "missing"})
         expect("missing compiler leaves nothing behind", (lost.returncode, Path(f"{project}2").exists()), (1, False))
+        refused = subprocess.run([project / "target/server"], cwd=project, env={**os.environ, "PORT": str(port), "API_URL": "http://api.example,"}, stderr=subprocess.DEVNULL, timeout=10)
+        expect("start with an address that the policy drops", refused.returncode != 0, True)
         server = start(project / "target/server", port, folder=project, API_URL="http://localhost:8081/")
         try:
             _, headers, page = request(port, "GET", "/")

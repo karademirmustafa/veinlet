@@ -116,6 +116,9 @@ def check_store(folder):
         for wrong in ({"PUBLIC_URL": "example.com"}, {"API_URL": "http://api.example; x"}):
             refused = subprocess.run([folder / "page"], cwd=folder, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(ports[0]), **wrong}, stderr=subprocess.DEVNULL, timeout=10)
             expect(f"start with {wrong}", refused.returncode != 0, True)
+        running.append(start(folder / "page", ports[0], API_URL="", API_INTERNAL_URL="http://localhost:1"))
+        expect("policy for an API at the same address", "connect-src 'self';" in request(ports[0], "GET", "/")[1]["Content-Security-Policy"], True)
+        stop(running.pop())
         for port, home in zip(ports, (folder, folder / "next")):
             running.append(start(home / "page", port, ASSET_STORE=str(link)))
             links.append(island(request(port, "GET", "/")[2]))

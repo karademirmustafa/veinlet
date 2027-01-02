@@ -373,7 +373,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | Variable | Service | Meaning |
 |---|---|---|
 | `PORT` | Both | Port to listen on. 8080 in an image. Without one, the page uses 8080 and the API 8081. |
-| `API_URL` | Page | Origin of the API as the browser sees it |
+| `API_URL` | Page | Origin of the API as the browser sees it. Empty when a proxy sends `/v1/*` of the page's own address to the API. |
 | `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it, with `http` or `https`. `API_URL` if not set. |
 | `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory, the city pages and the sitemap are rendered again. 60 if not set. |
