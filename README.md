@@ -556,7 +556,7 @@ On this connection, a first visit spends most of its time on the download, and t
 
 ### What the WebAssembly file contains
 
-Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`, before an update of blood-web that made the form 0.7 KB larger:
+Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`, before updates of blood-web that made the form 4 KB smaller:
 
 | Island | Size | With gzip |
 |---|---|---|
