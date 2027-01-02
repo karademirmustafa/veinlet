@@ -36,7 +36,7 @@ priv fn answer(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db
 }
 
 priv fn list() -> http.Response needs { std.sys.Stdio, sql.Db } {
-    let all = all_addresses() catch { e => return failed("${e}") }
+    let all = all_addresses() catch { _ => return http.Response.status_problem(500) }
     http.Response.json(200, all)
 }
 
@@ -52,15 +52,9 @@ priv fn add(req: http.Request) -> http.Response needs { std.sys.Stdio, sql.Db } 
         sql.Error.UniqueViolation => {
             return http.Response.json(409, address_contract.AddressError.Duplicate)
         },
-        e => return failed("${e}"),
+        _ => return http.Response.status_problem(500),
     }
     http.Response.json(201, address_contract.Address { id, street: a.street.clone(), city: a.city.clone() })
-}
-
-/// Logs the details and keeps them out of the reply.
-priv fn failed(why: str) -> http.Response needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("addresses: ${why}")
-    http.Response.status_problem(500)
 }
 
 /// An origin has no path, and "http://host/" would never equal one.

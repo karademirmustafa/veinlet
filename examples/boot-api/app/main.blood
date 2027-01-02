@@ -24,23 +24,17 @@ service Api {
     fn add(input: address_contract.NewAddress) -> address_contract.Address fails { http.Answered, boot.data.Database }
 }
 
-layer Api.Live: Api needs { std.sys.Stdio, sql.Db } {
+layer Api.Live: Api needs { sql.Db } {
     fn list() -> Vec<address_contract.Address> fails { boot.data.Database } {
-        boot.data.stored(logged(try sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>()))?.map(address)
+        boot.data.stored(try sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>())?.map(address)
     }
 
     fn add(input: address_contract.NewAddress) -> address_contract.Address fails { http.Answered, boot.data.Database } {
         if address_contract.check(input) is .Some(why) { fail refused(422, why) }
         let added = try sql"INSERT INTO addresses(street, city) VALUES(${input.street}, ${input.city}) RETURNING id, street, city".returning_one<Row>()
         if added is .Err(.UniqueViolation) { fail refused(409, .Duplicate) }
-        address(boot.data.stored(logged(move added))?)
+        address(boot.data.stored(move added)?)
     }
-}
-
-/// `boot.data.stored` keeps the cause out of the reply, but does not log it either.
-fn logged<T>(move result: Result<T, sql.Error>) -> Result<T, sql.Error> needs { std.sys.Stdio } {
-    if result is .Err(e) { std.sys.Stdio.eprintln("addresses: ${e}") }
-    result
 }
 
 /// An error type of its own would lose its reason: the server sends only the status of those.
@@ -85,7 +79,7 @@ struct UnknownCommand {}
 
 /// `app migrate` updates the database once per release. `app` serves.
 pub fn main() fails { UnknownCommand, config.Error, std.Malformed, std.sys.IoError, http.RouteConflict, sql.Error } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
         let args = std.os.args()
         if args.len() > 0 && args != ["migrate"] { fail UnknownCommand {} }
         let storage = config.Loader.new().with_env_keys(["DATABASE_PATH"]).decode<Storage>()?
@@ -97,7 +91,7 @@ pub fn main() fails { UnknownCommand, config.Error, std.Malformed, std.sys.IoErr
             let settings = config.Loader.new().with_env_keys(["HOST", "PORT", "WEB_ORIGIN"]).decode<Settings>()?
             // An origin has no path, and "http://host/" would never equal one.
             let web_origin = std.text.strip_suffix(settings.web_origin, "/") ?? settings.web_origin.clone()
-            provide { Api.Live, Api.Http.App, Cors(web_origin), boot.web.Health } {
+            provide { boot.data.Logged, Api.Live, Api.Http.App, Cors(web_origin), boot.web.Health } {
                 boot.web.serve(settings.host, settings.port)?
             }
         }

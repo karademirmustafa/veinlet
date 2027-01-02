@@ -41,7 +41,8 @@ def check_backend(name, api, page, folder):
             finally:
                 unprepared.kill()
             log.seek(0)
-            expect("cause in the log", log.read(), "addresses: Error.Usage\n")
+            cause = json.loads(log.read())["fields"]
+            expect("cause in the log", (cause["error"], cause["sql"]), ("Error.Usage", "SELECT id, street, city FROM addresses ORDER BY id"))
         subprocess.run([api, "migrate"], env={**os.environ, **database}, check=True, timeout=10)
     backend = start(api, api_port, WEB_ORIGIN=f"{origin}/", **database)
     try:

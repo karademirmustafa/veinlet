@@ -14,8 +14,8 @@ Lock {
       url: "https://github.com/karademirmustafa/blood-boot.git"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "369cfe73c5a9f35b13da72f5906e9143075c1e83"
-      hash: "blake3:1ef7ad41fc3f3c0b7b3024e3a7a266092a33b03cd723433aedada62110a89362"
+      commit: "b3e9d21f6715591cad4d52e00b249c117623c92e"
+      hash: "blake3:5684d84f3292a8a8c41471743329933bbaba78067ebe7d0d457aa4733cd90022"
       path: "packages/data"
       deps: ["http", "sql"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
@@ -25,8 +25,8 @@ Lock {
       url: "https://github.com/karademirmustafa/blood-boot.git"
       version: "0.1.0"
       ref: "refs/heads/main"
-      commit: "369cfe73c5a9f35b13da72f5906e9143075c1e83"
-      hash: "blake3:71f15a2ad9dbb4a3cf0bf9b81abdf15e5ff5735294348ccdabf20e88eb7b3ee7"
+      commit: "b3e9d21f6715591cad4d52e00b249c117623c92e"
+      hash: "blake3:cd38aa36669d9ccb1dcb09d36c329f3d01434f9596646af5ab45988676c301b0"
       path: "packages/web"
       deps: ["http"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
@@ -69,6 +69,16 @@ Lock {
       path: "pkg/http"
       deps: ["html", "schedule", "tls", "tls.io"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "log"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.30"
+      commit: "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
+      hash: "blake3:0ae7797c14be79232df55cdc83f6677f893ed8da6acac93282450dc6b39554ef"
+      path: "pkg/log"
+      caps: [.Clock, .Env, .Fs, .Stdio]
     }
     LockedDep {
       name: "schedule"

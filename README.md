@@ -97,6 +97,8 @@ Once a minute, and when the service stops, a line counts what happened to the ke
 
 They are in the log and not at an address of their own, which would need a key. Each copy of the service counts for itself.
 
+Both example APIs in Blood log a failed database statement without its values, such as `Error.Usage in SELECT id, street, city FROM addresses ORDER BY id` for a missing table. Blood's database errors only have such a kind and no text. With Blood Boot, this is `boot.data.Logged`.
+
 ## The example
 
 An address list in `examples/addresses`:
