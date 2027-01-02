@@ -143,7 +143,7 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
                 if taken is .Full { return .Reply(http.Response.status(503).with_header("Retry-After", "1")) }
                 let head = start.head.clone()
                 let _ = try {
-                    head.headers.set("Vary", "Accept-Encoding")?
+                    head.headers.append("Vary", "Accept-Encoding")?
                     if taken is .Gzip { head.headers.set("Content-Encoding", "gzip")? }
                 }
                 return .Pull { head, flight: http.FlightId.new(meta.request_id) }
