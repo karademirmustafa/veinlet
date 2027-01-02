@@ -113,7 +113,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
         // Any other word stops the start, because without a sign-in everyone may write.
-        let sign_in = std.os.env("SIGN_IN") ?? ""
+        let sign_in = std.sys.Env.var_strict("SIGN_IN")? ?? ""
         if sign_in != "" && sign_in != "on" { fail std.Malformed { at: 0 } }
         let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?

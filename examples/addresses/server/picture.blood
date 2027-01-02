@@ -71,11 +71,8 @@ priv fn save_picture(req: http.Request, links: Links) -> http.Response needs { h
             http.Client.put("${links.api_internal_url}${api_path(city)}", .Bytes { data: bytes.to_vec() }, within(5_000, all))?
         } }) catch { _ => return picture_page(req, links, 503, "The service gave no clear answer. Look at the picture before you try again.") }
         if reply.is_ok() { return web.http.see_other(picture_path(city)) }
-        return picture_page(req, links, if reply.status >= 500 { 503 } else { reply.status }, match reply.status {
-            401 => "Sign in first.",
-            404 => "Save an address in $city first.",
-            _ => "The service refused the picture.",
-        })
+        if reply.status == 401 { return sign_in_first(links) }
+        return picture_page(req, links, if reply.status >= 500 { 503 } else { reply.status }, if reply.status == 404 { "Save an address in $city first." } else { "The service refused the picture." })
     }
     picture_page(req, links, 422, "Choose a file.")
 }

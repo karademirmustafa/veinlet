@@ -2,6 +2,9 @@
 /// the database holds nothing else of them. A password that people choose needs Argon2 instead and a limit for attempts.
 namespace address_api
 
+/// Browsers keep a cookie for at most 400 days.
+priv const MAX_SESSION_S: i64 = 400 * 86_400
+
 pub struct SignInRules {
     pub needed: bool
     pub seconds: i64

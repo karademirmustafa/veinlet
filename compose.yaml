@@ -6,6 +6,7 @@ services:
     environment:
       WEB_ORIGIN: https://${SITE:-localhost}
       SIGN_IN: ${SIGN_IN:-}
+      SESSION_SECONDS: ${SESSION_SECONDS:-43200}
     volumes: [addresses:/app/data]
     restart: unless-stopped
   page:

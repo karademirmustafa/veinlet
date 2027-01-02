@@ -71,13 +71,13 @@ pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.
 priv fn no_page() -> http.Response { problem_page(404, "Page not found", "There is no page at this address.") }
 
 /// Says what went wrong and leads back to the start.
-priv fn problem_page(status: u16, title: str, text: str) -> http.Response {
+priv fn problem_page(status: u16, title: str, text: str, next: str = "/", next_title: str = "Show the form and the list") -> http.Response {
     let page = web.page_bytes(head(title)) { v =>
         navigation(mut v, "")
         v.main { v =>
             v.h1 { v => v.text(title) }
             v.p { v => v.text(text) }
-            v.p { v => v.link("/") { v => v.text("Show the form and the list") } }
+            v.p { v => v.link(next) { v => v.text(next_title) } }
         }
     }
     with_rules(web.http.html_bytes_response(status, move page, .Static).with_header("Content-Security-Policy", static_csp()))

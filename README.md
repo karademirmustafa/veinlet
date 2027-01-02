@@ -124,7 +124,7 @@ fn check(req: http.Request) -> Option<http.Response> {
 }
 ```
 
-[Let visitors sign in](#let-visitors-sign-in) shows such a `signed_in`. The example also uses `check` for a trial that only some people may see. With `SITE_PASSWORD`, `server/password.blood` makes the browser ask for a password before any page, and only `/healthz` and `/renew-pages` stay open. Use it behind https alone, and take a long password, because nothing limits the attempts. It closes the page service, not the API.
+`signed_in` is yours. It has to check the token itself, such as its signature. That a cookie is there proves nothing, because anyone can send one. When only the backend can check it, return the page from `answer` and ask there, as `/session` does in [Let visitors sign in](#let-visitors-sign-in). The example also uses `check` for a trial that only some people may see. With `SITE_PASSWORD`, `server/password.blood` makes the browser ask for a password before any page, and only `/healthz` and `/renew-pages` stay open. Use it behind https alone, and take a long password, because nothing limits the attempts. It closes the page service, not the API.
 
 - `check` runs on the thread that answers every visitor, so it must not wait for a backend or a database.
 - A kept page below the path is still the same for everyone who may see it.
@@ -146,7 +146,7 @@ In the image, this is `docker compose run --rm api ./server add-visitor ada`. Th
 1. `/session` sends name and password to the API, and puts the token into a cookie that no script can read. The cookie ends with the session.
 2. The form sends its requests to `/api/v1/addresses` of the page service, which adds the token and passes them on. So it does not matter at which address the API is, and the API needs no cookies.
 3. A form from another website is refused by `web.http.check_csrf`, and the cookie is `SameSite=Lax`.
-4. `check` sends a visitor without the cookie from `/` to `/session`. This is only for convenience, because it cannot know whether a token still works. The API refuses a wrong or old one, and the page service then takes the cookie away.
+4. `check` sends a visitor without the cookie from `/` to `/session`. This is only for convenience and protects nothing, because it cannot know whether a token works. The API refuses a wrong or old one, and the page service then takes the cookie away.
 5. `/session` is the only page that says who is signed in. It is rendered for each visit and sent with `Cache-Control: no-store`. Kept and streamed pages never learn who asks, so they cannot show it to somebody else.
 
 To use it with your own backend, give it the three requests in [the contract](docs/CONTRACT.md#the-contract-in-http-and-json) and keep `server/session.blood`. The example API makes the passwords itself, at random. That is why their plain SHA-256 is safe to store, and why nothing limits the attempts. When people choose their own, use a slow hash such as `web.auth.hash_password` of blood-web and limit the attempts.
@@ -401,7 +401,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `SITE_PASSWORD` | Page | Password that the browser asks for before it shows [any page](#one-rule-for-many-pages). Everyone may see them if not set. |
 | `SIGN_IN` | Both | `on` when only a visitor with a [session](#let-visitors-sign-in) may write. Everyone may if not set. Any other value stops the start. |
-| `SESSION_SECONDS` | API | How long a session lasts. 43200, which is 12 hours, if not set. |
+| `SESSION_SECONDS` | API | How long a session lasts. 43200, which is 12 hours, if not set, and at most 400 days. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
 | `FILES` | Page | Folder with the pictures and the font, `examples/addresses/server` if not set. The image has its own. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |

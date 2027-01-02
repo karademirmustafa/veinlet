@@ -111,15 +111,19 @@ pub fn main() fails { std.os.Errno, std.sys.IoError, std.Malformed, std.Overflow
         let port = std.num.parse_u16(std.os.env("PORT") ?? "8081")?
         let web_origin = without_slash(std.os.env("WEB_ORIGIN") ?? "http://localhost:8080")
         // Any other word stops the start, because without a sign-in everyone may write.
-        let sign_in = std.os.env("SIGN_IN") ?? ""
+        let sign_in = std.sys.Env.var_strict("SIGN_IN")? ?? ""
         if sign_in != "" && sign_in != "on" { fail std.Malformed { at: 0 } }
-        let rules = SignInRules { needed: sign_in == "on", seconds: std.num.parse_i64(std.os.env("SESSION_SECONDS") ?? "43200")? }
+        let seconds = std.num.parse_i64(std.os.env("SESSION_SECONDS") ?? "43200")?
+        if seconds < 1 || seconds > MAX_SESSION_S { fail std.Malformed { at: 0 } }
+        let rules = SignInRules { needed: sign_in == "on", seconds }
         // Everyone may write by default, so only a container opens the port to other machines.
         let addr = if std.os.args().contains("--public") { http.ANY_ADDR } else { http.LOOPBACK }
         provide { sql.sqlite.Open(std.os.env("DATABASE_PATH") ?? "addresses.db", .{}), Api(web_origin, rules) } {
             create_table()?
             let args = std.os.args()
-            if args.len() == 2 && args[0] == "add-visitor" {
+            if args.len() > 0 && args[0] == "add-visitor" {
+                // A second word is likely a name without its quotes.
+                if args.len() != 2 || args[1].is_empty() { fail std.Malformed { at: 0 } }
                 std.sys.Stdio.write_out("${add_visitor(args[1])?}\n")?
                 return
             }

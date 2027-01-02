@@ -14,7 +14,7 @@ priv fn save(req: http.Request, links: Links) -> http.Response needs { http.Clie
         if r.status >= 400 && r.status < 500 { r } else { r.filter_status_ok()? }
     } }) catch { _ => return unknown() }
     if reply.is_ok() { return web.http.see_other("/") }
-    if reply.status == 401 { return not_saved(401, "Your session is over. Sign in again.") }
+    if reply.status == 401 { return sign_in_first(links) }
     let why = reply.json<address_contract.AddressError>() catch { _ => return not_saved(reply.status, "The service refused it.") }
     // Somebody who tries again after an unclear answer has what they wanted.
     if why == .Duplicate { return problem_page(reply.status, address_page.explain(why), "You can find it in the list.") }

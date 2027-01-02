@@ -532,9 +532,11 @@ def check_sign_in(folder, open_port):
     def password_for(name):
         return subprocess.run([f"{folder}/api", "add-visitor", name], env={**os.environ, **database}, check=True, capture_output=True, text=True, timeout=5).stdout.strip()
 
-    for name in ("api", "page"):
-        mistyped = subprocess.run([f"{folder}/{name}"], cwd=folder, env={**os.environ, **database, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(free_port()), "SIGN_IN": "true"}, stderr=subprocess.DEVNULL, timeout=5)
-        expect(f"start of the {name} with a mistyped setting", mistyped.returncode == 0, False)
+    for name, settings in (*((name, {"SIGN_IN": value}) for name in ("api", "page") for value in ("true", "\udcff")), *(("api", {"SESSION_SECONDS": value}) for value in ("0", "-1", str(2**63 - 1)))):
+        mistyped = subprocess.run([f"{folder}/{name}"], cwd=folder, env={**os.environ, **database, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(free_port()), **settings}, stderr=subprocess.DEVNULL, timeout=5)
+        expect(f"start of the {name} with {settings}", mistyped.returncode == 0, False)
+    for names in ((), ("",), ("Ada", "Lovelace")):
+        expect(f"visitors {names}", subprocess.run([f"{folder}/api", "add-visitor", *names], env={**os.environ, **database}, stderr=subprocess.DEVNULL, timeout=5).returncode == 0, False)
     port, secure_port, api_port = free_port(), free_port(), free_port()
     origin = f"http://localhost:{port}"
     own, strange = {"Origin": f"http://127.0.0.1:{port}"}, {"Origin": "http://other.test"}
@@ -597,6 +599,13 @@ def check_sign_in(folder, open_port):
         plain = urllib.parse.urlencode({"street": "3 Main St", "city": "Ankara"}).encode(), "application/x-www-form-urlencoded"
         expect("form without JavaScript", [request(port, "POST", "/", *plain, **headers)[0] for headers in (own, {**strange, **ada}, {**own, **ada})], [401, 403, 303])
         expect("saved", streets(), ["1 Main St", "3 Main St"])
+
+        boundary = "multipart/form-data; boundary=x"
+        picture = b'--x\r\nContent-Disposition: form-data; name="picture"; filename="a.png"\r\n\r\n\x89PNG\r\n\x1a\n\r\n--x--\r\n'
+        for path, body, kind in (("/", *plain), ("/pictures/Ankara", picture, boundary)):
+            status, headers, text = request(port, "POST", path, body, kind, **own, Cookie="session=x")
+            expect(f"{path} with a made-up token", (status, headers["Set-Cookie"], b'href="/session"' in text), (401, cleared, True))
+        expect("picture", [request(port, "POST", "/pictures/Ankara", picture, boundary, **headers)[0] for headers in ({**strange, **ada}, {**own, **ada})], [403, 303])
 
         expect("sign-out from another website", request(port, "POST", "/session/end", **strange, **ada)[0], 403)
         status, headers, _ = request(port, "POST", "/session/end", **own, **ada)

@@ -20,7 +20,7 @@ Only the Blood API stores pictures, and no other backend has to. Without these t
 | `PUT /v1/pictures/Ankara` with a JPEG, PNG or WebP file of up to 2 MB as the body | 204. 404 for a city without an address, 413 for a larger file, 415 for any other file |
 | `GET /v1/pictures/Ankara` | 200 and the file, or 404. The page asks with `HEAD` whether there is one. |
 
-Only the Blood API knows visitors, and only when `SIGN_IN` is `on`. `POST /v1/addresses` and `PUT /v1/pictures/{city}` then answer 401 without `Authorization: Bearer` and the token of a session. A backend with accounts of its own needs these three:
+Only the Blood API knows visitors. With `SIGN_IN=on`, `POST /v1/addresses` and `PUT /v1/pictures/{city}` answer 401 without `Authorization: Bearer` and the token of a session. A backend with accounts of its own needs these three:
 
 | Request | Reply |
 |---|---|
