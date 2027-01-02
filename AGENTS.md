@@ -59,6 +59,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `docs/FEATURES.md` | Features compared with Next.js, Astro and Leptos, and what comes next |
 | `docs/DEV-LOOP.md` | Time from save to visible change, compared with Vite and Next.js |
 | `docs/REVIEW.md` | Review rubric |
+| `docs/RELEASING.md` | How a release is made |
 
 [Change it](README.md#change-it) shows which file to edit for which change.
 

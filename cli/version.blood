@@ -1,0 +1,4 @@
+namespace veinlet.cli
+
+/// tools/release.sh writes the version of a release here. Every other build starts projects on the main branch.
+const VERSION: str = "main"

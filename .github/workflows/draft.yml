@@ -1,0 +1,106 @@
+name: Release rehearsal
+on:
+  pull_request:
+    paths:
+      - .github/workflows/draft.yml
+      - cli/**
+      - tools/release.sh
+      - version.txt
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a draft release. Nobody else sees it and no tag exists until a maintainer publishes it.
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 tools/toolchain.py install .blood-toolchain
+      - run: tools/release.sh .blood-toolchain
+      - if: runner.os == 'macOS'
+        run: brew install --quiet llvm lld
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends lld
+      - name: Start a project with the program, as if its version were released
+        env:
+          BLOOD_PKG_ALLOW_LOCAL: 1
+          # `veinlet` insists on Chrome where CI is set, and GitHub's arm64 machines have none.
+          CI: ${{ matrix.os != 'ubuntu-24.04-arm' && 'true' || '' }}
+        run: |
+          export PATH="$PWD/.blood-toolchain:$PATH"
+          version=$(cat version.txt)
+          trial=$(mktemp -d)
+          git tag "v$version"
+          tar -xzf dist/veinlet-*.tar.gz -C "$trial"
+          source="file://$PWD"
+          cd "$trial"
+          ./veinlet new my-site --modules "$source"
+          grep -q "refs/tags/v$version" my-site/package.lock
+          cd my-site
+          ../veinlet add opening-hours
+          ../veinlet check
+      - name: Start it on an older Linux
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD/dist:/dist:ro" debian:12-slim sh -c 'tar -xzf /dist/veinlet-*.tar.gz -C /tmp && /tmp/veinlet --version'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: veinlet-${{ matrix.os }}
+          path: dist/
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Look for the notes of this version
+        run: |
+          version=$(cat version.txt)
+          grep -qxF "## $version" CHANGELOG.md
+      - run: gh run download "$GITHUB_RUN_ID" --pattern 'veinlet-*' --dir parts && mkdir dist && mv parts/*/veinlet-*.tar.gz dist/
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: cd dist && test "$(ls veinlet-*.tar.gz | wc -l)" = 3 && sha256sum veinlet-*.tar.gz | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release
+          path: dist/
+  draft:
+    needs: package
+    if: inputs.draft && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(cat version.txt)
+          # A release on an existing tag would take the commit of that tag, not this one.
+          tags=$(git ls-remote --tags origin "refs/tags/v$version")
+          test -z "$tags"
+          if gh release view "v$version" >/dev/null 2>&1; then exit 1; fi
+          gh run download "$GITHUB_RUN_ID" --name release --dir dist
+          awk -v heading="## $version" '/^## /{ on = ($0 == heading); next } on' CHANGELOG.md > notes.md
+          test -s notes.md
+          case $version in *-*) set -- --prerelease ;; esac
+          gh release create "v$version" dist/* --draft "$@" --target "$GITHUB_SHA" --title "Veinlet v$version" --notes-file notes.md

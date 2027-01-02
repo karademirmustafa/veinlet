@@ -63,7 +63,7 @@ fn run(command: Command) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, s
 
 pub fn main() -> u8 fails { std.sys.IoError } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        cli.run<Command>() { command =>
+        cli.run_as<Command>("veinlet", VERSION) { command =>
             // Without this, a signal or a closed terminal would leave servers and Chrome behind.
             let watched: Vec<std.sys.Signal> = [.Int, .Term, .Quit]
             // Watching it would undo `nohup`, which takes the terminal away.

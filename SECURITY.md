@@ -1,6 +1,6 @@
 # Security policy
 
-Veinlet has no release yet. Security fixes apply to the `main` branch only.
+Veinlet is a preview. Security fixes go to the `main` branch and into the next release, not into older ones.
 
 ## Report a vulnerability
 

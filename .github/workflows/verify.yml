@@ -102,6 +102,11 @@ jobs:
           cmp ../before.lock package.lock
           test -e target/page.wasm.br
       - run: docker build -t my-site my-site
+      - name: The image has the license texts
+        run: |
+          docker cp "$(docker create my-site):/app/licenses" licenses
+          test "$(ls licenses | wc -l)" = 4
+          cmp licenses/veinlet.txt LICENSE
       - run: |
           docker run -d -p 8080:8080 -e API_URL=https://api.example.com my-site
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/kept
