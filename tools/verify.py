@@ -32,7 +32,7 @@ def request(port, method, path, body=None, kind="application/json", **headers):
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     if body:
         headers["Content-Type"] = kind
-    client.request(method, path, json.dumps(body) if body else None, headers)
+    client.request(method, path, body if isinstance(body, bytes) else json.dumps(body) if body else None, headers)
     response = client.getresponse()
     data = response.read()
     client.close()
@@ -157,6 +157,9 @@ def check_page(port, api_url, wasm):
     script, = re.findall(r'<script[^>]* src="([^"]+)"', page.decode())
     status, headers, _ = request(port, "GET", script)
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
+    # What a browser does with the form when it runs no scripts.
+    status, headers, reason = request(port, "POST", "/", b"street=1+Main+St&city=Ankara", "application/x-www-form-urlencoded")
+    expect("form without scripts", (status, headers["Cache-Control"], b"not saved" in reason), (422, "private, no-store", True))
 
 
 def check_slow_api(port, api_port):
