@@ -1,0 +1,38 @@
+/// What every page shares: the navigation at the top and the last line.
+namespace site
+
+/// Path and name of each link. `add_page.py` puts each new page at the end.
+priv fn navigation() -> Vec<(str, str)> {
+    [
+        ("/", "Home"),
+        ("/kept", "Kept"),
+    ]
+}
+
+/// `path` is the page's own, which the navigation marks.
+priv fn layout(mut v: web.View<()>, path: str, content: (mut web.View<()>) -> ()) {
+    v.nav { v =>
+        v.ul { v =>
+            for link in navigation() {
+                v.li { v =>
+                    v.link(link.0) { v =>
+                        if link.0 == path { v.aria(.Current("page")) }
+                        v.text(link.1)
+                    }
+                }
+            }
+        }
+    }
+    v.main { v => content(mut v) }
+    v.footer { v => v.text("My site") }
+}
+
+test "every page links to the others and marks itself" {
+    for link in navigation() {
+        let page = web.http.page(web.Head { title: link.1 }, .Static) { v => layout(mut v, link.0) { v => v.text("Content") } }
+        let html = std.text.from_utf8_lossy(page.body.as_bytes())
+        for other in navigation() { assert html.contains("href=\"${other.0}\"") }
+        assert html.split(" aria-current=\"page\"").len() == 2 && html.contains("href=\"${link.0}\" aria-current=\"page\"")
+        assert html.contains("<main>Content</main>")
+    }
+}

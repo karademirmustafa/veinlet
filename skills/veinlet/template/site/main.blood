@@ -31,7 +31,7 @@ priv fn gone() -> http.Response { http.Response.status(404).with_header("Cache-C
 priv fn home(wasm_url: str, api_url: str) -> http.Response {
     let head = web.Head { title: "Home", preload: wasm_url.clone(), more: [web.Head.Tag.script(web.runtime.boot_url())] }
     let page = web.http.page(head, .Island) { v =>
-        v.main { v =>
+        layout(mut v, "/") { v =>
             v.h1 { v => v.text("Home") }
             v.mount(items().with(Props { api_url: api_url.clone() }), src: wasm_url)
         }
@@ -53,7 +53,7 @@ pub layer Kept: veinlet.Pages needs { std.sys.Clock } {
 priv fn kept() -> http.Response needs { std.sys.Clock } {
     let seconds = std.time.wall_ns() / 1_000_000_000
     web.http.page(web.Head { title: "Kept" }, .Static) { v =>
-        v.main { v =>
+        layout(mut v, "/kept") { v =>
             v.h1 { v => v.text("Kept") }
             v.p { v => v.text("Rendered ${seconds} seconds after 1970") }
         }
