@@ -330,13 +330,16 @@ def check_log(folder):
         visitor.sendall(f"GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
         return visitor
 
+    def written():
+        """The end of the last whole line, because one may be half written."""
+        return (folder / "log").read_bytes().rfind(b"\n") + 1
+
     def lines(wanted, start="/"):
         """At least `wanted` new lines of Veinlet for paths with this start, and the causes the example wrote."""
         deadline, mine = time.monotonic() + 10, []
         while len(mine) < wanted and time.monotonic() < deadline:
             time.sleep(0.05)
-            # The last line may still be half written.
-            new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:].split(b"\n")[:-1]]
+            new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:written()].splitlines()]
             mine = [line for line in new if line.get("target") == "veinlet" and line["msg"] != "kept pages"
                     and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
         return ([(line["msg"], *(line["fields"].get(name) for name in ("path", "status", "cause"))) for line in mine],
@@ -356,7 +359,7 @@ def check_log(folder):
             expect("causes from the example", causes, ["/", "/directory"])
             expect("log without the query", "secret" in (folder / "log").read_text(), False)
             with socket.create_server(("127.0.0.1", api_port), backlog=200):  # Accepts and never answers.
-                seen = (folder / "log").stat().st_size
+                seen = written()
                 request(port, "GET", "/")
                 left = send("/cities")
                 left.recv(1)
@@ -367,7 +370,7 @@ def check_log(folder):
                 expect("log of a visitor who left", mine[1][:3] + ((mine[1][3] or "").startswith("cut off: "),), ("request", "/cities", 200, True))
                 # 8 streams load and 64 wait. 64 pages can wait for a worker.
                 for path, room, cause in (("/cities", 72, "too many pages wait for their data"), ("/directory/", 64, "all workers are busy")):
-                    seen = (folder / "log").stat().st_size
+                    seen = written()
                     visitors = [send(path if path == "/cities" else f"{path}{n}") for n in range(room + 8)]
                     mine, _, _ = lines(8, path)
                     expect(f"log of {path} when busy", sum((line[0], *line[2:]) == ("request", 503, cause) for line in mine) >= 8, True)
