@@ -192,3 +192,15 @@ test "what belongs to one visitor reaches nobody else who waits for the same pag
         }
     }
 }
+
+test "visitors of their own pages leave places for a page that everyone shares" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    flights.with { f =>
+        for id in 1..MAX_OWN + 2 {
+            let taken = take_off(f, id, "/mine", Start { head: http.ResponseHead.new(200), first: [], own: "ada" }, 8)
+            assert (taken is .Full) == (id > MAX_OWN)
+        }
+        assert begun(f, 100, "/shared")
+    }
+}

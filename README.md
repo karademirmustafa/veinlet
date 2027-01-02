@@ -72,7 +72,7 @@ To add such a page:
 
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
-3. Set `streams` in `IsrConfig` to the number of pages whose data can load at the same time. Beyond that, visitors of the same page wait together and share the next load. 64 pages with different paths can wait for their turn, and the visitors of others get a 503. When all visitors of a page have left before its turn, its data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
+3. Set `streams` in `IsrConfig` to the number of pages whose data can load at the same time. Beyond that, visitors of the same page wait together and share the next load. 64 loads can wait for their turn, and the visitors of others get a 503. When all visitors of a page have left before its turn, its data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
 4. Let `accepts_gzip` return `web.http.accepts_gzip(req)` to send the rest compressed. The first part stays as it is, because it leaves before there is anything else to compress.
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
@@ -87,7 +87,7 @@ Without `own`, the rest depends on the path alone, as a kept page does. Unlike t
 2. Send it with `Cache-Control: no-store`, as `web.http.stream_head` does by itself.
 3. Let the backend check the token. When it refuses, say so in `finish`: the status and the headers have left by then.
 
-Each visitor costs a request to the backend and a place among the 64, and `streams` of them load at a time. Time until the first text in Chrome, when the page has no data of anyone in its first part:
+Each visitor costs a request to the backend and a place among those that wait. 48 of the 64 places are for such loads, so the pages that everyone shares still get theirs, and `streams` load at a time. The heading shows before the data, which comes when the API has answered. Time until this heading in Chrome:
 
 | The API answers after | In one part, as `/session` | Streamed, as `/mine` |
 |---|---|---|

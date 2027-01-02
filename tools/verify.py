@@ -614,7 +614,8 @@ def check_sign_in(folder, open_port):
             return status, headers["Cache-Control"], re.findall("<li>(.*?)</li>", body.decode())
 
         expect("address of the other visitor", add("5 Side St", **own, **omer)[0], 201)
-        # All wait at once, for the same path.
+        expect("address that somebody else added", add("1 Main St", **own, **omer)[0], 409)
+        # Many at once, for the same path.
         with ThreadPoolExecutor(40) as pool:
             wanted = {"ada <b>&": ["1 Main St, Ankara", "3 Main St, Ankara"], "ömer": ["5 Side St, Ankara"]}
             expect("own addresses", list(pool.map(mine, names)), [(200, "private, no-store", wanted[name]) for name in names])

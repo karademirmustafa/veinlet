@@ -1,8 +1,10 @@
 /// Streamed pages: the browser gets the first part at once, and the rest when its data is there.
 namespace veinlet
 
-/// Different pages that wait for their data. Beyond it, the backend is the problem.
+/// Loads that wait for their turn. Beyond it, the backend is the problem.
 priv const MAX_QUEUED: u64 = 64
+/// Loads for one visitor stop here, so that they never take the last places from the pages that everyone shares.
+priv const MAX_OWN: u64 = 48
 /// With a `finish` of up to 2 s, a page requested before a stop is complete within the 5 s that the server gives it.
 priv const PATIENCE_NS: u64 = 2_500_000_000
 /// Blood closes a connection with more than 256 KiB waiting.
@@ -116,6 +118,7 @@ priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzi
     let queued = f.waiting.with { w =>
         let visitors = w.remove(job) ?? []
         if visitors.is_empty() {
+            if job.id != 0 && w.len() >= MAX_OWN { return false }
             let _ = f.loading.fetch_add(1, .SeqCst)
             if f.jobs.try_send(job.clone()) is .Err(_) {
                 let _ = f.loading.fetch_sub(1, .SeqCst)
