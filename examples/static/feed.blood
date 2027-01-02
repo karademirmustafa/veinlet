@@ -1,0 +1,94 @@
+/// What feed readers and search engines read about the posts. Both need whole addresses, so they come only with an origin.
+namespace static_site
+
+@derive(std.Json)
+priv struct Article {
+    @std.Json(rename: "@context")
+    context: str = "https://schema.org"
+    @std.Json(rename: "@type")
+    kind: str = "BlogPosting"
+    headline: str
+    description: str
+    @std.Json(rename: "datePublished")
+    date_published: str
+    url: str
+}
+
+/// `<` is written as `\u003c`, because `</script>` inside a text would end the element.
+priv fn article(p: Post, url: str) -> web.Head.Tag {
+    let about = Article { headline: p.title.clone(), description: p.description.clone(), date_published: p.date.clone(), url: url.clone() }
+    web.Head.Tag { kind: "script", attrs: [("type", "application/ld+json")], body: std.json.encode(about).replace("<", "\\u003c") }
+}
+
+priv fn feed_link() -> web.Head.Tag {
+    web.Head.Tag.link("alternate", "/feed.xml").attr("type", "application/rss+xml").attr("title", "Posts")
+}
+
+priv fn feed(site: web.build.Site, posts: [Post]) -> str fails { xml.Writer.Error } {
+    let w = xml.Writer.new()
+    w.declaration()?
+    w.begin_element("rss")?
+    w.attr("version", "2.0")?
+    w.begin_element("channel")?
+    w.text_element("title", "Addresses")?
+    w.text_element("link", site.canonical("/"))?
+    w.text_element("description", "Posts about the addresses")?
+    for p in posts {
+        w.begin_element("item")?
+        w.text_element("title", p.title)?
+        w.text_element("link", site.canonical(p.path))?
+        w.text_element("guid", site.canonical(p.path))?
+        w.text_element("pubDate", feed_date(p.date))?
+        w.text_element("description", p.description)?
+        w.end_element()?
+    }
+    w.end_element()?
+    w.end_element()?
+    w.finish()?
+}
+
+/// RSS wants dates as in e-mails.
+priv fn feed_date(date: str) -> str {
+    let d = std.time.parse_date(date) catch { _ => return "" }
+    "${std.time.weekday_short(std.time.weekday(d))}, ${date[8..10]} ${std.time.month_short(d.month)} ${date[..4]} 00:00:00 GMT"
+}
+
+/// An origin has no path and no slash at its end.
+priv fn is_origin(text: str) -> bool {
+    let host = std.text.strip_prefix(text, "https://") ?? std.text.strip_prefix(text, "http://") ?? ""
+    !host.is_empty() && !host.contains("/")
+}
+
+test "the feed and the data of a post can be read" {
+    provide { std.sys.MemFs } {
+        let post = Post { path: "/posts/a", title: "Fish & </script> \"chips\"", description: "A <b>", date: "2027-01-02", blocks: [] }
+        build("site", [], [post], "https://example.com")?
+        let scanner = xml.Scanner.new()
+        scanner.push(std.sys.Fs.read("site/feed.xml")?)
+        scanner.finish()
+        let (texts, open): (Vec<str>, i64) = ([], 0)
+        while scanner.next()? is .Token { token } {
+            match token.kind {
+                .StartTag => open += 1,
+                .EndTag => open -= 1,
+                .Text => texts.push(xml.decode(token.content(scanner.buffer()))),
+                _ => {},
+            }
+        }
+        assert open == 0
+        for text in ["Fish & </script> \"chips\"", "https://example.com/posts/a", "Sat, 02 Jan 2027 00:00:00 GMT", "A <b>"] {
+            assert texts.contains(text)
+        }
+        let page = std.sys.Fs.read_text("site/posts/a/index.html")?
+        let data = std.json.Value.parse(page.split("application/ld+json\">")[1].split("</script>")[0])?
+        assert data.get("headline")? == .Str { value: "Fish & </script> \"chips\"" }
+        assert data.get("@type")? == .Str { value: "BlogPosting" }
+        assert page.contains("<link rel=\"canonical\" href=\"https://example.com/posts/a\"")
+        assert std.sys.Fs.read_text("site/index.html")?.contains("href=\"/feed.xml\"")
+    }
+}
+
+test "only an origin is accepted" {
+    assert is_origin("https://example.com") && is_origin("http://localhost:8080")
+    for text in ["example.com", "https://", "https://example.com/", "ftp://example.com"] { assert !is_origin(text) }
+}

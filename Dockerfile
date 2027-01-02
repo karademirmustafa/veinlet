@@ -43,6 +43,7 @@ RUN mkdir /store && blood build address_server.main -o /out/server
 
 FROM packages AS build-site
 COPY examples/static examples/static
+ARG SITE_ORIGIN=
 RUN blood run static_site.main && python3 examples/static/nginx.py target/site/_headers > /nginx.conf \
     && rm target/site/_headers target/site/.bw-manifest
 

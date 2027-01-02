@@ -107,8 +107,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tools/toolchain.py install .blood-toolchain
-      - run: .blood-toolchain/blood run static_site.main
-      - run: docker build --target site -t site .
+      - run: SITE_ORIGIN=https://example.com .blood-toolchain/blood run static_site.main
+      - run: docker build --target site --build-arg SITE_ORIGIN=https://example.com -t site .
       - run: docker run -d -p 8080:8080 site
       - run: npx --yes wrangler@4.177.0 pages dev target/site --port 8788 > wrangler.log 2>&1 &
       - run: |

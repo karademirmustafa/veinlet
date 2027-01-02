@@ -46,6 +46,7 @@ priv fn read_post(file: str, name: str, raw: str) -> Post fails { BadPost } {
         } else {
             let .Ok(colon) = try line.find(": ") else { fail bad(file, n, "Write `name: value`.") }
             let value = line[(colon + 2)..].trim()
+            if std.bytes.of_str(value).any({ b => b < ' ' }) { fail bad(file, n, "There is a control character.") }
             let known = match line[..colon] {
                 "title" => std.mem.replace(mut title, value),
                 "description" => std.mem.replace(mut description, value),
@@ -119,7 +120,9 @@ priv fn bad(file: str, line: u64, why: str) -> BadPost { BadPost { file: file.cl
 priv fn add_posts(mut site: web.build.Site, posts: [Post], style: str) {
     let docs = web.docs.Site { name: "Addresses", figure: { _, _, _ => () } }
     for p in posts {
-        site.add_page(p.path, web.Head { title: p.title.clone(), description: p.description.clone(), styles: [style.clone()] }) { v =>
+        let url = if site.origin.is_empty() { "" } else { site.canonical(p.path) }
+        let more: Vec<web.Head.Tag> = if url.is_empty() { [] } else { [article(p, url), feed_link()] }
+        site.add_page(p.path, web.Head { title: p.title, description: p.description, canonical: url, styles: [style.clone()], more }) { v =>
             v.main { v =>
                 v.p { v => v.link("/") { v => v.text("All addresses") } }
                 v.h1 { v => v.text(p.title) }
@@ -166,6 +169,7 @@ test "a mistake names the file and the line" {
         ("Hello", 1),
         ("---\ntitle: One\n", 2),
         ("---\ntitle One\n---\n", 2),
+        ("---\ntitle: O\u{1}ne\n---\n", 2),
         ("---\nauthor: Ada\n---\n", 2),
         ("---\ntitle: One\ntitle: Two\n---\n", 3),
         (HEADER.replace("2027-01-02", "2027-02-30"), 3),

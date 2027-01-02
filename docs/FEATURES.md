@@ -67,7 +67,7 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 | Works offline, can be installed | Guide | – | – | Missing | VL-121 |
 | A site below a path, such as `/shop` | Yes | Yes | Yes | blood-web, for static sites | VL-122 |
 | Tailwind or Sass | Yes | Yes | Yes | Missing | VL-123 |
-| RSS feed and structured data | In part | In part | – | Data is possible with `web.Head`; feeds are missing | VL-124 |
+| RSS feed and structured data | In part | In part | – | Tested, for static pages | |
 | Run at the edge, such as Cloudflare Workers | Yes | Yes | – | blood-web | VL-125 |
 
 ## Left out

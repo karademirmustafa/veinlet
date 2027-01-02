@@ -109,6 +109,5 @@
 ["VL-121","Open the page without a connection","With a service worker the page opens offline with its last data and says so, and can be installed on a phone. An update never leaves a visitor on an old version, tested with two versions."],
 ["VL-122","Serve the site below a path","The page service works below `/shop` behind a proxy that also serves another site: links, files, forms and kept pages use the path from one setting, tested in the proxy job."],
 ["VL-123","Style pages with Tailwind","Try Tailwind's standalone program with class names in Blood files: watch.py runs it, and the build contains only the classes in use. Compare the size and the time per save with plain CSS, then add it as an option or record why not."],
-["VL-124","Offer a feed and structured data","The static example writes an RSS feed and the structured data of its pages from the same list, and a test parses both."],
 ["VL-125","Run the page service at the edge","Try the example's pages on Cloudflare's local Workers runtime with blood-web's support for it. List what works, what does not, such as kept pages in memory, and how long the first request takes. Publishing it waits for the maintainer."]
 ]
