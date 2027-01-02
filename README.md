@@ -303,6 +303,23 @@ The page names the WebAssembly file in its head, so the browser requests it toge
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run with 99 more added at the start, the HTML takes 3 KB and the list shows after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
+### What the WebAssembly file contains
+
+Almost all of it is blood-web and Blood's standard library. Sizes of smaller islands on 2027-01-02 with Blood 0.0.30, with the build options of `verify.py`:
+
+| Island | Size | With gzip |
+|---|---|---|
+| One button, without support for requests (`dispatch_bare`) | 62 KB | 28 KB |
+| One button (`dispatch_prod`, as in all rows below) | 107 KB | 46 KB |
+| And a list that arrives as plain text | 116 KB | 49 KB |
+| Or a list of a type of the contract | 143 KB | 61 KB |
+| That, a typed save and a text field in a form | 165 KB | 69 KB |
+| The example's form | 179 KB | 74 KB |
+
+An island that only reacts to clicks and typing should use `dispatch_bare`. It ignores requests without an error, so the form cannot use it. Reading JSON into types adds 11 KB with gzip, and the save uses most of that code again. Everything else in the form is the last 5 KB. Without the text about saving and loading, the items of the list, the marks on a wrong field or the list that comes with the page, the file was less than 1 KB smaller with gzip each time, so they stay.
+
+Two more ways are not used. `wasm-opt -Oz` saves 2% after compression and would be one more tool to install. Brotli at level 11 saves 15%, but the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip. Another tool could compress the file during the build, but `veinlet.Asset` cannot send such a file yet.
+
 ### Under load
 
 ```sh
