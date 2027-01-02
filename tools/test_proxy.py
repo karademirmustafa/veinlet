@@ -78,12 +78,13 @@ def main():
             response = begin(trust, "GET", "/cities", **{"Accept-Encoding": encoding})
             text = zlib.decompressobj(31).decompress if encoding == "gzip" else bytes
             first = b""
-            while b"<h1>Cities</h1>" not in first:  # Fails after 10 s if the proxy holds it back.
+            while b"<h1>Cities</h1>" not in first:
                 part = response.read1()
                 expect("page goes on", part != b"", True)
                 first += text(part)
         finally:
             compose("unpause", "api")
+        # A proxy that holds the first part back gets a page without the list, because the service gives up after 2 s.
         expect("rest", text(response.read()).endswith(b"<li>Ankara: 21</li></ul></main></body></html>"), True)
     print("Both services work behind one https address")
 
