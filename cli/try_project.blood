@@ -1,0 +1,184 @@
+/// Starts a project as a user does, with the `veinlet` package as it is now, and uses every command on it.
+/// Needs Chrome. Run it in cli/: blood run veinlet.cli.trials.main -- project
+namespace veinlet.cli
+
+/// Runs a program to its end. Its output goes to ours, and what it writes to stderr is also returned.
+fn run_tool(folder: str, program: str, args: Vec<str>, own: Vec<(str, str)>) -> std.sys.Output needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.cwd = folder.clone()
+    command.env = environment(own)
+    command.stdout = .Inherit
+    command.stderr = .Capture
+    command.timeout_ns = 300_000_000_000
+    let done = std.sys.Process.run_status(command)?
+    std.sys.Stdio.eprintln(done.stderr)
+    done
+}
+
+fn ended_with(done: std.sys.Output, code: i32, why: str) -> bool { done.status == .Code { code: code.to_u8() } && done.stderr.contains(why) }
+
+/// A Git repository with the package as it is now, so that unmerged changes are tested too.
+fn publish(folder: str) needs { std.sys.Fs, std.sys.Process } fails { Refused, std.sys.IoError } {
+    for entry in std.fs_ops.walk_dir("../veinlet")? {
+        if entry.is_dir { continue }
+        let copy = std.path.join(folder, entry.path["../".len()..].clone())
+        std.sys.Fs.make_dir_all(std.path.parent(copy) ?? folder)?
+        std.sys.Fs.write(copy, std.sys.Fs.read(entry.path)?)?
+    }
+    for words in ["init -q -b main", "add -A", "-c user.name=test -c user.email=test@localhost commit -qm test"] {
+        let command = std.sys.command("git")
+        command.args = words.split(" ")
+        command.cwd = folder.clone()
+        let _ = std.sys.Process.run(command) catch { std.sys.Nonzero { output } => fail Refused { reason: "git $words: ${output.stderr}" }, _ => ?, }
+    }
+}
+
+/// The first of three free ports in a row.
+fn free_ports() -> u16 needs { std.sys.Net } fails { Refused, std.sys.IoError } {
+    while true {
+        let port = free_port()?
+        if port < 65_000 && !answers(port + 1) && !answers(port + 2) { return port }
+    }
+    0
+}
+
+fn page_of(port: u16, path: str) -> str needs { std.sys.Net, std.tasks.Tasks } { std.text.from_utf8_lossy(ask(port, "GET", path, "").body.view_of()) }
+
+fn count(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+/// The names in the sample list, in order.
+fn names(port: u16) -> str needs { std.sys.Net, std.tasks.Tasks } {
+    let list = std.json.Value.parse(page_of(port, "/v1/items")) ?? .Null
+    std.text.join([text_at(list.at(i) ?? .Null, "name") for i in 0..list.len() if list.is_array()], " ")
+}
+
+fn expect_backend(port: u16, url: str) needs { std.sys.Net, std.tasks.Tasks } fails { Refused } {
+    let head = ask(port, "GET", "/", "").head
+    // A browser obeys each policy, so a second one could forbid what this one allows.
+    expect("$url is in the only policy", count(head.text().lower(), "content-security-policy") == 1 && head.text().contains("connect-src 'self' $url;"))?
+}
+
+fn try_project(folder: str, tool: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    let (source, project) = ("$folder/source", "$folder/project")
+    publish(source)?
+    let local = ("BLOOD_PKG_ALLOW_LOCAL", "1")
+    let new: Vec<str> = ["new", "project", "--modules", "file://$source"]
+    expect("a new project passes its checks", ended_with(run_tool(folder, tool, new, [local.clone()])?, 0, "Ready."))?
+    expect("an existing directory is refused", ended_with(run_tool(folder, tool, new, [local.clone()])?, 1, "exists already"))?
+    let lost = run_tool(folder, tool, ["new", "lost", "--modules", "file://$source"], [local.clone(), ("PATH", "")])?
+    expect("a missing compiler leaves nothing behind", ended_with(lost, 1, "") && !std.sys.Fs.exists("$folder/lost")?)?
+    try_refusals(project, tool)?
+    try_server(project)?
+    try_add(project, tool)?
+    try_project_loop(project, tool)?
+}
+
+/// `veinlet check` fails when the pages show something else, and on a build server also when there is no Chrome.
+fn try_refusals(project: str, tool: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Refused, std.sys.IoError, std.Malformed } {
+    let steps = "$project/browser.txt"
+    let good = std.sys.Fs.read_text(steps)?
+    std.sys.write_text(steps, "open /\nsee Milk\n")?
+    let missing = run_tool(project, tool, ["check"], [])?
+    expect("a text that is not there fails", ended_with(missing, 1, "browser.txt:2: see Milk:") && missing.stderr.contains("\nTea\n"))?
+    std.sys.write_text(steps, "open /\nopen /nowhere\n")?
+    expect("a page that is not there fails", ended_with(run_tool(project, tool, ["check"], [])?, 1, "browser.txt:2: the server does not answer /nowhere with 200"))?
+    std.sys.write_text(steps, good)?
+    for (ci, code) in [("", 0i32), ("true", 1)] {
+        expect("without Chrome and with CI=$ci, check ends with $code", ended_with(run_tool(project, tool, ["check"], [("CHROME", "missing"), ("CI", ci.clone())])?, code, "Chrome was not found"))?
+    }
+}
+
+fn try_server(project: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    let port = free_port()?
+    let refused = run_tool(project, "$project/target/server", [], [("PORT", "$port"), ("API_URL", "http://api.example,")])?
+    expect("an address that the policy would drop is refused", refused.status != .Code { code: 0 } && !refused.timed_out)?
+    let server = run_server(project, "target/server", [("PORT", "$port"), ("API_URL", "http://localhost:8081/")], .Inherit)?
+    defer { server.stop() }
+    expect("the server answers", server.answers(port))?
+    expect_backend(port, "http://localhost:8081")?
+    let page = page_of(port, "/")
+    let island = (page.split("data-bw-src=\"").get(1) ?? "").split("\"")[0].clone()
+    // With other attributes the browser would download the file twice.
+    expect("the page asks early for its one island", count(page, "data-bw-src=") == 1 && count(page, "rel=\"preload\"") == 1 && page.contains("<link rel=\"preload\" href=\"$island\" as=\"fetch\" crossorigin>"))?
+    expect("the island is there", ask(port, "GET", island, "").status == 200)?
+    let kept = ask(port, "GET", "/kept", "")
+    expect("the kept page is there", kept.status == 200)?
+    // The page shows the second in which it was rendered.
+    std.tasks.sleep(std.time.millis(1100)) catch { std.tasks.Cancelled {} => return }
+    expect("everyone gets the same copy", std.bytes.eq(ask(port, "GET", "/kept", "").body.view_of(), kept.body.view_of()))?
+    ends_cleanly(mut server.child)?
+}
+
+/// Adds pages, one of them partly by hand, and the project still passes its own checks.
+fn try_add(project: str, tool: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    change("$project/site/main.blood", "\"/kept\" => kept(),", "\"/kept\" => {\n                kept()\n            },")?
+    change("$project/site/layout.blood", "\"Kept\"),\n", "\"Kept\"),\n        (\"/match\", \"This & that\"),\n")?
+    for name in ["opening-hours", "items", "tests", "match", "cities/{name}"] { expect("$name is added", ended_with(run_tool(project, tool, ["add", name.clone()], [])?, 0, ""))? }
+    expect("the project with new pages passes its checks", ended_with(run_tool(project, tool, ["check"], [])?, 0, "All checks passed"))?
+    let port = free_port()?
+    let server = run_server(project, "target/server", [("PORT", "$port")], .Inherit)?
+    defer { server.stop() }
+    expect("the server answers", server.answers(port))?
+    let home = page_of(port, "/")
+    for (path, title, link) in [("/opening-hours", "Opening hours", "Opening hours"), ("/items", "Items", "Items"), ("/tests", "Tests", "Tests"), ("/match", "Match", "This &amp; that"), ("/kept", "Kept", "Kept"), ("/", "Home", "Home")] {
+        let page = page_of(port, path)
+        expect("$path has its heading, its link and the last line", page.contains("<h1>$title</h1>") && page.contains("href=\"$path\" aria-current=\"page\">$link</a>") && page.contains("<footer>"))?
+        expect("the first page links to $path", path == "/" || home.contains("href=\"$path\">$link</a>"))?
+    }
+    for (name, status, title) in [("example", 200u16, "example"), ("%65xample", 200, "example"), ("nobody", 404, "Not found"), ("%3Cb%3E%ff", 404, "Not found")] {
+        expect("record $name", ask(port, "GET", "/cities/$name", "").status == status && page_of(port, "/cities/$name").contains("<h1>$title</h1>"))?
+    }
+    ends_cleanly(mut server.child)?
+}
+
+/// The page follows a save, and the program ends with its server.
+fn try_project_loop(project: str, tool: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    expect("a port out of range is refused", ended_with(run_tool(project, tool, ["dev", "--port", "65534"], [])?, 1, "--port must be a number from 1 to 65533"))?
+    let optimized = std.sys.Fs.read("$project/target/page.wasm")?
+    let port = free_ports()?
+    let api = port + 1
+    {
+        let dev = Loop.start(project, tool, ["dev", "--port", "$port"])?
+        defer { dev.stop() }
+        dev.wait("page: tested and running")?
+        expect("the page has the reload script", page_of(port, "/").contains("/__dev/reload.js"))?
+        expect_backend(port, "http://localhost:$api")?
+        let sample = "$project/sample_api.json"
+        let good = std.sys.Fs.read_text(sample)?
+        change(sample, "Coffee", "Milk")?
+        let items = ask(api, "GET", "/v1/items", "")
+        expect("other origins may ask the sample", items.status == 200 && items.head.get("Access-Control-Allow-Origin") == .Some("*") && names(api) == "Tea Milk")?
+        expect("a path without a sample is missing", ask(api, "GET", "/v1/other", "").status == 404)?
+        let question = with_timeout(std.time.seconds(5)) { ask_patiently(api, "OPTIONS /v1/items", "Access-Control-Request-Method: POST\r\nAccess-Control-Request-Headers: content-type\r\n", "")?.head } catch { std.tasks.Timeout {} => fail Refused { reason: "the sample does not answer" }, _ => ?, }
+        expect("a browser may save", question.status() == 204 && question.get("Access-Control-Allow-Origin") == .Some("*") && question.get("Access-Control-Allow-Methods") == .Some("GET, POST") && question.get("Access-Control-Allow-Headers") == .Some("content-type"))?
+        let saved = ask(api, "POST", "/v1/items", "{\"name\": \"Juice\"}")
+        let record = std.json.Value.parse_bytes(saved.body.view_of()) ?? .Null
+        expect("the sample saves", saved.status == 201 && (record.get("id") ?? .Null).as_u64() == .Some(3) && text_at(record, "name") == "Juice" && record.len() == 2 && names(api) == "Tea Milk Juice")?
+        std.sys.write_text(sample, "null")?
+        expect("a wrong sample is an error", ask(api, "GET", "/v1/items", "").status == 500)?
+        std.sys.write_text(sample, good)?
+        change("$project/site/main.blood", "v.text(\"Home\")", "v.text(\"Changed\")")?
+        dev.wait("page: tested and running")?
+        expect("the page has the change", page_of(port, "/").contains("<h1>Changed</h1>"))?
+        expect("the optimized file is kept", std.sys.Fs.read("$project/target/page.wasm")? == optimized)?
+        ends_cleanly(mut dev.child)?
+    }
+    expect_closed([port, api, port + 2])?
+    {
+        let dev = Loop.start(project, tool, ["dev", "--port", "$port", "--api", "http://api.test"])?
+        defer { dev.stop() }
+        dev.wait("page: tested and running")?
+        expect_backend(port, "http://api.test")?
+        expect_closed([api])?
+        ends_cleanly(mut dev.child)?
+    }
+    let backend = bind(api)?
+    defer { std.sys.Net.close_quiet(move backend) }
+    let dev = Loop.start(project, tool, ["dev", "--port", "$port"])?
+    defer { dev.stop() }
+    dev.wait("The page asks the program at http://localhost:$api")?
+    dev.wait("page: tested and running")?
+    expect_backend(port, "http://localhost:$api")?
+    ends_cleanly(mut dev.child)?
+}

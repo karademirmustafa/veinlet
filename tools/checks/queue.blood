@@ -1,0 +1,106 @@
+/// Keeps 27 engineering issues open, filled from tools/backlog.json.
+namespace veinlet.checks
+
+const ISSUES: str = "repos/karademirmustafa/veinlet/issues"
+const WANTED: u64 = 27
+/// With fewer unused tasks than this, it asks for new ones.
+const LOW: u64 = 8
+
+struct Task { key: str, title: str, outcome: str }
+
+fn read_tasks(root: str) -> Vec<Task> needs { std.sys.Fs } fails { Refused, std.sys.IoError, std.Malformed } {
+    let rows = read_json(std.path.join(root, "tools/backlog.json"))?
+    [Task { key: cell(row, 0), title: cell(row, 1), outcome: cell(row, 2) } for row in entries(rows)]
+}
+
+fn cell(row: std.json.Value, i: u64) -> str { (row.at(i) ?? .Null).as_str() ?? "" }
+
+/// `VL-` and digits at the start of the text.
+fn key_of(text: str) -> Option<str> {
+    if !text.starts_with("VL-") { return .None }
+    let end = 3u64
+    while end < text.len() && std.text.is_ascii_digit(text.byte(end)) { end += 1 }
+    if end == 3 { .None } else { .Some(text[0..end].clone()) }
+}
+
+fn task_problems(tasks: Vec<Task>) -> Vec<str> {
+    let (problems, keys): (Vec<str>, Vec<str>) = ([], [])
+    for task in tasks {
+        if (key_of(task.key) ?? "") != task.key || task.key.len() != 6 || task.title.trim().is_empty() || task.outcome.trim().is_empty() { problems.push("tools/backlog.json: ${task.key} needs a key such as VL-001, a title and an outcome") }
+        if keys.contains(task.key) { problems.push("tools/backlog.json: ${task.key} is there twice") }
+        keys.push(task.key.clone())
+    }
+    if tasks.len() < WANTED { problems.push("tools/backlog.json needs $WANTED tasks or more") }
+    problems
+}
+
+struct Plan { open: u64, add: Vec<Task>, free: u64 }
+
+fn plan(tasks: Vec<Task>, items: Vec<std.json.Value>) -> Plan {
+    let (open, used): (u64, Vec<str>) = (0, [])
+    for item in items {
+        // GitHub lists pull requests as issues.
+        if !member(item, ["pull_request"]).is_null() { continue }
+        if text_at(item, "state") == .Some("open") { open += 1 }
+        // Anyone can open an issue, so only ours can use up a task.
+        let ours = text_at(member(item, ["user"]), "login") == .Some("github-actions[bot]") || match text_at(item, "author_association") ?? "" { "OWNER" | "MEMBER" | "COLLABORATOR" => true, _ => false }
+        if !ours { continue }
+        let title = text_at(item, "title") ?? ""
+        if title.starts_with("[") { if key_of(title[1..]) is .Some(key) { if title.starts_with("[$key]") { used.push(key) } } }
+        let marks = "$title\n${text_at(item, "body") ?? ""}".split("<!-- queue:")
+        for i in 1..marks.len() { if key_of(marks[i]) is .Some(key) { if marks[i].starts_with("$key -->") { used.push(key) } } }
+    }
+    let free = tasks.filter { task => !used.contains(task.key) }
+    let missing = if open < WANTED { WANTED - open } else { 0 }
+    Plan { open, add: free.slice(0, std.num.min(missing, free.len())), free: free.len() }
+}
+
+fn issue_body(task: Task) -> str {
+    let guide = "https://github.com/karademirmustafa/veinlet/blob/main"
+    "<!-- queue:${task.key} -->\n## Outcome\n\n${task.outcome}\n\n## Acceptance\n\n- [ ] The outcome is shown by a test, a measurement or a recorded decision.\n- [ ] Existing functionality in Blood and blood-web was checked first.\n- [ ] The documentation matches the result.\n\nKeep the change to this outcome. Start with [AGENTS.md]($guide/AGENTS.md) and [CONTRIBUTING.md]($guide/CONTRIBUTING.md)."
+}
+
+/// A wrong answer must not look like an empty list, because then everything would be opened again.
+fn issues(answer: std.json.Value) -> Vec<std.json.Value> fails { Refused } {
+    let items = entries(answer)
+    let complete = items.all { item => text_at(item, "state") is .Some(_) && text_at(item, "title") is .Some(_) && text_at(item, "author_association") is .Some(_) && text_at(member(item, ["user"]), "login") is .Some(_) }
+    if !answer.is_array() || !complete { fail Refused { reason: "GitHub did not answer with a list of issues" } }
+    items
+}
+
+fn github(args: Vec<str>) -> std.json.Value needs { std.sys.Process } fails { Refused, std.sys.IoError } {
+    let command = std.sys.command("gh")
+    command.args = ["api"]
+    command.args.append_cloned(args)
+    command.stdout = .Capture
+    command.stderr = .Capture
+    let done = std.sys.Process.run(command) catch { std.sys.Nonzero { output } => fail Refused { reason: "GitHub request failed: ${output.stderr.trim()}\nCheck the open issues before retrying." }, _ => ?, }
+    std.json.Value.parse(done.stdout) catch { _ => fail Refused { reason: "GitHub did not answer with JSON" } }
+}
+
+fn fill_queue(tasks: Vec<Task>, apply: bool) needs { std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    let problems = task_problems(tasks)
+    if !problems.is_empty() { fail Refused { reason: std.text.join(problems, "\n") } }
+    let items: Vec<std.json.Value> = []
+    let page = 1u64
+    while true {
+        let batch = issues(github(["$ISSUES?state=all&sort=created&direction=asc&per_page=100&page=$page"])?)?
+        let last = batch.len() < 100
+        items.append_move(batch)
+        if last { break }
+        page += 1
+    }
+    // Planned once, because later lists can lag behind writes.
+    let Plan { open, add, free } = plan(tasks, items)
+    say("Open $open/$WANTED, unused tasks $free, to add ${add.len()}")
+    for task in add {
+        if apply {
+            let _ = github([ISSUES, "-f", "title=[${task.key}] ${task.title}", "-f", "body=${issue_body(task)}"])?
+            // GitHub limits how fast content may be created.
+            std.tasks.sleep(std.time.millis(3000)) catch { std.tasks.Cancelled {} => return }
+        }
+        say("${if apply { "Added" } else { "Would add" }} ${task.key} ${task.title}")
+    }
+    if free - add.len() < LOW { say("::warning::Add real tasks to tools/backlog.json.") }
+    if open + add.len() < WANTED { fail Refused { reason: "The backlog has too few tasks" } }
+}

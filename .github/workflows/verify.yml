@@ -21,18 +21,22 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: python3 tools/toolchain.py --self-test
-      - run: python3 tools/toolchain.py install .blood-toolchain
+      - run: sh tools/install-blood.sh .blood-toolchain
       - if: runner.os == 'macOS'
         run: brew install --quiet llvm lld
-      - name: Test the command line tool
+      - name: Test the command line tool and the checks
         run: |
-          .blood-toolchain/blood run tools/embed.blood -- --check
-          cd cli
-          for step in check lint test; do ../.blood-toolchain/blood $step; done
+          export PATH="$PWD/.blood-toolchain:$PATH"
+          blood run tools/embed.blood -- --check
+          for package in cli tools/checks; do
+            for step in check lint test; do (cd $package && blood $step); done
+          done
       - run: python3 tools/verify.py .blood-toolchain/blood
-      - run: python3 tools/test_dev.py .blood-toolchain/blood
-      - run: python3 tools/test_skill.py .blood-toolchain/blood
+      - name: Try the command line tool on the example and on a new project
+        run: |
+          export PATH="$PWD/.blood-toolchain:$PATH"
+          cd cli
+          for trial in dev project; do blood run veinlet.cli.trials.main -- $trial; done
       - run: python3 tools/test_backends.py .blood-toolchain/blood
       - run: python3 tools/test_update.py .blood-toolchain/blood
       - if: runner.os == 'Linux'
@@ -80,7 +84,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: python3 tools/toolchain.py install .blood-toolchain
+      - run: sh tools/install-blood.sh .blood-toolchain
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends brotli lld
       - name: Create a project with the package of this change
         run: |
@@ -115,7 +119,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - run: python3 tools/toolchain.py install .blood-toolchain
+      - run: sh tools/install-blood.sh .blood-toolchain
       - run: .blood-toolchain/blood run static_site.main
       - run: docker build --target site -t site .
       - run: docker run -d -p 8080:8080 site

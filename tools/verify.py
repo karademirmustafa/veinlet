@@ -54,12 +54,6 @@ def free_port():
         return probe.getsockname()[1]
 
 
-def build_tool(compiler, folder):
-    """Our command line tool, and the variables with which it finds the compiler."""
-    subprocess.run([compiler, "build", "veinlet.cli.main", "-o", f"{folder}/veinlet"], cwd=ROOT / "cli", check=True, stdout=sys.stderr, timeout=300)
-    return f"{folder}/veinlet", {**os.environ, "PATH": f"{Path(compiler).parent}{os.pathsep}{os.environ['PATH']}"}
-
-
 def start(binary, port, folder=None, stderr=None, **env):
     server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(port), **env}, stderr=stderr)
     deadline = time.monotonic() + 5

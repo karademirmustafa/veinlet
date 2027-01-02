@@ -19,10 +19,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 tools/check.py --self-test
-      - run: python3 tools/backlog.py --self-test
-      - run: python3 tools/test_docs.py
+      - run: sh tools/install-blood.sh .blood-toolchain
+      - name: Check the checks, the agent files, the task list and the documentation
+        working-directory: tools/checks
+        run: for step in check lint test "run -- files"; do ../../.blood-toolchain/blood $step; done
       - name: Check new messages
+        working-directory: tools/checks
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -30,9 +32,10 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           set -eo pipefail
-          printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | python3 tools/check.py --clean | python3 tools/check.py --message
+          checks() { ../../.blood-toolchain/blood run -- "$1"; }
+          printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | checks clean | checks message
           if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}"; then
-            git log --format=%B "$BASE..$HEAD_SHA" | python3 tools/check.py --message
+            git log --format=%B "$BASE..$HEAD_SHA" | checks message
           else
-            git log -1 --format=%B "$HEAD_SHA" | python3 tools/check.py --message
+            git log -1 --format=%B "$HEAD_SHA" | checks message
           fi

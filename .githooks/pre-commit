@@ -2,6 +2,8 @@
 # Fast checks only. CI runs the product tests.
 set -e
 git diff --cached --check
-python3 tools/check.py --self-test
-python3 tools/backlog.py --self-test
-python3 tools/test_docs.py
+blood="$PWD/.blood-toolchain/blood"
+# Another worktree can use the compiler of the main one.
+[ -x "$blood" ] || blood="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/.blood-toolchain/blood"
+[ -x "$blood" ] || { echo "Install the compiler first: sh tools/install-blood.sh .blood-toolchain" >&2; exit 1; }
+cd tools/checks && "$blood" run -- files

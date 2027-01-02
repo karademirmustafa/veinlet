@@ -10,12 +10,12 @@ Python 3.9 or newer, no packages to install. Run from the repository root:
 
 ```sh
 git config core.hooksPath .githooks   # once per clone: check every commit
-python3 tools/toolchain.py install .blood-toolchain   # once: the pinned compiler
+sh tools/install-blood.sh .blood-toolchain   # once: the pinned compiler
 python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real requests
 .blood-toolchain/blood run tools/embed.blood          # after a change to the template: copies it into cli/
 (cd cli && ../.blood-toolchain/blood test)            # after a change to cli/, with `check` and `lint`
-python3 tools/test_dev.py .blood-toolchain/blood      # after a change to cli/, needs Chrome
-python3 tools/test_skill.py .blood-toolchain/blood    # after a change to cli/, skills/ or veinlet, needs Chrome
+(cd cli && PATH=$PWD/../.blood-toolchain:$PATH blood run veinlet.cli.trials.main -- dev)     # after a change to cli/, needs Chrome
+(cd cli && PATH=$PWD/../.blood-toolchain:$PATH blood run veinlet.cli.trials.main -- project) # after a change to cli/, skills/ or veinlet, needs Chrome
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
 python3 tools/test_backends.py .blood-toolchain/blood # after a change to another backend in examples/, the contract or the pages
 python3 tools/test_update.py .blood-toolchain/blood   # after a change to how the page service starts, stops or answers
@@ -27,10 +27,9 @@ python3 tools/picture.py .blood-toolchain/blood       # after a change to the lo
 python3 tools/measure_own.py .blood-toolchain/blood   # after a change to how a visitor's own page is sent, needs Chrome
 python3 tools/measure_upload.py .blood-toolchain/blood # after a change to how files are received, Linux only
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
-python3 tools/check.py --self-test                    # after a change to agent files
-python3 tools/backlog.py --self-test                    # after a change to the task list
-python3 tools/test_docs.py                            # after a change to documentation, or to a script it names
-git log --format=%B origin/main..HEAD | python3 tools/check.py --message
+(cd tools/checks && ../../.blood-toolchain/blood run -- files) # after a change to agent files, documentation or the task list
+(cd tools/checks && ../../.blood-toolchain/blood test) # after a change to tools/checks or tools/install-blood.sh, with `check` and `lint`
+git log --format=%B origin/main..HEAD | (cd tools/checks && ../../.blood-toolchain/blood run -- message)
 ```
 
 The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
