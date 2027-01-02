@@ -7,11 +7,17 @@ priv const CITY: u32 = 4
 priv const RENEW_DIRECTORY: u32 = 5
 priv const RENEW_CITY: u32 = 6
 priv const PLAIN_FORM: u32 = 7
+priv const SITEMAP: u32 = 8
+priv const ROBOTS: u32 = 9
 
-pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App needs { std.sys.Fs } {
+priv const SITEMAP_PATH: str = "/sitemap.xml"
+
+pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>, public_url: str): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/assets/{name}", ASSET)?
         b.add(.Get, "/healthz", HEALTH)?
+        b.add(.Get, "/robots.txt", ROBOTS)?
+        b.add_with_plan(.Get, SITEMAP_PATH, SITEMAP, .Worker {})?
         b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
@@ -21,10 +27,11 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
 
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(r) {
-            return if r.status == 404 { problem_page(404, "Page not found", "There is no page at this address.") } else { r }
+            return if r.status == 404 { no_page() } else { r }
         }
         match req.route_id {
             ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? other_version(store, req) ?? gone(),
+            ROBOTS => robots(public_url),
             _ => http.Response.text(200, "ok"),
         }
     }
@@ -69,14 +76,15 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let api_url = without_slash(std.os.env("API_URL") ?? "http://localhost:8081")
         // In containers, "localhost" means another machine to this server than to the browser.
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
+        let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
         let store = open_store(wasm)?
         // The API's address comes from this service's own settings, never from a visitor.
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
-            let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone() }
-            provide { Site(wasm, store), AddressPages(links) } {
+            let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone(), public_url: public_url.clone() }
+            provide { Site(wasm, store, public_url), AddressPages(links) } {
                 let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }
