@@ -8,13 +8,13 @@ Result on 2027-01-02 on a 4-core Linux x86_64 container with Chrome 159, median 
 |---|---|---|---|
 | Vite 8.4.6 with React | 0.03 s (0.02 to 0.05) | Syntax only | Yes |
 | Next.js 16.5.3 | 0.02 s (0.02 to 0.03) | Syntax only | Yes |
-| Veinlet, Blood 0.0.30 | 0.75 s (0.73 to 0.82) | Types by then. The tests of the contract, the page and the `veinlet` package end about 0.2 s later. | Yes |
+| Veinlet, Blood 0.0.30 | 0.75 s (0.73 to 0.82) | Types by then. The tests of the contract, the page and the `veinlet` package end about 0.3 s later. | Yes |
 
 Vite and Next.js are about 25 to 40 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.4 s in the Vite project (`npx tsc --noEmit -p tsconfig.app.json`, TypeScript 7.1) and 1.4 s in the Next.js project (`npx tsc --noEmit`, TypeScript 5.9), when someone or something runs it. The first time takes 0.5 s longer.
 
-`dev.py` shows a page as soon as it is built, and says on the page when a test fails afterwards. An agent waits for the line `tested and running` instead. For trying out colors and distances by eye, it is still slow. Most of the time goes to the build of the page service. Its start takes 6 ms, because `watch.py` sets `VEINLET_DEV` and `veinlet.Asset` then does not compress the large WebAssembly file of a development build. With compression the start took 0.22 s, and the page was ready after 0.91 s (0.88 to 1.04) in the same hour.
+`dev.py` shows a page as soon as it is built, and says on the page when a test fails afterwards. An agent waits for the line `tested and running` instead. For trying out colors and distances by eye, it is still slow. Most of the time goes to the builds: `dev.py` has the new page running 0.6 s after it sees the change. The start of the page service takes only 6 ms, because `watch.py` sets `VEINLET_DEV` and `veinlet.Asset` then does not compress the large WebAssembly file of a development build. With compression the start took 0.22 s, and the page was ready after 0.91 s (0.88 to 1.04) in the same hour.
 
-A small project shows a change sooner. In a new one from `new.sh`, the server had a changed button 0.65 s after the save, without the time of the browser (median of 10 saves, 0.63 to 1.33 s).
+A small project shows a change sooner. In a new one from `new.sh`, the server had a changed button 0.65 s after the save, without the time of the browser (median of 10 saves, 0.63 to 1.33 s). That was before `VEINLET_DEV`.
 
 ## Repeat it
 
