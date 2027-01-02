@@ -107,8 +107,12 @@ priv fn receive_saved(mut s: State, move reply: web.Mutation.Reply) -> bool {
         }
     })  ?? { return false }
     s.lost = match s.save.error() {
-        .Some(.Domain(_, _)) | .None => false,
-        .Some(_) => true,
+        .None => false,
+        .Some(e) => match e.status() {
+            // A refusal says nothing about the try before it.
+            .Some(code) if code >= 400 && code < 500 => lost,
+            _ => true,
+        },
     }
     saved
 }
@@ -272,6 +276,22 @@ test "an address whose answer was lost is saved, but the same one as a new entry
     submit(mut t)
     reply(mut t, 409, "\"Duplicate\"")
     assert t.render_html().contains("This address is already saved.")
+}
+
+test "a refusal is not a lost answer, and does not settle one" {
+    let t = loaded()?
+    submit(mut t)
+    reply(mut t, 429, "")
+    t.send(.Save)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("This address is already saved.")
+    t.send(.Save)
+    reply(mut t, 502, "")
+    t.send(.Save)
+    reply(mut t, 429, "")
+    t.send(.Save)
+    reply(mut t, 409, "\"Duplicate\"")
+    assert t.render_html().contains("Saved 1 Main St, Ankara.")
 }
 
 test "a lost answer says nothing about another address" {
