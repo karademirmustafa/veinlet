@@ -5,6 +5,11 @@ cd "$(dirname "$0")"
 blood=${BLOOD:-blood}
 port=${CHECK_PORT:-18080}
 
+# Another server on the port could answer in place of the new one.
+if curl -s -o /dev/null --noproxy 127.0.0.1 "http://127.0.0.1:$port/"; then
+    echo "Port $port is in use. CHECK_PORT can name another." >&2
+    exit 1
+fi
 [ -e package.lock ] || "$blood" pkg lock
 "$blood" check
 "$blood" lint
@@ -19,7 +24,7 @@ finish() {
     status=$?
     kill $server 2> /dev/null || status=1
     [ $status -eq 0 ] && echo "All checks passed" && exit
-    echo "The server does not answer as built. If port $port is in use, CHECK_PORT can name another." >&2
+    echo "The server does not answer as built." >&2
     exit 1
 }
 trap finish EXIT
@@ -27,5 +32,5 @@ trap 'exit 1' INT TERM
 get() { curl -fsS --noproxy 127.0.0.1 --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:$port$1"; }
 home=$(get /)
 get /kept > /dev/null
-# The browser gets the file that was built, not one of another server on this port.
+# The page names the file, and the browser gets what was built.
 get "$(echo "$home" | grep -o '/assets/page\.[0-9a-f]*\.wasm' | head -n 1)" | cmp - target/page.wasm

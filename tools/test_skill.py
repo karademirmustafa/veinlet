@@ -57,9 +57,9 @@ def main(compiler):
             expect("kept page", kept[0], 200)
             time.sleep(1.1)  # The page shows the second in which it was rendered.
             expect("same copy", request(port, "GET", "/kept")[2], kept[2])
-            # Our own server answers, but it is not the one that the script starts.
-            busy = subprocess.run(["sh", project / "check.sh"], env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "CHECK_PORT": str(port)})
-            expect("check on a port in use", busy.returncode, 1)
+            busy = subprocess.run(["sh", project / "check.sh"], env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "CHECK_PORT": str(port)},
+                                  stderr=subprocess.PIPE, text=True)
+            expect("check on a port in use", (busy.returncode, busy.stderr), (1, f"Port {port} is in use. CHECK_PORT can name another.\n"))
             stop(server)
         finally:
             server.kill()
