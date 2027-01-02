@@ -1,0 +1,11 @@
+# What a visitor does with the site, in Chrome. `veinlet check` runs it with sample_api.json as the backend.
+# Change it along with your pages. `see` and `click` wait until the page has the text.
+# Also possible: `fill NAME TEXT` for a form field, and `script JS`, which waits until JS is true.
+open /
+see Tea
+# Somebody else adds an item, and the button shows it.
+post /v1/items {"name": "Lemonade"}
+click Load again
+see Lemonade
+open /kept
+see Rendered

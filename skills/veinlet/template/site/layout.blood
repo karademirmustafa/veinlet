@@ -1,7 +1,7 @@
 /// What every page shares: the navigation at the top and the last line.
 namespace site
 
-/// Path and name of each link. `add_page.py` puts each new page at the end.
+/// Path and name of each link. `veinlet add` puts each new page at the end.
 priv fn navigation() -> Vec<(str, str)> {
     [
         ("/", "Home"),
