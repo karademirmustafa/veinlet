@@ -22,11 +22,12 @@ if command -v brotli > /dev/null; then brotli -f target/page.wasm; else rm -f ta
 
 PORT=$port ./target/server &
 server=$!
+problem="The server does not answer as built."
 finish() {
     status=$?
     kill $server 2> /dev/null || status=1
     [ $status -eq 0 ] && echo "All checks passed" && exit
-    echo "The server does not answer as built." >&2
+    echo "$problem" >&2
     exit 1
 }
 trap finish EXIT
@@ -36,4 +37,5 @@ home=$(get /)
 get /kept > /dev/null
 # The page names the file, and the browser gets what was built.
 get "$(echo "$home" | grep -o '/assets/page\.[0-9a-f]*\.wasm' | head -n 1)" | cmp - target/page.wasm
+problem="browser_test.py failed. Its check() has to match the pages."
 python3 browser_test.py

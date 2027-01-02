@@ -15,7 +15,8 @@ import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from watch import Sample, healthy
+sys.dont_write_bytecode = True  # It would end up in the project's commits.
+from watch import Sample, healthy  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 NAMES = ["google-chrome", "chromium", "chromium-browser",
@@ -131,6 +132,7 @@ def main():
     # A read from a hung Chrome would never end.
     signal.signal(signal.SIGALRM, lambda *_: sys.exit("The browser test took over 60 seconds"))
     signal.alarm(60)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     running = [subprocess.Popen([ROOT / "target/server"], cwd=ROOT, stderr=subprocess.DEVNULL,
                                 env={**os.environ, "PORT": str(port), "API_URL": f"http://127.0.0.1:{api}"})]
     try:
