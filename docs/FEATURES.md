@@ -45,7 +45,7 @@ Needed by most sites. These come first.
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Missing | VL-127 |
 | File upload | Yes | Guide | Yes | blood-web in the browser; no server side | VL-109 |
-| Browser tests in a new project | Guide | Guide | Yes | Missing in the template | VL-110 |
+| Browser tests in a new project | Guide | Guide | Yes | Tested, part of the checks | |
 | Several languages | Guide | Yes | – | Missing | [#54](https://github.com/karademirmustafa/veinlet/issues/54) |
 
 ## Extra

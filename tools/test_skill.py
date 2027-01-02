@@ -123,6 +123,23 @@ def check_watch(project, compiler):
         expect_backend(port, f"http://localhost:{port + 1}")
 
 
+def check_browser_test(project):
+    """It fails when the island does not run, and on a build server also when there is no Chrome."""
+    expect("nothing for a commit", (project / "__pycache__").exists(), False)
+
+    def result(**env):
+        test = subprocess.run([sys.executable, "browser_test.py"], cwd=project, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env={**os.environ, **env})
+        return test.returncode, "'Tea' did not appear" in test.stderr, "Chrome was not found" in test.stderr
+
+    wasm = project / "target/page.wasm"
+    built = wasm.read_bytes()
+    wasm.write_bytes(built[:-1])
+    expect("browser test of a broken island", result(), (1, True, False))
+    wasm.write_bytes(built)
+    expect("browser test without Chrome", result(CHROME="missing", CI=""), (0, False, True))
+    expect("browser test without Chrome on a build server", result(CHROME="missing", CI="true"), (1, False, True))
+
+
 def check_add_page(project, compiler, port):
     """Adds pages, one of them partly by hand, and the project still passes its own checks."""
     def add(name):
@@ -188,13 +205,14 @@ def main(compiler):
         source, project = Path(temporary, "source"), Path(temporary, "project")
         publish(source)
         # The skill as an agent has it, except for where its template gets Veinlet.
-        skill = Path(shutil.copytree(SKILL, Path(temporary, "skill")))
+        skill = Path(shutil.copytree(SKILL, Path(temporary, "skill"), ignore=shutil.ignore_patterns("__pycache__")))
         manifest = skill / "template/site/package.blood"
         text = manifest.read_text()
         expect("veinlet sources", text.count("https://github.com/karademirmustafa/veinlet.git"), 1)
         manifest.write_text(text.replace("https://github.com/karademirmustafa/veinlet.git", source.as_uri()))
         port = free_port()
         run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=os.path.relpath(compiler, os.path.realpath(temporary)), CHECK_PORT=str(port))
+        check_browser_test(project)
         again = subprocess.run(["sh", skill / "new.sh", project], stderr=subprocess.DEVNULL)
         expect("existing directory", again.returncode, 2)
         lost = subprocess.run(["sh", skill / "new.sh", f"{project}2"], stderr=subprocess.DEVNULL, env={**os.environ, "BLOOD": "missing"})

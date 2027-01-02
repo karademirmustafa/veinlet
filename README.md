@@ -240,20 +240,20 @@ On a 4-core Linux container with Blood 0.0.30, an open page showed a change to t
 
 ## Start your own project
 
-With [Blood](https://github.com/anomalyco/blood) 0.0.30, Git, curl and `wasm-ld`:
+With [Blood](https://github.com/anomalyco/blood) 0.0.30, Git, curl, Python 3.9 or newer and `wasm-ld`:
 
 ```sh
 git clone --depth 1 https://github.com/karademirmustafa/veinlet.git
 sh veinlet/skills/veinlet/new.sh my-site
 ```
 
-`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it and requests its pages. Then, in `my-site`:
+`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it, requests its pages and uses them in Chrome, if there is one. Then, in `my-site`:
 
 ```sh
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route, its link in the navigation that all pages share, and a test. `python3 add_page.py 'cities/{name}'` adds a page for each of your records, which you list in its `cities_name_known`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route, its link in the navigation that all pages share, and a test. `python3 add_page.py 'cities/{name}'` adds a page for each of your records, which you list in its `cities_name_known`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. Its last part, `browser_test.py`, loads the items in Chrome and presses a button, which took 1.1 s in the same container. Change its `check` along with your pages. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ### Move a project to a newer Veinlet
 
@@ -273,7 +273,7 @@ sh check.sh
 rm -rf ../veinlet-new
 ```
 
-`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`.
+`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`. `browser_test.py` is new as well: change its `check` to what your pages show, and have Chrome where your own CI runs `check.sh`.
 
 Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
