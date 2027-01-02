@@ -149,7 +149,8 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let path = std.bytes.to_str(req.path()) catch { _ => return .Reply(http.Response.status(400)) }
         let status: u16 = 200
-        defer log_done("request", path, status, meta.start_ns)
+        let cause = ""
+        defer log_done("request", path, status, meta.start_ns, cause)
         let page = key(secret, path)
         if req.method() == .Post {
             if !may_renew(renew_key, req.bearer()) {
@@ -165,6 +166,7 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
         })
         known.with { k => known_update(k, page, v) }
         status = v.reply.status
+        if status >= 500 && !v.rendered { cause = "no copy to serve" }
         .Reply(move v.reply)
     }
 }
@@ -207,7 +209,7 @@ priv layer Lanes(first: http.WorkerPool, kept: http.WorkerPool, known: std.sync.
         let pool = if req.method() != .Post && known.with({ k => known_has(k, secret, req.path()) }) { kept.share() } else { first.share() }
         defer pool.release()
         let sent = provide { http.WorkerLane.FromPool(pool) } { http.WorkerLane.try_submit(reactor_id, conn, meta, move req, move body) }
-        if sent is .Err((_, refused)) { log_done("request", std.text.from_utf8_lossy(refused.path()), 503, meta.start_ns) }
+        if sent is .Err((_, refused)) { log_done("request", std.text.from_utf8_lossy(refused.path()), 503, meta.start_ns, "all workers are busy") }
         move sent
     }
     fn drain_into(reactor_id: u64, mut out: Vec<http.OffloadResult<http.Outcome>>) -> u64 {

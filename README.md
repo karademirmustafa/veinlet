@@ -71,7 +71,7 @@ Like a kept page, it depends on its path alone. Unlike one, it asks the backend 
 {"ts":"2027-01-02T02:11:55.33397323Z","level":"error","kind":"event","target":"veinlet","msg":"request","fields":{"path":"/directory","status":503,"ms":1}}
 ```
 
-A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time of a streamed page ends when its last part was sent or the visitor left. Requests that Blood refuses before it knows their path have no line. `log.Filter.By` can drop events by level or target.
+A line has the path without its query, and nothing else about the visitor. A status of 500 or more has the level `error`. The time ends when the answer is ready, or for a streamed page when its last part was sent or the visitor left. Veinlet adds a `cause` when it refuses a request because it is too busy, when a page has no copy to serve, and when a streamed page is cut off. Requests that Blood refuses itself have no line, such as a malformed one or one with a body that is too large. `log.Filter.By` can drop events by level or target.
 
 ## The example
 

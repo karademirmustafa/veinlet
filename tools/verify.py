@@ -276,26 +276,57 @@ def check_renewal(folder, api_port):
 
 
 def check_log(folder):
-    """Each request and each render has one line, without the query."""
-    port = free_port()
-    with open(folder / "log", "w+") as log:
-        page = start(folder / "page", port, stderr=log, API_URL=f"http://localhost:{free_port()}")
+    """Each request and each render has one line, without the query, and each failure a cause."""
+    port, api_port = free_port(), free_port()
+
+    def send(path):
+        visitor = socket.create_connection(("127.0.0.1", port), timeout=10)
+        visitor.sendall(f"GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n".encode())
+        return visitor
+
+    def lines(wanted, start="/"):
+        """At least `wanted` new lines of Veinlet for paths with this start, and the causes the example wrote."""
+        deadline, mine = time.monotonic() + 10, []
+        while len(mine) < wanted and time.monotonic() < deadline:
+            time.sleep(0.05)
+            log.seek(seen)
+            new = [json.loads(line) for line in log.read().splitlines()]
+            mine = [line for line in new if line.get("target") == "veinlet" and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
+        return ([(line["msg"], *(line["fields"].get(name) for name in ("path", "status", "cause"))) for line in mine],
+                [line["fields"]["path"] for line in new if "refused" in line["fields"].get("cause", "")], mine)
+
+    with open(folder / "log", "a+") as log:
+        page = start(folder / "page", port, stderr=log, API_URL=f"http://localhost:{api_port}", RENEW_KEY="key")
         try:
-            for path in ("/", "/directory?secret=1", "/directory", "/nope?secret=1"):
-                request(port, "GET", path)
-            stop(page)
+            seen = 0
+            for method, path in (("GET", "/"), ("HEAD", "/"), ("GET", "/directory?secret=1"), ("GET", "/directory"), ("POST", "/directory"), ("GET", "/nope?secret=1")):
+                request(port, method, path)
+            mine, causes, _ = lines(7)
+            expect("log", sorted(mine, key=str), [
+                ("render", "/directory", 503, None), ("request", "/", 200, None), ("request", "/", 200, None),
+                ("request", "/directory", 401, None), ("request", "/directory", 503, "no copy to serve"), ("request", "/directory", 503, None),
+                ("request", "/nope", 404, None)])
+            expect("causes from the example", causes, ["/", "/directory"])
+            expect("log without the query", "secret" in (folder / "log").read_text(), False)
+            with socket.create_server(("127.0.0.1", api_port), backlog=200):  # Accepts and never answers.
+                seen = (folder / "log").stat().st_size
+                request(port, "GET", "/")
+                left = send("/")
+                left.recv(1000)
+                left.close()
+                mine, _, (slow, _) = lines(2)
+                expect("log of a slow page", (mine[0], slow["fields"]["ms"] >= 450), (("request", "/", 200, None), True))
+                expect("log of a visitor who left", mine[1][:3] + (mine[1][3].startswith("cut off: "),), ("request", "/", 200, True))
+                # 8 streams load and 64 wait. 64 pages can wait for a worker.
+                for path, room, cause in (("/cities", 72, "too many pages wait for their data"), ("/directory/", 64, "all workers are busy")):
+                    seen = (folder / "log").stat().st_size
+                    visitors = [send(path if path == "/cities" else f"{path}{n}") for n in range(room + 8)]
+                    mine, _, _ = lines(8, path)
+                    expect(f"log of {path} when busy", {(line[0], *line[2:]) for line in mine}, {("request", 503, cause)})
+                    for visitor in visitors:
+                        visitor.close()
         finally:
             page.kill()
-        log.seek(0)
-        text = log.read()
-    lines = [json.loads(line) for line in text.splitlines()]
-    expect("log without the query", "secret" in text, False)
-    expect("log", sorted((line["msg"], line["fields"]["path"], line["fields"]["status"], line["level"]) for line in lines if line.get("target") == "veinlet"
-                          and line["fields"]["path"] != "/healthz"), [
-        ("render", "/directory", 503, "error"), ("request", "/", 200, "info"), ("request", "/directory", 503, "error"),
-        ("request", "/directory", 503, "error"), ("request", "/nope", 404, "info")])
-    expect("causes", [(line["fields"]["path"], "refused" in line["fields"]["cause"]) for line in lines if line["msg"] == "no list"],
-           [("/", True), ("/directory", True)])
 
 
 def check_directory(port, api, api_port, page):

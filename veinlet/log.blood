@@ -1,9 +1,12 @@
 /// One event for each request and each render of a kept page, for the `std.Log` of the application.
 namespace veinlet
 
-/// The path comes without its query. Nothing else about the visitor is in the event.
-priv fn log_done(event: str, path: str, status: u16, start_ns: u64) needs { std.Log, std.sys.Clock } {
+/// The path comes without its query. Nothing else about the visitor is in the event. `cause` is for what
+/// the application cannot know.
+priv fn log_done(event: str, path: str, status: u16, start_ns: u64, cause: str = "") needs { std.Log, std.sys.Clock } {
     let level: std.log.Level = if status >= 500 { .Error } else { .Info }
     let ms = std.sys.Clock.now().saturating_sub(start_ns) / 1_000_000
-    std.Log.log(level, "veinlet", event, [.Str("path", path), .Uint("status", status.to_u64()), .Uint("ms", ms)])
+    let fields: Vec<std.log.Field> = [.Str("path", path), .Uint("status", status.to_u64()), .Uint("ms", ms)]
+    if !cause.is_empty() { fields.push(.Str("cause", cause)) }
+    std.Log.log(level, "veinlet", event, fields[..])
 }

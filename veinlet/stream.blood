@@ -144,7 +144,7 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
                 // Blood sends only the head to a HEAD request, so there is nothing to load.
                 let taken: TakeOff = if req.method() == .Head { .Plain } else { flights.with { f => take_off(f, meta.request_id, path, start, streams, gzip, meta.start_ns) } }
                 if taken is .Full {
-                    log_done("request", path, 503, meta.start_ns)
+                    log_done("request", path, 503, meta.start_ns, "too many pages wait for their data")
                     return .Reply(http.Response.status(503).with_header("Retry-After", "1"))
                 }
                 if req.method() == .Head { log_done("request", path, start.head.status, meta.start_ns) }
@@ -165,7 +165,9 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
         flights.with { f => next_part(f, flight.raw(), mut out) }
     }
 
-    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
-        if streams > 0 && flights.with({ f => land(f, meta.request_id) }) is .Some(f) { log_done("request", f.path, f.status, f.start_ns) }
+    fn on_close(meta: http.RequestMeta, reason: http.StreamCloseReason) {
+        if streams > 0 && flights.with({ f => land(f, meta.request_id) }) is .Some(f) {
+            log_done("request", f.path, f.status, f.start_ns, if reason == .Closed { "" } else { "cut off: ${reason}" })
+        }
     }
 }
