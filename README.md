@@ -273,6 +273,16 @@ At 2,000 per second every `/` had its list. As fast as possible, 27% had it (24 
 
 The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
 
+On a small server, one core and 128 MB, a kept page is answered as often as above, the file a fifth less often, and `/` a third as often, because its data is loaded on other threads. `load.py` takes the megabytes as its last argument and then runs the page service in a container (Linux with Docker). Everything else runs on the other three cores, with oha 1.9.0:
+
+| Answer | Requests per second | 99% answered within, at 2,000 per second |
+|---|---|---|
+| `/` with 100 addresses | 6,100 (6,000 to 6,100) | 5.66 ms (2.42 to 7.17) |
+| `/directory`, kept | 49,200 (48,800 to 49,200) | 0.47 ms (0.42 to 0.51) |
+| The WebAssembly file | 24,200 (23,200 to 24,800) | 0.46 ms (0.45 to 0.49) |
+
+16 MB is the smallest setting that works well. Without an API, and with 1,000 visitors connected at once, `/` was answered 8,000 times per second with 16, 32 and 64 MB, but only 900 times with 8 MB. Add the size of your kept pages, up to `max_pages` of them.
+
 ## Known gaps
 
 - Without [`ASSET_STORE`](#update-a-page), a browser can ask a copy of the new version for the WebAssembly file of the old one during an update. It gets a 404, never the wrong file, and the form does not start until the page is reloaded.

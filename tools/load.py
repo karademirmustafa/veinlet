@@ -1,4 +1,7 @@
-"""Measure requests per second, waiting time and memory of the page service. Needs https://github.com/hatoo/oha."""
+"""Measure requests per second, waiting time and memory of the page service. Needs https://github.com/hatoo/oha.
+
+With a number of megabytes as the last argument, the service runs in a container with that much memory and one
+processor core, and everything else runs on the other cores. Needs Linux and Docker."""
 import json
 import os
 import platform
@@ -8,6 +11,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 from test_browser import build
 from verify import expect, free_port, request, start
@@ -35,17 +39,36 @@ def output(*command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def main(compiler, oha):
+def start_small(folder, port, api_url, memory):
+    """Gives the client of the container, the process id of the service in it and how to end it."""
+    name, client = f"veinlet-load-{port}", Path(folder, "small")
+    client.write_text(f"""#!/bin/sh
+exec docker run --rm --name {name} --network host --log-driver none --cpuset-cpus 0 --memory {memory}m --memory-swap {memory}m \\
+    -e PORT -e API_URL -v "{folder}:/app:ro" -w /app ubuntu:24.04 /app/page""")
+    client.chmod(0o755)
+    page = start(client, port, stderr=subprocess.DEVNULL, API_URL=api_url)
+    return page, int(output("docker", "inspect", "--format", "{{.State.Pid}}", name)), name
+
+
+def main(compiler, oha, megabytes_allowed=None):
     with open("/proc/cpuinfo") as info:
         processor = re.search(r"model name\s*:\s*(.+)", info.read())
     setup = {"compiler": output(compiler, "--version"), "oha": output(oha, "--version"),
              "processor": processor[1] if processor else platform.machine(), "cores": os.cpu_count()}
     tmp, running = tempfile.mkdtemp(), []
+    container = None
     try:
         build(compiler, tmp)
         page_port, api_port = free_port(), free_port()
         origin = f"http://127.0.0.1:{page_port}"
-        page = start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")
+        api_url = f"http://localhost:{api_port}"
+        if megabytes_allowed:
+            setup.update(cores=1, memory_mb=int(megabytes_allowed))
+            os.sched_setaffinity(0, os.sched_getaffinity(0) - {0})
+            page, pid, container = start_small(tmp, page_port, api_url, megabytes_allowed)
+        else:
+            page = start(f"{tmp}/page", page_port, stderr=subprocess.DEVNULL, API_URL=api_url)
+            pid = page.pid
         running.append(page)
         without_list = len(request(page_port, "GET", "/")[2])
         running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
@@ -59,7 +82,7 @@ def main(compiler, oha):
             """Percent of the home pages that had the list. The others were sent while all threads were busy, and not compressed."""
             return 100 * (result["summary"]["sizePerRequest"] - without_list) / (with_list - without_list)
 
-        memory = {"start": megabytes(page.pid, "VmRSS")}
+        memory = {"start": megabytes(pid, "VmRSS")}
         most, p99, lists = {name: [] for name in paths}, {name: [] for name in paths}, {"most": [], "steady": []}
         for _ in range(RUNS):
             for name, path in paths.items():
@@ -70,8 +93,10 @@ def main(compiler, oha):
                 if path == "/":
                     lists["most"].append(share(fast))
                     lists["steady"].append(share(steady))
-        memory["peak"] = megabytes(page.pid, "VmHWM")
+        memory["peak"] = megabytes(pid, "VmHWM")
     finally:
+        if container:
+            output("docker", "rm", "--force", container)
         for process in running:
             process.kill()
             process.wait()
@@ -87,7 +112,6 @@ def main(compiler, oha):
 
 
 if __name__ == "__main__":
-    tools = [shutil.which(tool) for tool in sys.argv[1:]]
-    if len(tools) != 2 or None in tools:
-        sys.exit("Usage: python3 tools/load.py path/to/blood path/to/oha")
-    main(*map(os.path.abspath, tools))
+    if len(sys.argv) not in (3, 4) or None in (tools := [shutil.which(tool) for tool in sys.argv[1:3]]):
+        sys.exit("Usage: python3 tools/load.py path/to/blood path/to/oha [megabytes]")
+    main(*map(os.path.abspath, tools), *sys.argv[3:])
