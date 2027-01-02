@@ -224,7 +224,7 @@ fn replace(builds: Vec<(str, Vec<str>)>, services: Vec<Service>, own: Vec<(str, 
     errors
 }
 
-fn restart(service: Service, own: Vec<(str, str)>, mut running: Vec<Running>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+fn restart(service: Service, own: Vec<(str, str)>, mut running: Vec<Running>) -> str needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
     let old = running.find_index { r => r.name == service.name }
     if old is .Some(i) {
         let Running { server, .. } = running.remove(i) ?? return ""
