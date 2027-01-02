@@ -70,6 +70,22 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 | RSS feed and structured data | In part | In part | – | Data is possible with `web.Head`; feeds are missing | VL-124 |
 | Run at the edge, such as Cloudflare Workers | Yes | Yes | – | blood-web | VL-125 |
 
+## Also in blood-web
+
+blood-web has these parts too. They are not compared with the other frameworks here, and nobody has tried them with Veinlet.
+
+| Feature | Next step |
+|---|---|
+| Very small islands (`web.slots`) | VL-173 |
+| Checks of links, labels and sizes in a build | VL-174 |
+| Light and dark theme before the first picture | VL-175 |
+| Menus and dialogs without JavaScript | VL-176 |
+| WebSockets | VL-178 |
+| Shared and offline editing (`sync`, `crdt`) | VL-179 |
+| Motion inside an island | VL-180 |
+| Canvas, WebGL2 and audio | VL-181 for charts, no task for the rest |
+| Sign-in, sessions and tokens (`web.auth`) | None. Accounts belong to the API, so that page and API stay independent. |
+
 ## Left out
 
 - **Functions of the page that read the database.** Page and API stay independent, so the page asks over HTTP.
