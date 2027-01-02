@@ -9,13 +9,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from verify import ROOT, WASM, expect, free_port, island, request, start, stop
+from verify import ROOT, expect, free_port, island, request, start, stop
 
 SKILL = ROOT / "skills/veinlet"
 
 
-def run(*command, cwd):
-    subprocess.run(command, cwd=cwd, check=True, timeout=300, env={**os.environ, "BLOOD_PKG_ALLOW_LOCAL": "1"})
+def run(*command, cwd, **env):
+    subprocess.run(command, cwd=cwd, check=True, timeout=300, env={**os.environ, "BLOOD_PKG_ALLOW_LOCAL": "1", **env})
 
 
 def publish(folder):
@@ -35,18 +35,21 @@ def main(compiler):
     with tempfile.TemporaryDirectory() as temporary:
         source, project = Path(temporary, "source"), Path(temporary, "project")
         publish(source)
-        shutil.copytree(SKILL / "template", project)
-        manifest = project / "site/package.blood"
+        # The skill as an agent has it, except for where its template gets Veinlet.
+        skill = Path(shutil.copytree(SKILL, Path(temporary, "skill")))
+        manifest = skill / "template/site/package.blood"
         text = manifest.read_text()
         expect("veinlet sources", text.count("https://github.com/karademirmustafa/veinlet.git"), 1)
         manifest.write_text(text.replace("https://github.com/karademirmustafa/veinlet.git", source.as_uri()))
-        for command in (["pkg", "lock"], ["check"], ["lint"], ["test"], ["build", "site.main", "-o", "server"],
-                        ["build", "site.bw_call", "-o", "target/page.wasm", *WASM]):
-            run(compiler, *command, cwd=project)
+        run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=str(compiler), CHECK_PORT=str(free_port()))
+        again = subprocess.run(["sh", skill / "new.sh", project], stderr=subprocess.DEVNULL)
+        expect("existing directory", again.returncode, 2)
         port = free_port()
         server = start(project / "server", port)
         try:
-            page = request(port, "GET", "/")[2]
+            _, headers, page = request(port, "GET", "/")
+            policies = headers.get_all("Content-Security-Policy")
+            expect("the page may call the backend", [p.count("connect-src 'self' http://localhost:8081;") for p in policies], [1])
             expect("island", request(port, "GET", island(page))[0], 200)
             kept = request(port, "GET", "/kept")
             expect("kept page", kept[0], 200)

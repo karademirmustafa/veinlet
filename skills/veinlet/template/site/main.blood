@@ -6,7 +6,8 @@ priv const ASSET: u32 = 1
 priv const HEALTH: u32 = 2
 priv const KEPT: u32 = 3
 
-pub layer Site(wasm: veinlet.Asset): http.App {
+/// `api_url` is the backend as the browser sees it.
+pub layer Site(wasm: veinlet.Asset, api_url: str): http.App {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", HOME)?
         b.add(.Get, "/assets/{name}", ASSET)?
@@ -19,7 +20,7 @@ pub layer Site(wasm: veinlet.Asset): http.App {
         match req.route_id {
             ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? gone(),
             HEALTH => http.Response.text(200, "ok"),
-            _ => home(wasm.url),
+            _ => home(wasm.url, api_url),
         }
     }
 }
@@ -27,14 +28,16 @@ pub layer Site(wasm: veinlet.Asset): http.App {
 /// During an update, another copy of this service may have the file, so nobody may keep this answer.
 priv fn gone() -> http.Response { http.Response.status(404).with_header("Cache-Control", "no-store") }
 
-priv fn home(wasm_url: str) -> http.Response {
+priv fn home(wasm_url: str, api_url: str) -> http.Response {
     let head = web.Head { title: "Home", preload: wasm_url.clone(), more: [web.Head.Tag.script(web.runtime.boot_url())] }
-    web.http.page(head, .Island) { v =>
+    let page = web.http.page(head, .Island) { v =>
         v.main { v =>
             v.h1 { v => v.text("Home") }
-            v.mount(counter().with(Props { start: 0 }), src: wasm_url)
+            v.mount(items().with(Props { api_url: api_url.clone() }), src: wasm_url)
         }
     }
+    // The framework's policy only lets the page call its own server.
+    page.with_header("Content-Security-Policy", web.http.csp_for(.Island).replace("connect-src 'self'", "connect-src 'self' ${api_url}"))
 }
 
 /// Renders every route with the `.Worker` plan. Everyone gets the same copy, so use nothing but the path. A status of 500 or more keeps the last good copy.
@@ -54,7 +57,7 @@ pub layer Kept: veinlet.Pages needs { std.sys.Clock } {
 pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
-        provide { Site(wasm), Kept } {
+        provide { Site(wasm, std.os.env("API_URL") ?? "http://localhost:8081"), Kept } {
             veinlet.serve(veinlet.server_config(8080)?)?
         }
     }
