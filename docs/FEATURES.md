@@ -36,7 +36,7 @@ Needed by most sites. These come first.
 | A layout that pages share | Yes | Yes | Yes | Missing in the template | VL-101 |
 | Sign-in | Guide | Guide | – | blood-web | [#29](https://github.com/karademirmustafa/veinlet/issues/29) |
 | Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
-| Pages that read the query, such as a search | Yes | Yes | Yes | The same | VL-126 |
+| Pages that read the query, such as a search | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-126 |
 | Renew all kept pages that show a record | Yes | Yes | – | Missing: one address at a time | VL-103 |
 | Description, social card, sitemap, robots | Yes | Yes | In part | blood-web; the sitemap only for static sites | VL-104 |
 | Images in several sizes | Yes | Yes | – | blood-web writes the HTML and Blood can resize; making the files is missing | VL-105 |
