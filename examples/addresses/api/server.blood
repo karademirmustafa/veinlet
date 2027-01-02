@@ -8,6 +8,7 @@ priv const SET_PICTURE: u32 = 4
 priv const VISITOR: u32 = 5
 priv const SIGN_IN: u32 = 6
 priv const SIGN_OUT: u32 = 7
+priv const OWN: u32 = 8
 
 pub layer Api(web_origin: str, rules: SignInRules): http.App needs { std.Log, std.sys.Random, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -19,6 +20,7 @@ pub layer Api(web_origin: str, rules: SignInRules): http.App needs { std.Log, st
         b.add(.Get, address_contract.SESSION, VISITOR)?
         b.add(.Post, address_contract.SESSION, SIGN_IN)?
         b.add(.Delete, address_contract.SESSION, SIGN_OUT)?
+        b.add(.Get, address_contract.OWN_ADDRESSES, OWN)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -45,14 +47,22 @@ priv fn answer(req: http.Request, rules: SignInRules) -> http.Response needs { s
         .None => .None,
     }
     let span = std.Log.span_at(.Info, "", caller, "request")
-    let refusal: Option<http.Response> = if rules.needed && (req.route_id == ADD || req.route_id == SET_PICTURE) { unknown(req) } else { .None }
+    let who = ""
+    let refusal: Option<http.Response> = .None
+    if rules.needed && (req.route_id == ADD || req.route_id == SET_PICTURE) {
+        match try visitor_of(req) {
+            .Ok(name) => who = name,
+            .Err(no) => refusal = .Some(no.answer),
+        }
+    }
     let reply = refusal ?? match req.route_id {
-        ADD => add(req),
+        ADD => add(req, who),
         PICTURE => send_picture(req),
         SET_PICTURE => save_picture(req),
         VISITOR => send_visitor(req),
         SIGN_IN => sign_in(req, rules.seconds),
         SIGN_OUT => sign_out(req),
+        OWN => send_own(req),
         _ => list(),
     }
     span.end_with(if reply.status >= 500 { .Error } else { .Ok }, [.Str("method", req.method().name()), .Uint("status", reply.status.to_u64())])
@@ -70,11 +80,11 @@ priv fn list() -> http.Response needs { std.Log, sql.Db } {
     http.Response.json(200, all)
 }
 
-priv fn add(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+priv fn add(req: http.Request, who: str) -> http.Response needs { std.Log, sql.Db } {
     if !is_json(req) { return http.Response.status_problem(415) }
     let a = req.json<address_contract.NewAddress>() catch { e => return e.answer }
     if address_contract.check(a) is .Some(why) { return http.Response.json(422, why) }
-    let id = insert(a) catch {
+    let id = insert(a, who) catch {
         sql.Error.UniqueViolation => {
             return http.Response.json(409, address_contract.AddressError.Duplicate)
         },

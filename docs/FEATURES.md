@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are pages with a visitor's own data and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites are texts in several languages and a second island on a page. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 ## Compared with
 
@@ -35,8 +35,8 @@ Needed by most sites. These come first.
 | A page per record, such as `/cities/Ankara` | Yes | Yes | Yes | Tested | |
 | A layout that pages share | Yes | Yes | Yes | Tested in the template | |
 | Sign-in | Guide | Guide | – | Tested in the example, with accounts in the API | |
-| Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
-| Pages that read the query, such as a search | Yes | Yes | Yes | Tested with `Pages.answer`; streamed pages get the path only | |
+| Pages with a visitor's own data | Yes | Yes | Yes | Tested, in one part or streamed | |
+| Pages that read the query, such as a search | Yes | Yes | Yes | Tested in one part; a streamed page can take the query too | |
 | Renew all kept pages that show a record | Yes | Yes | – | Tested | |
 | Description, social card, sitemap, robots | Yes | Yes | In part | Tested | |
 | Images in several sizes | Yes | Yes | – | Tested, made when the service starts | |
@@ -54,7 +54,7 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 
 | Feature | Next.js | Astro | Leptos | Veinlet | Next step |
 |---|---|---|---|---|---|
-| Content from Markdown files | Yes | Yes | – | blood-web, for documentation sites | VL-111 |
+| Content from Markdown files | Yes | Yes | – | Tested, without pictures | |
 | A visitor's part inside a kept page | Yes | Yes | – | Missing | VL-112 |
 | Live updates from the server | – | – | Yes | blood-web | VL-113 |
 | Islands that start when visible or idle | – | Yes | – | blood-web | VL-114 |

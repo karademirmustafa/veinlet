@@ -1,0 +1,36 @@
+/// `/mine` shows a visitor the addresses that they added. The rest of the page comes for them alone.
+namespace address_server
+
+priv const MINE_PATH: str = "/mine"
+
+/// None without a cookie, which `check` has answered already.
+priv fn mine_begin(req: http.Request, links: Links) -> Option<veinlet.Start> {
+    if !links.sign_in { return .None }
+    let token = session_token(req, links)?
+    .Some(veinlet.Start { head: stream_head(.Static, static_csp()), first: top(head("Your addresses"), MINE_PATH), too_late: .Some(mine_rest(.None, false)), own: token })
+}
+
+/// The cookie of a session that is over stays, because the headers have left with the first part. `/session` takes it.
+priv fn mine_finish(links: Links, token: str) -> Vec<u8> needs { http.Client, std.Log } {
+    let (over, addresses): (bool, Option<Vec<address_contract.Address>>) = try {
+        let reply = veinlet.ask(MINE_PATH, { headers => try {
+            let all = headers.clone()
+            all.push(("Authorization", "Bearer $token"))
+            http.Client.get("${links.api_internal_url}${address_contract.OWN_ADDRESSES}", within(2_000, all))?
+        } })?
+        if reply.status == 401 { (true, .None) } else { (false, .Some(reply.filter_status_ok()?.json<Vec<address_contract.Address>>()?)) }
+    } catch { _ => (false, .None) }
+    mine_rest(addresses, over)
+}
+
+priv fn mine_rest(addresses: Option<Vec<address_contract.Address>>, over: bool) -> Vec<u8> {
+    bottom(head("Your addresses"), web.render_chunk { v =>
+        if addresses is .Some(own) {
+            if own.is_empty() { v.p { v => v.text("You have not added any.") } }
+            v.ul { v => for a in own { v.li { v => v.text("${a.street}, ${a.city}") } } }
+        } else {
+            v.p(role: "alert") { v => v.text(if over { "Your session is over." } else { NOT_AVAILABLE }) }
+            if over { v.p { v => v.link(SESSION_PATH) { v => v.text("Sign in") } } }
+        }
+    })
+}
