@@ -13,7 +13,7 @@ pub struct IsrConfig {
     /// Visitors who can wait for a first render at the same time, or 0 for up to 4. Pages
     /// that were already served from their copy have a worker of their own.
     pub workers: u64 = 0
-    /// Streamed pages whose data can load at the same time. 64 more wait, and others get a 503.
+    /// Streamed pages whose data can load at the same time. 64 more paths wait, and others get a 503.
     /// `Pages.begin` is not asked while it is 0.
     pub streams: u64 = 0
     /// Whoever sends this as a bearer token may renew a page with a POST to its path. Nobody may
