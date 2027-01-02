@@ -186,7 +186,7 @@ sh veinlet/skills/veinlet/new.sh my-site
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ## Use it with a coding agent
 
