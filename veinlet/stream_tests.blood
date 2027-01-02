@@ -15,7 +15,8 @@ priv fn long_rest() -> Vec<u8> {
 }
 
 priv fn begun(f: Flights, id: u64, path: str, otherwise: Option<Vec<u8>> = .None) -> bool {
-    take_off(f, id, path, Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), otherwise: otherwise.clone() }, 1)
+    let taken = take_off(f, id, path, Start { head: http.ResponseHead.new(200), first: std.bytes.of_str("first "), otherwise: otherwise.clone() }, 1)
+    !(taken is .Full)
 }
 
 test "the first part leaves before the rest exists, and a long rest leaves in pieces" {
@@ -66,4 +67,30 @@ test "a page that is useful without its data does not wait for a turn" {
         provide { Slow } { finish_pages(f, { => () }) }
         assert !begun(f, 3, "/slow", other) // A thread is free again, and only the closed queue refuses.
     }
+}
+
+test "a part that is sent as it is is never called compressed" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    flights.with { f =>
+        let largest: Vec<u8> = Vec.filled(MAX_STORED, 32)
+        let start = Start { head: http.ResponseHead.new(200), first: largest.clone(), otherwise: .Some([]) }
+        assert take_off(f, 1, "/slow", start, 1, true) is .Gzip
+        assert take_off(f, 2, "/slow", start, 1, true) is .Plain // All threads are busy.
+        start.first.push(32)
+        assert take_off(f, 3, "/slow", start, 2, true) is .Plain
+        let out = std.bytes.Bytes.new()
+        let _ = next_part(f, 3, mut out)
+        assert out.view_of()[0] == 32
+    }
+}
+
+test "the parts of a compressed page are one gzip file, and the first is readable without the rest" {
+    let first = std.bytes.of_str("first ")
+    let out = zip_first(first[..])
+    assert out.view_range(15, out.len()) == first[..]
+    out.push_bytes(zip_rest(Zipped { crc: std.hash.crc32(first[..]), len: first.len() }, long_rest()[..])[..])
+    let page = std.compress.gzip.decompress(out.view_of(), 1_000_000)?
+    assert page[..6] == first[..] && page[6..] == long_rest()[..]
+    assert out.len() < page.len() / 2
 }

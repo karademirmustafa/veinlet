@@ -35,6 +35,8 @@ pub shareable service Pages {
     /// The rest of a page after `begin`, also when its data is missing: the visitor already has the
     /// first part and its status. May block, so give every wait a time limit.
     fn finish(_path: str) -> Vec<u8> { [] }
+    /// Whether a streamed page may leave compressed, as `web.http.accepts_gzip(req)` tells.
+    fn accepts_gzip(_req: http.Request) -> bool { false }
 }
 
 priv struct Kept {
