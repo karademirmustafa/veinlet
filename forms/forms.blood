@@ -1,0 +1,313 @@
+/// A form bound to a type: its texts, what is wrong with them, and the controls that show both.
+///
+/// The browser and the server call the same functions, so the form works the same before the
+/// WebAssembly runs, and without it. See docs/FORMS.md.
+namespace forms
+
+/// Part of a page's state. `T` is the type the form fills.
+pub struct Form<T> { priv shown: Shown, priv kind: Kind<T> }
+
+@derive(Copy)
+priv struct Kind<T> { none: Option<T> }
+
+/// What is on the screen. It does not depend on the type, so two forms share the code that draws them.
+struct Shown {
+    /// Starts the `id` of each control, so two forms of a page need different ones.
+    id: str
+    texts: rules.Texts
+    /// What the rules say. Changing a field looks at its rules again.
+    wrong: Vec<rules.Problem>
+    /// What the API said about the texts that were sent. Changing a field takes it back.
+    refused: Vec<rules.Problem>
+    fields: Vec<rules.Field>
+    /// Grows when the texts change without the visitor. A browser keeps what was ticked until the control is new.
+    round: u32
+}
+
+/// What a visitor does in the form.
+pub enum Event {
+    Typed { at: str, text: str }
+    Chosen { at: str, value: str }
+    Ticked { at: str, value: str, on: bool }
+    Sent(str)
+}
+
+/// A form as the server hands it to the browser inside the page's `Props`.
+@derive(Default, Eq, Show, web.Wire)
+pub struct Kept { texts: str = "", wrong: bool = false, refused: Vec<(str, str)> = [] }
+
+/// Names of the buttons that change the rows. Their value is the list or the row.
+priv const ADD: str = "forms.add"
+priv const REMOVE: str = "forms.remove"
+
+/// An empty form. `id` is a name without spaces or quotes.
+pub fn Form.new<T: rules.Rules>(id: str) -> Form<T> {
+    Form { shown: Shown { id: id.clone(), texts: rules.Texts.new([]), wrong: [], refused: [], fields: rules.fields<T>(), round: 0 }, kind: Kind { none: .None } }
+}
+
+/// Shows `x`, such as a record that is about to be changed.
+pub fn Form.show<T: rules.Rules>(mut f: Form<T>, x: T) { f.shown.reset(rules.write(x)) }
+
+/// Empties the form, such as after saving.
+pub fn Form.clear<T>(mut f: Form<T>) { f.shown.reset(rules.Texts.new([])) }
+
+priv fn Shown.reset(mut s: Shown, move texts: rules.Texts) {
+    s.texts = move texts
+    s.wrong = []
+    s.refused = []
+    s.round += 1
+}
+
+pub fn Form.keep<T>(f: Form<T>) -> Kept {
+    let all = web.Form.new()
+    for (at, text) in f.shown.texts.all() { all.add(at, text) }
+    Kept { texts: all.to_urlencoded(), wrong: !f.shown.wrong.is_empty(), refused: [(p.at.clone(), p.why.text()) for p in f.shown.refused] }
+}
+
+pub fn Form.resume<T: rules.Rules>(id: str, k: Kept) -> Form<T> {
+    let f = Form.new<T>(id)
+    f.shown.texts = texts_of(k.texts)
+    // Looked up again and not sent along, because the words depend on the language of the page.
+    if k.wrong { f.shown.wrong = f.shown.look<T>() }
+    f.shown.refused = [said(p.0, p.1) for p in k.refused]
+    f
+}
+
+priv fn said(at: str, says: str) -> rules.Problem { rules.Problem { at: at.clone(), why: .Other { says: says.clone() } } }
+
+/// From the text that a browser sends. One loop, because the functions of std for this add 12 KB to the page.
+priv fn texts_of(sent: str) -> rules.Texts {
+    let all = rules.Texts.new([])
+    let name: Option<str> = .None
+    let part: Vec<u8> = []
+    let i: u64 = 0
+    while i <= sent.len() {
+        let b = if i < sent.len() { sent.byte(i) } else { '&' }
+        i += 1
+        if b == '&' {
+            let text = std.text.from_utf8_lossy(part[..])
+            if name is .Some(n) { all.add(n, text) } else if !text.is_empty() { all.add(text, "") }
+            // One too many, so that `rules.read` refuses it. Nobody can make the page draw more than that.
+            if all.all().len() > rules.MAX_TEXTS { return all }
+            name = .None
+            part = []
+        } else if b == '=' && name is .None {
+            name = .Some(std.text.from_utf8_lossy(part[..]))
+            part = []
+        } else if b == '%' && i + 1 < sent.len() && hex(sent.byte(i)) is .Some(high) && hex(sent.byte(i + 1)) is .Some(low) {
+            part.push(high * 16 + low)
+            i += 2
+        } else {
+            part.push(if b == '+' { ' ' } else { b })
+        }
+    }
+    all
+}
+
+priv fn hex(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    let small = b | 0x20
+    if small >= 'a' && small <= 'f' { .Some(small - 'a' + 10) } else { .None }
+}
+
+/// What the visitor typed, whether it fits or not.
+pub fn Form.text_at<T>(f: Form<T>, at: str) -> str { f.shown.texts.get(at) ?? "" }
+
+pub fn Form.is_wrong<T>(f: Form<T>) -> bool { !f.shown.wrong.is_empty() || !f.shown.refused.is_empty() }
+
+/// For the page's `on`. Returns the typed value once the visitor sends a form that follows the rules.
+/// Otherwise the first wrong field gets the focus.
+pub fn Form.receive<T: rules.Rules, M>(mut f: Form<T>, move event: Event, mut c: web.Cmds<M>) -> Option<T> {
+    match move event {
+        .Sent(form) => {
+            if f.accept(form) is .Some(x) { return .Some(move x) }
+            if f.is_wrong() { f.focus(mut c) } else { f.shown.focus_rows(texts_of(form), mut c) }
+            return .None
+        },
+        .Typed { at, text } | .Chosen { at, value: text } => {
+            f.shown.texts.set(at, text)
+            f.look_again(at)
+        },
+        .Ticked { at, value, on } => {
+            f.shown.tick(at, value, on)
+            f.look_again(at)
+        },
+    }
+    .None
+}
+
+/// For the server's `POST`, with the body of the request. The same as `receive`, for a form that the browser sent by itself.
+/// On `.None`, answer 422 with the page that shows the form, or 200 if `is_wrong` is false: then a row was added or removed.
+pub fn Form.accept<T: rules.Rules>(mut f: Form<T>, sent: str) -> Option<T> {
+    f.shown.texts = texts_of(sent)
+    f.shown.wrong = []
+    f.shown.refused = []
+    if f.shown.texts.get(ADD) is .Some(list) {
+        f.shown.texts.remove(ADD)
+        f.shown.add_row(list)
+        return .None
+    }
+    if f.shown.texts.get(REMOVE) is .Some(row) {
+        f.shown.texts.remove(REMOVE)
+        f.shown.remove_row(row)
+        return .None
+    }
+    match rules.read<T>(f.shown.texts) {
+        .Ok(x) => .Some(move x),
+        .Err(found) => {
+            f.shown.wrong = move found
+            .None
+        },
+    }
+}
+
+/// Only fields that were wrong before, because nobody wants to hear about a field they have not reached.
+priv fn Form.look_again<T: rules.Rules>(mut f: Form<T>, at: str) {
+    f.shown.refused = [p.clone() for p in f.shown.refused if p.at != at]
+    if f.shown.wrong.is_empty() { return }
+    let before = [p.at.clone() for p in f.shown.wrong]
+    f.shown.wrong = [p.clone() for p in f.shown.look<T>() if before.contains(p.at)]
+}
+
+priv fn Shown.look<T: rules.Rules>(s: Shown) -> Vec<rules.Problem> {
+    match rules.read<T>(s.texts) { .Ok(_) => [], .Err(found) => move found }
+}
+
+/// Puts `says` under the field, such as "is already taken". An empty `at` is the whole form.
+pub fn Form.refuse<T>(mut f: Form<T>, at: str, says: str) { f.shown.refused.push(said(at, says)) }
+
+/// The body of an answer as RFC 9457 describes it, which Blood Boot and others send.
+@derive(std.Json)
+struct Refusal { title: Option<str>, detail: Option<str>, errors: Vec<RefusedField> = [] }
+
+@derive(std.Json)
+struct RefusedField { detail: str, pointer: str }
+
+/// Puts each problem of the API under its field. False if `body` names none, so that the page says what it can.
+pub fn Form.refuse_all<T>(mut f: Form<T>, body: str) -> bool {
+    let refusal: Option<Refusal> = try std.json.decode<Refusal>(body)
+    let r = refusal ?? return false
+    for e in r.errors { f.refuse(std.text.strip_prefix(e.pointer, "#/") ?? "", e.detail) }
+    if r.errors.is_empty() && r.detail is .Some(detail) {
+        f.refuse("", detail)
+        return true
+    }
+    !r.errors.is_empty()
+}
+
+/// Moves the focus to the first wrong field, whose message a screen reader then reads.
+pub fn Form.focus<T, M>(f: Form<T>, mut c: web.Cmds<M>) {
+    if f.shown.first_wrong() is .Some(at) {
+        // No control has the name of a list with rows. Its button is inside the group that the message describes.
+        c.focus_target(.Select("#${f.shown.id} [name=\"$at\"], #${f.shown.id} [name=\"$ADD\"][value=\"$at\"]"))
+    }
+}
+
+/// Into the new row, or to the button that stays when a row goes with the one that was pressed.
+priv fn Shown.focus_rows<M>(s: Shown, sent: rules.Texts, mut c: web.Cmds<M>) {
+    if sent.get(ADD) is .Some(list) {
+        let row = "$list/${s.rows(list) - 1}"
+        c.focus_target(.Select("#${s.id} [name=\"$row\"], #${s.id} [name^=\"$row/\"]:not([type=hidden])"))
+    } else if sent.get(REMOVE) is .Some(row) {
+        let end = last_slash(row)
+        if end > 0 { c.focus_target(.Select("#${s.id} [name=\"$ADD\"][value=\"${row[..end - 1]}\"]")) }
+    }
+}
+
+/// In the order of the type, which is the order on most pages.
+priv fn Shown.first_wrong(s: Shown) -> Option<str> {
+    for field in s.fields {
+        for p in s.wrong { if is_inside(p.at, field.name) { return .Some(p.at.clone()) } }
+        for p in s.refused { if is_inside(p.at, field.name) { return .Some(p.at.clone()) } }
+    }
+    .None
+}
+
+fn is_inside(at: str, parent: str) -> bool {
+    let rest = std.text.strip_prefix(at, parent) ?? return false
+    rest.is_empty() || rest.starts_with("/")
+}
+
+fn Shown.problem(s: Shown, at: str) -> Option<rules.Why> {
+    for p in s.refused { if p.at == at { return .Some(p.why.clone()) } }
+    for p in s.wrong { if p.at == at { return .Some(p.why.clone()) } }
+    .None
+}
+
+fn Shown.has(s: Shown, at: str, value: str) -> bool {
+    s.texts.all().any({ t => t.1 == value && is_inside(t.0, at) })
+}
+
+fn Shown.tick(mut s: Shown, at: str, value: str, on: bool) {
+    let rest: Vec<(str, str)> = []
+    for (name, text) in s.texts.all() {
+        if !is_inside(name, at) { rest.push((name.clone(), text.clone())) } else if text != value { rest.push((at.clone(), text.clone())) }
+    }
+    if on { rest.push((at.clone(), value.clone())) }
+    s.texts = rules.Texts.new(move rest)
+}
+
+/// How many rows the list has. Each row has a hidden field, so a row without a tick still counts.
+fn Shown.rows(s: Shown, list: str) -> u64 {
+    let start = "$list/"
+    let seen = [false for _ in 0..rules.MAX_ITEMS]
+    for (name, _) in s.texts.all() {
+        let rest = std.text.strip_prefix(name, start) ?? continue
+        if number(rest[..slash(rest)]) is .Some(n) && n < rules.MAX_ITEMS { seen[n] = true }
+    }
+    for n in 0..rules.MAX_ITEMS { if !seen[n] { return n } }
+    rules.MAX_ITEMS
+}
+
+priv fn Shown.add_row(mut s: Shown, list: str) {
+    let n = s.rows(list)
+    if n < rules.MAX_ITEMS { s.texts.set("$list/$n", "") }
+}
+
+/// `row` is `rows/1`. The rows after it move up.
+priv fn Shown.remove_row(mut s: Shown, row: str) {
+    let end = last_slash(row)
+    let gone = number(row[end..]) ?? return
+    let list = row[..end].clone()
+    let left: Vec<(str, str)> = []
+    for (at, text) in s.texts.all() {
+        if !is_inside(at, row) { left.push((moved_up(at, list, gone), text.clone())) }
+    }
+    s.texts = rules.Texts.new(move left)
+    s.round += 1
+}
+
+/// `list` ends with a slash.
+priv fn moved_up(at: str, list: str, gone: u64) -> str {
+    let rest = std.text.strip_prefix(at, list) ?? return at.clone()
+    let end = slash(rest)
+    match number(rest[..end]) {
+        .Some(n) if n > gone => "$list${n - 1}${rest[end..]}",
+        _ => at.clone(),
+    }
+}
+
+/// Where the first slash is, or the end.
+fn slash(at: str) -> u64 {
+    for i in 0..at.len() { if at.byte(i) == '/' { return i } }
+    at.len()
+}
+
+/// After the last slash, or 0.
+priv fn last_slash(at: str) -> u64 {
+    let end: u64 = 0
+    for i in 0..at.len() { if at.byte(i) == '/' { end = i + 1 } }
+    end
+}
+
+/// The number of a row.
+priv fn number(text: str) -> Option<u64> {
+    if text.is_empty() || text.len() > 4 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}

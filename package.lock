@@ -111,6 +111,13 @@ Lock {
       path: "pkg/motion"
     }
     LockedDep {
+      name: "rules"
+      url: "https://github.com/karademirmustafa/blood-rules.git"
+      version: "0.1.0"
+      commit: "39d6a00742fe9847b6b697a6a76c7670c34e0411"
+      hash: "blake3:e8b53ca6c043594ae37b40e9867a358782d02d7bb600134f87d9acb720effd9b"
+    }
+    LockedDep {
       name: "schedule"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

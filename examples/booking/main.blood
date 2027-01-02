@@ -1,0 +1,92 @@
+/// Answers the form twice: as a page for a browser without WebAssembly, and as an API for the island.
+namespace booking
+
+/// Where the island sends a booking. It could be any other backend.
+priv const API: str = "/api/bookings"
+
+priv const HOME: u32 = 0
+priv const PLAIN: u32 = 1
+priv const SAVE: u32 = 2
+priv const ASSET: u32 = 3
+priv const BOOKED: u32 = 4
+priv const HEALTH: u32 = 5
+
+layer Site(wasm: veinlet.Asset): http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", HOME)?
+        b.add_with_plan(.Post, "/", PLAIN, .Worker {})?
+        b.add_with_plan(.Post, API, SAVE, .Worker {})?
+        b.add(.Get, "/booked", BOOKED)?
+        b.add(.Get, "/healthz", HEALTH)?
+        b.add(.Get, "/assets/{name}", ASSET)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(r) { return r }
+        match req.route_id {
+            HOME => page(200, wasm.url, forms.Form.new("booking")),
+            BOOKED => web.http.page(web.Head { title: "Booked" }, .Static) { v => v.h1 { v => v.text("Booked") } },
+            HEALTH => http.Response.text(200, "ok"),
+            _ => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? http.Response.status(404),
+        }
+    }
+}
+
+/// Everything that reads a body.
+layer Sent(wasm_url: str): veinlet.Pages {
+    fn render(_path: str) -> http.Response { http.Response.status(404) }
+
+    fn answer(req: http.Request) -> Option<http.Response> { .Some(if req.route_id == SAVE { api(req) } else { plain(req, wasm_url) }) }
+}
+
+priv fn page(status: u16, wasm_url: str, f: forms.Form<Booking>) -> http.Response {
+    let head = web.Head { title: "Book a room", preload: wasm_url.clone(), more: [web.Head.Tag.script(web.runtime.boot_url())] }
+    let bytes = web.page_bytes(head) { v =>
+        v.main { v =>
+            v.h1 { v => v.text("Book a room") }
+            v.mount(app().with(f.keep()), src: wasm_url)
+        }
+    }
+    web.http.html_bytes_response(status, move bytes, .Island)
+}
+
+priv fn plain(req: http.Request, wasm_url: str) -> http.Response {
+    if !web.http.check_csrf(req) { return http.Response.status(403) }
+    let f = forms.Form.new<Booking>("booking")
+    if f.accept(std.text.from_utf8_lossy(req.body_bytes())) is .Some(booking) {
+        let wrong = refused(booking)
+        if wrong.is_empty() { return web.http.see_other("/booked") }
+        for p in wrong { f.refuse(p.at, p.why.text()) }
+    }
+    // Without a problem, the visitor added or removed a row.
+    page(if f.is_wrong() { 422 } else { 200 }, wasm_url, f)
+}
+
+priv fn api(req: http.Request) -> http.Response {
+    let booking = req.json<Booking>() catch { _ => return http.Response.status(400) }
+    // The browser checked it already, but anyone can send something else.
+    let wrong = rules.check(booking)
+    if wrong.is_empty() { wrong = refused(booking) }
+    if wrong.is_empty() { return http.Response.json(200, booking) }
+    let body = Refusal { title: "Unprocessable Content", status: 422, errors: [Refused { detail: p.why.text(), pointer: p.pointer() } for p in wrong] }
+    http.Response.json(422, body).with_header("Content-Type", "application/problem+json")
+}
+
+/// A rule that only the backend can check.
+priv fn refused(b: Booking) -> Vec<rules.Problem> {
+    if b.title == "Party" { [rules.Problem { at: "title", why: .Other { says: "is already taken" } }] } else { [] }
+}
+
+/// As RFC 9457 describes it. Blood Boot sends the same.
+@derive(std.Json)
+struct Refusal { title: str, status: u16, errors: Vec<Refused> }
+
+@derive(std.Json)
+struct Refused { detail: str, pointer: str }
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, veinlet.InvalidConfig } {
+    provide { std.sys.Host, std.tasks.PoolTasks, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
+        let wasm = veinlet.Asset.read("${std.os.env("VEINLET_TARGET") ?? "target"}/booking.wasm", "booking.wasm", "application/wasm")?
+        provide { Site(wasm), Sent(wasm.url) } { veinlet.serve(veinlet.server_config(8080)?)? }
+    }
+}

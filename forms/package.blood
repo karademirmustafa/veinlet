@@ -1,0 +1,13 @@
+/// Forms in the page that are bound to a type with `rules.Rules`. An app that does not use it pays nothing for it.
+Package {
+    name: "forms"
+    version: "0.1.0"
+    src: "."
+    deps: [
+        Dep { name: "rules", source: .Git { url: "https://github.com/karademirmustafa/blood-rules.git", rev: "39d6a00742fe9847b6b697a6a76c7670c34e0411" } }
+        Dep {
+            name: "web"
+            source: .Git { url: "https://github.com/anomalyco/blood-web.git", rev: "82f253588b2507700c68ff769baf4e6ac2604cb1", path: "pkg/web" }
+        }
+    ]
+}

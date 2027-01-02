@@ -40,6 +40,8 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | Path | Contents |
 |---|---|
 | `veinlet` | What blood-web lacks: pages that are kept and regenerated, pages that are streamed while their data loads, and built files served at an address with their hash |
+| `forms` | Binds a form to a type: controls, messages and repeated rows, with and without WebAssembly |
+| `examples/booking` | A form with a date, choices and repeated rows, and a server that answers it |
 | `cli` | `veinlet`, the command line tool: starts, runs, extends and checks a project. A package of its own. |
 | `examples/addresses/contract` | Path, types, errors and validation shared by both sides. Depends on nothing. |
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
@@ -56,6 +58,8 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `tools/` | Pinned toolchain and checks |
 | `docs/CONTRACT.md` | The example contract in HTTP and JSON, for backends in other languages |
 | `docs/RENDERING.md` | When to use which kind of page |
+| `docs/FORMS.md` | How to bind, check and answer a form |
+| `docs/PARTS.md` | Ready parts compared with shadcn/ui, Radix, Starwind and Thaw |
 | `docs/FEATURES.md` | Features compared with Next.js, Astro and Leptos, and what comes next |
 | `docs/DEV-LOOP.md` | Time from save to visible change, compared with Vite and Next.js |
 | `docs/REVIEW.md` | Review rubric |

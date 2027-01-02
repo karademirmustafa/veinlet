@@ -182,6 +182,10 @@ To use it with your own backend, give it the requests in [the contract](docs/CON
 
 Over `http`, set `PUBLIC_URL=http://localhost:8080`, because Safari takes a `Secure` cookie only from https. Without `PUBLIC_URL`, the cookie is always `Secure`.
 
+## Bind a form to a type
+
+The package `forms` draws the fields of a type, checks its rules in the browser and on the server, and puts each message under its field, also those of the API. [Forms](docs/FORMS.md) explains it with `examples/booking`.
+
 ## Receive a file
 
 `/pictures/Ankara` shows the picture of a city and a form that sends another one. It is a plain HTML form, so it works without a script and adds nothing to the WebAssembly file. Neither Blood nor blood-web reads what such a form sends, so `veinlet.parts` does. To add one, follow `server/picture.blood`:

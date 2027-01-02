@@ -1,0 +1,111 @@
+/// One type gives the form its fields, its rules and their messages, in the browser and on the server.
+namespace booking
+
+@derive(Copy, Eq, Show, std.Json, rules.Rules)
+enum Room { Garden, Cellar }
+
+@derive(Eq, Show, std.Json, rules.Rules)
+struct Guest {
+    @rules.Rules(min: 1, max: 40)
+    name: str
+    vegan: bool
+}
+
+@derive(Eq, Show, std.Json, rules.Rules)
+struct Booking {
+    @rules.Rules(min: 1, max: 40)
+    title: str
+    @rules.Rules(format: .Email)
+    email: str
+    @rules.Rules(format: .Date)
+    day: str
+    @rules.Rules(min: 1, max: 12)
+    tables: u32
+    room: Room
+    notes: Option<str>
+    @rules.Rules(max: 20)
+    guests: Vec<Guest>
+}
+
+struct State { form: forms.Form<Booking>, save: web.Mutation<Booking, web.RpcError<str>>, sent: forms.Kept }
+
+enum Msg {
+    Form(forms.Event)
+    Saved(web.Mutation.Reply)
+}
+
+priv fn init(move k: forms.Kept) -> State { State { form: forms.Form.resume("booking", k), save: web.Mutation.idle(), sent: forms.Kept {} } }
+
+priv fn listen(s: State, mut sub: web.Subs<Msg>) { s.save.listen(mut sub) { move reply => .Saved(reply) } }
+
+priv fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
+    match move msg {
+        .Form(event) => if s.form.receive(move event, mut c) is .Some(booking) {
+            let api: web.Endpoint<Booking, Booking> = web.Endpoint { method: .Post, path: API, timeout_ms: 10_000 }
+            if s.save.run(mut c, api.request_json(booking)) is .Some(_) { s.sent = s.form.keep() }
+        },
+        .Saved(reply) => if s.save.receive_with(move reply, { move r => web.decode_json_ok<Booking>(r) }) is .Some(_) {
+            // Somebody may have typed the next one in the meantime.
+            if s.save.is_ready() && s.form.keep() == s.sent { s.form.clear() }
+            if s.save.error() is .Some(.BadRequest(_, body)) && s.form.refuse_all(body) { s.form.focus(mut c) }
+        },
+    }
+}
+
+priv fn draw(s: State, mut v: web.View<Msg>) {
+    s.form.draw(mut v, "/", { move e => .Form(e) }) { f, v =>
+        f.text(mut v, "title", "Title", forms.Options { hint: "Shown at the door" })
+        f.text(mut v, "email", "Email", forms.Options { autocomplete: "email" })
+        f.text(mut v, "day", "Day")
+        f.text(mut v, "tables", "Tables")
+        f.radios(mut v, "room", "Room", [("Garden", "Garden"), ("Cellar", "Cellar")])
+        f.area(mut v, "notes", "Notes")
+        f.rows(mut v, "guests", "Guests", forms.RowWords { add: "Add a guest", remove: "Remove guest" }) { at, n, v =>
+            f.text(mut v, "$at/name", "Name of guest $n")
+            f.tick(mut v, "$at/vegan", "Vegan")
+        }
+        v.submit("Book")
+    }
+    // Always there, because screen readers only announce changes inside an element they know.
+    v.p(role: "status") { v => v.text(status(s)) }
+}
+
+priv fn status(s: State) -> str {
+    if s.save.is_running() { return "Booking..." }
+    match s.save.error() {
+        // The form says it better.
+        .Some(.BadRequest(_, _)) if s.form.is_wrong() => "",
+        .Some(_) => "That did not save. Try again.",
+        .None => if s.save.value() is .Some(b) && !s.form.is_wrong() { "Booked ${b.title}." } else { "" },
+    }
+}
+
+fn app() -> web.App<State, Msg, forms.Kept> { web.App.from("booking", init, draw, on).listen(listen) }
+
+@export("bw_call")
+pub fn bw_call(op: u32, h: u64, arg: u32, input: [u8], mut out: [u8]) -> u64 { web.host.dispatch_prod(app(), op, h, arg, input, mut out) }
+
+test "a refusal of the API appears under its field, and a saved form is empty again" {
+    let t = web.TestApp.new(app(), forms.Kept {})?
+    let sent = "title=Party&email=a%40b.co&day=2027-02-03&tables=3&room=Cellar"
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 422, "{\"title\":\"Unprocessable Content\",\"status\":422,\"errors\":[{\"detail\":\"is already taken\",\"pointer\":\"#/title\"}]}")
+    assert t.render_html().contains("Title is already taken.") && t.state().form.text_at("email") == "a@b.co"
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 502, "")
+    assert t.render_html().contains("That did not save. Try again.") && t.state().form.text_at("title") == "Party"
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 200, "{\"title\":\"Party\",\"email\":\"a@b.co\",\"day\":\"2027-02-03\",\"tables\":3,\"room\":\"Cellar\",\"notes\":null,\"guests\":[]}")
+    assert t.render_html().contains("Booked Party.") && t.state().form.text_at("title") == ""
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 502, "")
+    assert !t.render_html().contains("Booked") && t.render_html().contains("That did not save.")
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 400, "")
+    assert !t.render_html().contains("Booked") && t.render_html().contains("That did not save.")
+}
+
+priv fn reply(mut t: web.TestApp<State, Msg>, status: u16, body: str) {
+    let id = t.pending_fetches()[0].0
+    t.reply_text(id, status, body)
+}

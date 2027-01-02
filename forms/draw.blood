@@ -1,0 +1,250 @@
+/// The controls. Each one is a function of its own, so a page only downloads those it uses.
+namespace forms
+
+/// Draws the fields of one form, inside `Form.draw`.
+pub struct Fields { priv shown: Shown, priv says: fn(str, rules.Why) -> str }
+
+pub struct Options {
+    /// Shown under the label and read out with the field.
+    pub hint: str = ""
+    /// What the browser may fill in, such as "email" or "postal-code".
+    pub autocomplete: str = ""
+    pub placeholder: str = ""
+}
+
+/// "Title must not be empty."
+pub fn in_english(label: str, why: rules.Why) -> str { "$label ${why.text()}." }
+
+/// `action` is the address the browser sends the form to when the WebAssembly does not run.
+pub fn Form.draw<T, M>(f: Form<T>, mut v: web.View<M>, action: str, lift: (move Event) -> M, body: (Fields, mut web.View<Event>) -> ()) {
+    v.scope(f.shown.id, lift) { v =>
+        v.form("form", action, { move form => .Sent(form.to_urlencoded()) }) { v =>
+            v.attr("id", f.shown.id)
+            // The browser's own messages have other words and look different in each browser.
+            v.attr("novalidate", "")
+            // The Enter key presses the first button, and that must not be one that removes a row.
+            if has_list(f.shown.fields) { v.submit("", web.Attrs { hidden: true }) }
+            let fields = Fields { shown: f.shown.clone(), says: in_english }
+            fields.for_all(mut v)
+            body(fields, mut v)
+        }
+    }
+}
+
+/// The same fields with messages in another language. `says` makes one from the label and the rule.
+pub fn Fields.saying(f: Fields, says: fn(str, rules.Why) -> str) -> Fields { Fields { shown: f.shown.clone(), says } }
+
+priv fn has_list(fields: Vec<rules.Field>) -> bool {
+    for field in fields { if field.kind == .List || (field.kind == .Group && has_list(field.fields)) { return true } }
+    false
+}
+
+/// Problems that belong to no control, such as one with a whole row.
+priv fn Fields.for_all(f: Fields, mut v: web.View<Event>) {
+    for p in f.shown.refused { f.for_none(mut v, p) }
+    for p in f.shown.wrong { f.for_none(mut v, p) }
+}
+
+priv fn Fields.for_none(f: Fields, mut v: web.View<Event>, p: rules.Problem) {
+    if find(f.shown.fields, p.at) is .Some(field) && field.kind != .Group { return }
+    let text = p.why.text()
+    let key = "problem.${p.at}.$text"
+    v.p(key: key, class: "problem", role: "alert") { v => v.text(text) }
+}
+
+/// One line, several lines, or what the type asks for: an email address, a date, a number.
+pub fn Fields.text(f: Fields, mut v: web.View<Event>, at: str, label: str, o: Options = Options {}) { f.typed(mut v, at, label, false, o) }
+pub fn Fields.area(f: Fields, mut v: web.View<Event>, at: str, label: str, o: Options = Options {}) { f.typed(mut v, at, label, true, o) }
+
+priv fn Fields.typed(f: Fields, mut v: web.View<Event>, at: str, label: str, area: bool, o: Options) {
+    let field = find(f.shown.fields, at)
+    let kind: web.FieldKind = if area { .Area } else {
+        match field {
+            .Some(d) => match d.limits.format { .Email => .Email, .Url => .Url, .Date => .Date, .Any => .Text },
+            .None => .Text,
+        }
+    }
+    // Not the type "number", which changes the value on scrolling and hides what was typed wrong.
+    let keys = match field {
+        .Some(d) if d.kind == .Whole && d.limits.min >= 0 => "numeric",
+        .Some(d) if d.kind == .Decimal && d.limits.min >= 0 => "decimal",
+        _ => "",
+    }
+    f.around(mut v, at, label, o.hint) { attrs, v =>
+        v.field(at, "", f.shown.texts.get(at) ?? "", web.FieldOptions { kind, name: at, autocomplete: o.autocomplete, placeholder: o.placeholder, inputmode: keys, attrs: attrs.clone() }) { move text => .Typed { at: at.clone(), text } }
+    }
+}
+
+/// A list that opens. Each choice is the value and its label.
+pub fn Fields.choice(f: Fields, mut v: web.View<Event>, at: str, label: str, choices: [(str, str)], o: Options = Options {}) {
+    let now = f.shown.texts.get(at) ?? ""
+    f.around(mut v, at, label, o.hint) { attrs, v =>
+        v.select(key: at) { v =>
+            v.attr("name", at)
+            for (name, value) in attrs { v.attr(name, value) }
+            v.on_change { move value => .Chosen { at: at.clone(), value } }
+            v.option("", o.placeholder, now.is_empty())
+            for (value, text) in choices { v.option(value, text, value == now) }
+        }
+    }
+}
+
+/// Choices that are all visible, of which one can be picked.
+pub fn Fields.radios(f: Fields, mut v: web.View<Event>, at: str, label: str, choices: [(str, str)], o: Options = Options {}) { f.boxes(mut v, at, label, choices, "radio", o) }
+
+/// Choices that are all visible, for a field that is a list of them.
+pub fn Fields.ticks(f: Fields, mut v: web.View<Event>, at: str, label: str, choices: [(str, str)], o: Options = Options {}) { f.boxes(mut v, at, label, choices, "checkbox", o) }
+
+priv fn Fields.boxes(f: Fields, mut v: web.View<Event>, at: str, label: str, choices: [(str, str)], kind: str, o: Options) {
+    let key = "$at.group"
+    v.el("fieldset", web.Attrs { key }) { v =>
+        if kind == "radio" { v.attr("role", "radiogroup") }
+        for (name, value) in f.about(at, o.hint) { v.attr(name, value) }
+        v.cls_text("legend", "", label)
+        f.hint(mut v, at, o.hint)
+        for (value, text) in choices {
+            f.box(mut v, at, value, text, kind)
+        }
+        f.problem(mut v, at, label)
+    }
+}
+
+priv fn Fields.box(f: Fields, mut v: web.View<Event>, at: str, value: str, text: str, kind: str) {
+    v.label { v =>
+        let key = "$at=$value.${f.shown.round}"
+        v.el("input", web.Attrs { key }) { v =>
+            v.attr("type", kind)
+            v.attr("name", at)
+            v.attr("value", value)
+            if f.shown.has(at, value) { v.attr("checked", "") }
+            v.on(web.CHANGE) { e => .Some(if kind == "radio" { .Chosen { at: at.clone(), value: value.clone() } } else { .Ticked { at: at.clone(), value: value.clone(), on: e.checked } }) }
+        }
+        v.text(" $text")
+    }
+}
+
+/// One box to tick, for a `bool`.
+pub fn Fields.tick(f: Fields, mut v: web.View<Event>, at: str, label: str, o: Options = Options {}) {
+    let key = "$at.field"
+    v.div(key: key, class: "field") { v =>
+        v.label { v =>
+            let key = "$at.${f.shown.round}"
+            v.el("input", web.Attrs { key }) { v =>
+                v.attr("type", "checkbox")
+                v.attr("name", at)
+                for (name, value) in f.about(at, o.hint) { v.attr(name, value) }
+                if f.shown.has(at, "on") { v.attr("checked", "") }
+                v.on(web.CHANGE) { e => .Some(.Ticked { at: at.clone(), value: "on", on: e.checked }) }
+            }
+            v.text(" $label")
+        }
+        f.hint(mut v, at, o.hint)
+        f.problem(mut v, at, label)
+    }
+}
+
+/// What the buttons of repeated fields say. The number of the row follows `remove`.
+pub struct RowWords { pub add: str = "Add", pub remove: str = "Remove" }
+
+/// Repeated fields. `row` draws one of them and gets its name, such as `rows/0`, and its number from 1.
+pub fn Fields.rows(f: Fields, mut v: web.View<Event>, at: str, label: str, words: RowWords = RowWords {}, row: (str, u64, mut web.View<Event>) -> ()) {
+    let group = "$at.group"
+    v.el("fieldset", web.Attrs { key: group }) { v =>
+        for (name, value) in f.about(at, "") { v.attr(name, value) }
+        v.cls_text("legend", "", label)
+        for i in 0..f.shown.rows(at) {
+            one_row(mut v, "$at/$i", i + 1, words.remove, row)
+        }
+        change_rows(mut v, ADD, at, words.add)
+        f.problem(mut v, at, label)
+    }
+}
+
+priv fn one_row(mut v: web.View<Event>, at: str, number: u64, remove: str, row: (str, u64, mut web.View<Event>) -> ()) {
+    let key = "$at.row"
+    v.div(key: key, class: "row") { v =>
+        hidden(mut v, "$at/-")
+        row(at, number, mut v)
+        change_rows(mut v, REMOVE, at, "$remove $number")
+    }
+}
+
+/// Keeps a row without a tick or a text among the sent fields.
+priv fn hidden(mut v: web.View<Event>, name: str) {
+    v.el("input", web.Attrs {}) { v =>
+        v.attr("type", "hidden")
+        v.attr("name", name)
+    }
+}
+
+/// Sends the whole form, so that it also works without the WebAssembly.
+priv fn change_rows(mut v: web.View<Event>, name: str, value: str, label: str) {
+    let key = "$value.$name"
+    v.el("button", web.Attrs { key }) { v =>
+        v.attr("type", "submit")
+        v.attr("name", name)
+        v.attr("value", value)
+        v.text(label)
+    }
+}
+
+/// The label above a control, and its hint and its problem below.
+priv fn Fields.around(f: Fields, mut v: web.View<Event>, at: str, label: str, hint: str, control: (Vec<(str, str)>, mut web.View<Event>) -> ()) {
+    let key = "$at.field"
+    v.div(key: key, class: "field") { v =>
+        v.label { v =>
+            v.attr("for", f.id(at))
+            v.text(label)
+        }
+        f.hint(mut v, at, hint)
+        let attrs = f.about(at, hint)
+        attrs.push(("id", f.id(at)))
+        control(attrs, mut v)
+        f.problem(mut v, at, label)
+    }
+}
+
+priv fn Fields.id(f: Fields, at: str) -> str { "${f.shown.id}-$at" }
+
+/// What a screen reader has to know about a control.
+priv fn Fields.about(f: Fields, at: str, hint: str) -> Vec<(str, str)> {
+    let wrong = f.shown.problem(at) is .Some(_)
+    let attrs: Vec<(str, str)> = []
+    if find(f.shown.fields, at) is .Some(d) && d.required && d.kind != .List { attrs.push(("aria-required", "true")) }
+    if wrong { attrs.push(("aria-invalid", "true")) }
+    let id = f.id(at)
+    let by = if wrong && !hint.is_empty() { "$id.problem $id.hint" } else if wrong { "$id.problem" } else if !hint.is_empty() { "$id.hint" } else { "" }
+    if !by.is_empty() { attrs.push(("aria-describedby", by)) }
+    attrs
+}
+
+priv fn Fields.hint(f: Fields, mut v: web.View<Event>, at: str, hint: str) {
+    let key = "$at.hint"
+    let id = "${f.id(at)}.hint"
+    if !hint.is_empty() { v.p(key: key, id: id, class: "hint") { v => v.text(hint) } }
+}
+
+priv fn Fields.problem(f: Fields, mut v: web.View<Event>, at: str, label: str) {
+    if f.shown.problem(at) is .Some(why) {
+        let say = f.says
+        let key = "$at.problem"
+        let id = "${f.id(at)}.problem"
+        v.p(key: key, id: id, class: "problem") { v => v.text(say(label, why)) }
+    }
+}
+
+/// The description of `rows/0/title` is that of `title` inside the item of `rows`.
+priv fn find(fields: Vec<rules.Field>, at: str) -> Option<rules.Field> {
+    let end = slash(at)
+    for field in fields {
+        if field.name != at[0..end] { continue }
+        if end == at.len() { return .Some(field.clone()) }
+        let rest = at[end + 1..]
+        if field.kind != .List { return find(field.fields, rest) }
+        let item = field.fields[0]
+        let next = slash(rest)
+        if next == rest.len() { return .Some(item.clone()) }
+        return find(item.fields, rest[next + 1..])
+    }
+    .None
+}

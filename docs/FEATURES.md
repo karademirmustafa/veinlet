@@ -4,7 +4,9 @@ Reviewed on 2027-01-02. Veinlet should offer what people know from comparable fr
 
 **Result** · All ways to render are there and tested. Missing for most sites is a second island on a page. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
-## Compared with
+[Ready parts](PARTS.md), such as a dialog or a date field, have a list of their own.
+
+
 
 | Framework | Why | Read |
 |---|---|---|
@@ -27,6 +29,7 @@ Needed by most sites. These come first.
 | Kept pages that renew in the background | Yes | Yes | Yes | Tested | |
 | Interactive parts in the browser | Yes | Yes | Yes | Tested with one island per page | [#112](https://github.com/karademirmustafa/veinlet/issues/112) |
 | Forms that work without JavaScript | Yes | Yes | Yes | Tested | |
+| A form bound to a type, with a message under each field | Guide | Guide | – | Tested, [see the guide](FORMS.md) | VL-130 |
 | Types and validation shared with the API | Yes | Yes | Yes | Tested, and any HTTP backend works | |
 | Error pages | Yes | Yes | Yes | Tested | |
 | File names with a hash | Yes | Yes | Yes | Tested | |
