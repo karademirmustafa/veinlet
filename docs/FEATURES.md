@@ -43,7 +43,7 @@ Needed by most sites. These come first.
 | Own fonts that load early | Yes | Yes | – | blood-web | VL-106 |
 | Load the next page before the click | Yes | Yes | – | Tested | |
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
-| One rule for many pages, such as a sign-in | Yes | Yes | In part | Missing | VL-127 |
+| One rule for many pages, such as a sign-in | Yes | Yes | In part | Tested with a password for the whole site | |
 | File upload | Yes | Guide | Yes | blood-web in the browser; no server side | VL-109 |
 | Browser tests in a new project | Guide | Guide | Yes | Tested, part of the checks | |
 | Several languages | Guide | Yes | – | Missing | [#54](https://github.com/karademirmustafa/veinlet/issues/54) |

@@ -26,6 +26,10 @@ pub struct InvalidConfig {}
 
 /// A page depends on its path alone: no query, cookies or other personal data.
 pub shareable service Pages {
+    /// Asked before every page, file, form and unknown address. What it returns is sent in place of the page, such as
+    /// a redirect to the sign-in, and `.None` lets the request through. It may use the whole request. Must not block, because every visitor waits for it.
+    /// A layer that wraps another one has to pass it on, or nothing is checked.
+    fn check(_req: http.Request) -> Option<http.Response> { .None }
     /// Renders a page whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy. A status of
     /// 500 or more means failure, and the last good copy stays. May block.
     fn render(path: str) -> http.Response
@@ -157,6 +161,10 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
         let status: u16 = 200
         let cause = ""
         defer log_done("request", path, status, meta.start_ns, cause)
+        if refused(req) is .Some(no) {
+            status = no.status
+            return .Reply(move no)
+        }
         if Pages.answer(req) is .Some(own) {
             status = own.status
             return .Reply(move own)

@@ -76,6 +76,7 @@ priv layer Named(shown: std.sync.Shared<Shown>, secret: std.crypto.SipKey): Page
         }
         http.Response.status(500)
     }
+    fn check(req: http.Request) -> Option<http.Response> { Pages.check(req) }
     fn answer(req: http.Request) -> Option<http.Response> { Pages.answer(req) }
     fn begin(path: str) -> Option<Start> { Pages.begin(path) }
     fn finish(path: str) -> Vec<u8> { Pages.finish(path) }

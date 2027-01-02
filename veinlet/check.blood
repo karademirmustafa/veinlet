@@ -1,0 +1,16 @@
+/// One rule for a group of pages, such as "needs a sign-in".
+namespace veinlet
+
+/// Whether the request is for `base` or anything below it. Other spellings of the path count too, such as `/%61ccount` for
+/// `/account`, so a rule that uses this cannot be passed by with one.
+pub fn is_below(req: http.Request, base: str) -> bool {
+    let path = ""
+    std.enc.push_percent_decode_lossy(mut path, std.text.from_utf8_lossy(req.path()))
+    let top = std.text.strip_suffix(base, "/") ?? base.clone()
+    path == top || path.starts_with("$top/")
+}
+
+/// The refusal of `Pages.check`. Nobody may keep it: after a sign-in, the same address has to show the page.
+priv fn refused(req: http.Request) -> Option<http.Response> needs { Pages } {
+    .Some((Pages.check(req)?).with_header("Cache-Control", "no-store"))
+}
