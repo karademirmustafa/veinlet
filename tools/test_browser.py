@@ -251,9 +251,10 @@ def check_sign_in(chrome, folder):
         chrome.wait_for("You are signed in as ömer.")
         chrome.run(SUBMIT)
         chrome.wait_for("Password")
-        chrome.run("history.go(-2)")  # The directory, whose kept copy never had the name.
-        chrome.wait_for("Sign in")
-        expect("name on the kept page after the sign-out", chrome.run("location.pathname + document.body.innerText.includes('ömer')"), "/directoryfalse")
+        chrome.send("Fetch.enable", patterns=[{"urlPattern": "*/session/visitor"}])
+        chrome.run("history.go(-2)")
+        chrome.wait_until("location.pathname == '/directory'")
+        expect("name on the kept page after the sign-out", chrome.run("document.querySelector('[data-part]').innerText"), "Sign in")
         chrome.run("history.forward()")
         time.sleep(0.3)
         expect("name after the sign-out", chrome.run("document.body.innerText.includes('ömer')"), False)

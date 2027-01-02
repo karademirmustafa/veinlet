@@ -102,11 +102,11 @@ Median of 5 visits on the machine of the service, on a 4-core Linux container: `
 `/directory` is the same for everyone, so it is [kept](#regenerate-a-page). Its line "Signed in as ada" is not part of the copy: the page has a place for it, and the browser loads it from `/session/visitor`. To add such a part, follow `server/visitor.blood`:
 
 1. Give an element `data-part="/address"`, and put into it what everyone may see until the part is there, such as a link to sign in. It stays there without JavaScript, when the visitor is not signed in and when the API is down.
-2. Put `veinlet.PART_SCRIPT` into the head as a script of `type="module"`, and allow it with `script-src ${veinlet.part_script_hash()}` and `connect-src 'self'`, as `part_csp` does. It has 0.3 KB and serves all parts of a page.
+2. Put `veinlet.PART_SCRIPT` into the head as a script of `type="module"`, and allow it with `script-src ${veinlet.part_script_hash()}` and `connect-src 'self'`, as `part_csp` does. It has 0.5 KB and serves all parts of a page.
 3. Answer the address from `answer` with `veinlet.part`, or `veinlet.no_part()` to leave the page as it is. Both send `Cache-Control: no-store`. Only an answer with status 200 is shown, and never one from a redirect, such as a sign-in page. It goes into the page as HTML, so write it with `web.render_chunk`, which escapes names.
 4. Keep the part as high as what it replaces, so that nothing below it moves.
 
-The page shows after 0.04 s however long the API takes. The part was there after 0.03 s, 0.13 s and 0.33 s in the three rows above. Each visit to the page now causes a second request, also from visitors without a session, who cost the API nothing. The script asks again when the back button brings the page out of memory, so a name does not come back after the sign-out. Use a streamed page when the part is the reason for the visit.
+The page shows after 0.04 s however long the API takes. The part was there after 0.03 s, 0.13 s and 0.33 s in the three rows above. Each visit to the page now causes a second request, also from visitors without a session, who cost the API nothing. The script takes the part out when the visitor leaves the page, and asks again when the back button brings the page out of memory, so a name does not come back after the sign-out. Use a streamed page when the part is the reason for the visit.
 
 ## Wait for the API in a route of your own
 

@@ -3,8 +3,9 @@ namespace veinlet
 
 /// Put it into the page as `<script type="module">`, with `part_script_hash` in the policy. It fills each element that has
 /// `data-part="/address"` with the HTML from there. What the page has inside the element stays when the answer is not a 200, and without
-/// JavaScript. It asks again when the back button brings the page out of memory, because the visitor may have signed out since.
-pub const PART_SCRIPT: str = "const fill=()=>document.querySelectorAll('[data-part]').forEach(async e=>{e.kept??=e.innerHTML;let own='';try{const r=await fetch(e.dataset.part,{redirect:'error'});if(r.status==200)own=await r.text()}catch{}if(own||e.own)e.innerHTML=own||e.kept;e.own=own});fill();addEventListener('pageshow',e=>e.persisted&&fill())"
+/// JavaScript. The part goes when the visitor leaves the page, and the script asks again when the back button
+/// brings the page out of memory, because the visitor may have signed out since.
+pub const PART_SCRIPT: str = "const places=document.querySelectorAll('[data-part]');let stop;const fill=()=>{stop=new AbortController;for(const e of places){e.kept??=e.innerHTML;fetch(e.dataset.part,{redirect:'error',signal:stop.signal}).then(async r=>{if(r.status==200)e.innerHTML=await r.text()}).catch(()=>{})}};fill();addEventListener('pagehide',()=>{stop.abort();for(const e of places)e.innerHTML=e.kept});addEventListener('pageshow',e=>e.persisted&&fill())"
 
 /// For `script-src`. The page also needs `connect-src 'self'`.
 pub fn part_script_hash() -> str { "'sha256-${std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(PART_SCRIPT)), .Standard)}'" }
