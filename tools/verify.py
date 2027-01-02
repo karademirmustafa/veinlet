@@ -375,6 +375,27 @@ def check_log(folder):
             page.kill()
 
 
+def check_crowd(port):
+    """A page that is already there is not refused to anybody."""
+    deadline = time.monotonic() + 8  # A render that failed while there was no API is not repeated at once.
+    while request(port, "GET", "/directory")[0] != 200 and time.monotonic() < deadline:
+        time.sleep(0.1)
+    request(port, "GET", "/directory")
+    visitors = [socket.create_connection(("127.0.0.1", port), timeout=10) for _ in range(150)]  # macOS allows 256 open files.
+    try:
+        for _ in range(10):
+            for visitor in visitors:
+                visitor.sendall(b"GET /directory HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            for visitor in visitors:
+                answer = http.client.HTTPResponse(visitor)
+                answer.begin()
+                answer.read()
+                expect("status in a crowd", answer.status, 200)
+    finally:
+        for visitor in visitors:
+            visitor.close()
+
+
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
     def wait_for(text, path="/directory"):
@@ -478,6 +499,7 @@ def main(compiler):
             try:
                 check_api(api_port, origin)
                 check_renewal(tmp, api_port)
+                check_crowd(page_port)
                 check_directory(page_port, api, api_port, page)
             finally:
                 api.kill()
