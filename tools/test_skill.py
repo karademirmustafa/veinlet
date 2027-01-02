@@ -149,7 +149,9 @@ def check_add_page(project, compiler, port):
     try:
         for name, title in pages.items():
             status, _, page = request(port, "GET", f"/{name}")
-            expect(name, (status, f"<h1>{title}</h1>".encode() in page), (200, True))
+            expect(name, (status, f"<h1>{title}</h1>".encode() in page, f'href="/{name}" aria-current="page">{title}</a>'.encode() in page), (200, True, True))
+        home = request(port, "GET", "/")[2]
+        expect("links of the first page", [f'href="/{name}">{title}</a>'.encode() in home for name, title in pages.items()], [True] * len(pages))
         stop(server)
     finally:
         server.kill()
