@@ -185,13 +185,16 @@ def update(compiler, services, running):
     """Return an error, or None when every service runs its new version."""
     files = {name: args for s in services for name, args in FILES[s].items()}
     # Files stay in target/next until every job passes, so a failed job leaves the last good ones in place.
-    jobs = [["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])],
-            *(["build", *args, "-o", f"target/next/{name}"] for name, args in files.items())]
+    jobs = {"test": ["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])],
+            **{name: ["build", *args, "-o", f"target/next/{name}"] for name, args in files.items()}}
 
     def run(job):
-        return subprocess.run([compiler, *job], cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        # Builds that share a store wait for each other.
+        name, args = job
+        return subprocess.run([compiler, "--db", f"target/store/{name}", *args],
+                              cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    for result in ThreadPoolExecutor().map(run, jobs):
+    for result in ThreadPoolExecutor().map(run, jobs.items()):
         if result.returncode:
             return result.stdout
     for name in files:
