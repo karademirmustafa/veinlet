@@ -4,6 +4,7 @@ Browsers reach the page through a proxy, which reloads open pages after each upd
 """
 import http.client
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -164,11 +165,21 @@ def restart(name, running):
         time.sleep(0.01)
 
 
+def tests(packages):
+    """The tests in these packages by name. Given a package, the compiler spends seconds on looking for more tests."""
+    found = []
+    for path in sorted(path for package in packages for path in (ROOT / package).glob("[!.]*.blood")):
+        text = path.read_text()
+        if namespace := re.search(r"^namespace (\S+)", text, re.M):
+            found += [f"{namespace[1]}.{name}" for name in re.findall(r'^test "(.*)"', text, re.M)]
+    return found
+
+
 def update(compiler, services, running):
     """Return an error, or None when every service runs its new version."""
     files = {name: args for s in services for name, args in FILES[s].items()}
     # Files stay in target/next until every job passes, so a failed job leaves the last good ones in place.
-    jobs = [["test", CONTRACT, *(package for s in services for package in PACKAGES[s])],
+    jobs = [["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])],
             *(["build", *args, "-o", f"target/next/{name}"] for name, args in files.items())]
 
     def run(job):

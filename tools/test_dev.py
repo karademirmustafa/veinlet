@@ -77,7 +77,10 @@ def main(compiler):
             # This page has no island, and its policy allows no script.
             chrome.open("http://localhost:8080/directory")
             chrome.wait_for("Directory")
-            edit(copy / "examples/addresses/server/directory.blood", '"Directory"', '"All addresses"')
+            directory = copy / "examples/addresses/server/directory.blood"
+            directory.write_text(directory.read_text().replace('"Directory"', '"All addresses"') + '\ntest "added later" {\n    assert false\n}\n')
+            wait("waiting for a fix")
+            edit(directory, "assert false", "assert true")
             wait("page: tested and running")
             chrome.wait_for("All addresses")
             chrome.run("window.old = true")
