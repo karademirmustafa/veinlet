@@ -1,16 +1,28 @@
 /// Pages that are finished when they are built. Any web host can serve the folder.
 namespace static_site
 
-priv const STYLE: str = "body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font-family: system-ui; line-height: 1.5 }"
+priv const STYLE: str = "
+body { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; font-family: system-ui; line-height: 1.5 }
+pre, .table { overflow-x: auto }
+th, td { padding: .25rem .75rem .25rem 0; text-align: left }
+.callout { padding-left: 1rem; border-left: .25rem solid }"
 
-pub fn main() fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     provide { std.sys.Host } {
         let addresses = std.json.decode<Vec<address_contract.Address>>(std.sys.Fs.read_text("examples/static/addresses.json")?)?
-        std.sys.Stdio.eprintln(build("target/site", addresses)?)
+        let posts = try { read_posts("examples/static/posts")? } catch {
+            BadPost { file, line, why } => {
+                std.sys.Stdio.eprintln("$file:$line: $why")
+                return 1
+            },
+            _ => ?,
+        }
+        std.sys.Stdio.eprintln(build("target/site", addresses, posts)?)
+        0
     }
 }
 
-priv fn build(folder: str, addresses: Vec<address_contract.Address>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn build(folder: str, addresses: Vec<address_contract.Address>, posts: Vec<Post>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let site = web.build.Site.new(folder)
     site.emit_csp = true
     site.emit_manifest = false
@@ -23,8 +35,10 @@ priv fn build(folder: str, addresses: Vec<address_contract.Address>) -> str need
                     v.li { v => v.text("${a.street}, ${a.city}") }
                 }
             }
+            post_list(mut v, posts)
         }
     }
+    add_posts(mut site, posts, style)
     // Without this page, Cloudflare Pages answers a missing file with the home page and lets browsers keep it for a year.
     site.add_page("/404.html", web.Head { title: "Not found", styles: [style], noindex: true }) { v =>
         v.main { v =>
@@ -39,7 +53,7 @@ priv fn build(folder: str, addresses: Vec<address_contract.Address>) -> str need
 
 test "the page is finished HTML without a script" {
     provide { std.sys.MemFs } {
-        build("site", [address_contract.Address { id: 1, street: "1 Main St", city: "Ankara" }])?
+        build("site", [address_contract.Address { id: 1, street: "1 Main St", city: "Ankara" }], [])?
         let page = std.sys.Fs.read_text("site/index.html")?
         assert page.contains("<li>1 Main St, Ankara</li>")
         assert !page.contains("<script")

@@ -44,7 +44,7 @@ Needed by most sites. These come first.
 | Load the next page before the click | Yes | Yes | – | Tested | |
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Tested with a password for the whole site | |
-| File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | |
+| File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | VL-183 for larger files |
 | Browser tests in a new project | Guide | Guide | Yes | Tested, part of the checks | |
 | Several languages | Guide | Yes | – | Missing | [#54](https://github.com/karademirmustafa/veinlet/issues/54) |
 
@@ -54,7 +54,7 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 
 | Feature | Next.js | Astro | Leptos | Veinlet | Next step |
 |---|---|---|---|---|---|
-| Content from Markdown files | Yes | Yes | – | blood-web, for documentation sites | VL-111 |
+| Content from Markdown files | Yes | Yes | – | Tested, without pictures | |
 | A visitor's part inside a kept page | Yes | Yes | – | Missing | VL-112 |
 | Live updates from the server | – | – | Yes | blood-web | VL-113 |
 | Islands that start when visible or idle | – | Yes | – | blood-web | VL-114 |
@@ -77,7 +77,7 @@ blood-web has these parts too. They are not compared with the other frameworks h
 | Feature | Next step |
 |---|---|
 | Very small islands (`web.slots`) | VL-173 |
-| Checks of links, labels and sizes in a build | VL-174 |
+| Warnings about broken links, images and large files in a static build | VL-174 |
 | Light and dark theme before the first picture | VL-175 |
 | Menus and dialogs without JavaScript | VL-176 |
 | WebSockets | VL-178 |
