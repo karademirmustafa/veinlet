@@ -54,6 +54,12 @@ def free_port():
         return probe.getsockname()[1]
 
 
+def build_tool(compiler, folder):
+    """Our command line tool, and the variables with which it finds the compiler."""
+    subprocess.run([compiler, "build", "veinlet.cli.main", "-o", f"{folder}/veinlet"], cwd=ROOT / "cli", check=True, stdout=sys.stderr, timeout=300)
+    return f"{folder}/veinlet", {**os.environ, "PATH": f"{Path(compiler).parent}{os.pathsep}{os.environ['PATH']}"}
+
+
 def start(binary, port, folder=None, stderr=None, **env):
     server = subprocess.Popen([binary], cwd=folder or Path(binary).parent, env={**os.environ, "FILES": str(ROOT / "examples/addresses/server"), "PORT": str(port), **env}, stderr=stderr)
     deadline = time.monotonic() + 5
@@ -172,6 +178,24 @@ def expect_style(headers, page, island=False):
     expect("style is allowed", (policy, len(headers.get_all("Content-Security-Policy"))), (wanted, 1))
 
 
+def check_languages(port):
+    """The Turkish pages are kept apart from the English ones and lead to each other."""
+    def texts(path):
+        page = request(port, "GET", path)[2].decode()
+        return re.search('<html lang="(.*?)"', page)[1], re.search("<h1>(.*?)</h1>", page)[1], re.findall('<a href="([^"]*)" lang="(.*?)" hreflang="(.*?)"', page)
+
+    for _ in range(3):  # Also from their copies.
+        expect("English list", texts("/directory"), ("en", "Directory", [("/tr/directory", "tr", "tr")]))
+        expect("Turkish list", texts("/tr/directory"), ("tr", "Dizin", [("/directory", "en", "en")]))
+        expect("Turkish city", texts("/tr/directory/Ankara"), ("tr", "Ankara", [("/directory/Ankara", "en", "en")]))
+    expect("Turkish search", texts("/tr/search?city=%C4%B0zmir+%3Cb%3E%26"), ("tr", "İzmir &lt;b&gt;&amp; adresleri", [("/search?city=%C4%B0zmir%20%3Cb%3E%26", "en", "en")]))
+    page = request(port, "GET", "/tr/directory")[2].decode()
+    expect("Turkish links", re.findall('<a href="([^"]*)"(?: aria-current="(.*?)")?>(.*?)</a>', re.search("<nav>(.*?)</nav>", page)[1]),
+           [("/", "", "Form"), ("/tr/directory", "page", "Dizin"), ("/cities", "", "Şehirler")])
+    status, headers, body = request(port, "GET", "/tr/directory/Nowhere")
+    expect("Turkish error", (status, "Nowhere için adres yok" in body.decode(), b'<html lang="tr"' in body, headers["Cache-Control"]), (404, True, True, "no-store"))
+
+
 def expect_problem(port, path, status, title):
     """An error page that leads back to the start and that nobody keeps."""
     found, headers, page = request(port, "GET", path)
@@ -257,19 +281,24 @@ def check_search(port, url):
             ("/cities", "/cities", "Cities", "How many addresses each city has."),
             ("/directory", "/directory", "Directory", "Every saved address."),
             ("/directory/%41nkara", "/directory/Ankara", "Ankara", "Addresses in Ankara."),
-            (strange, strange, "İzmir <b>&", "Addresses in İzmir <b>&.")):
+            (strange, strange, "İzmir <b>&", "Addresses in İzmir <b>&."),
+            ("/tr/directory", "/tr/directory", "Dizin", "Kayıtlı bütün adresler."),
+            ("/tr" + strange, "/tr" + strange, "İzmir <b>&", "İzmir <b>& adresleri.")):
         page = request(port, "GET", path)[2].decode()
         head = {name: html.unescape(text) for name, text in re.findall(r'<meta (?:name|property)="([^"]+)" content="([^"]*)">', page)}
         expect(f"description of {path}", [head.get(name) for name in ("description", "og:description", "og:title", "og:url", "twitter:card")],
                [description, description, title, url + own, "summary"])
         expect(f"address of {path}", re.findall(r'<link rel="canonical" href="([^"]*)">', page), [url + own])
+        plain = own.removeprefix("/tr")
+        expect(f"languages of {path}", re.findall(r'<link rel="alternate" hreflang="([^"]*)" href="([^"]*)">', page),
+               [("en", url + plain), ("tr", f"{url}/tr{plain}"), ("x-default", url + plain)] if "directory" in own else [])
     expect("error pages have no address", b"canonical" in request(port, "GET", "/nope")[2], False)
     expect("robots", request(port, "GET", "/robots.txt")[2].decode(), f"User-agent: *\nAllow: /\nSitemap: {url}/sitemap.xml\n")
     status, headers, body = request(port, "GET", "/sitemap.xml")
     expect("sitemap", (status, headers.get_content_type()), (200, "application/xml"))
     listed = [entry.text for entry in ElementTree.fromstring(body).iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
     expect("addresses in the sitemap", sorted(listed),
-           sorted(url + path for path in ("/", "/cities", "/directory", "/directory/Ankara", "/directory/Bursa", "/directory/Izmir", strange)))
+           sorted(url + path for path in ("/", "/cities", *(start + path for start in ("", "/tr") for path in ("/directory", "/directory/Ankara", "/directory/Bursa", "/directory/Izmir", strange)))))
     expect("pages in the sitemap", {request(port, "GET", page.removeprefix(url))[0] for page in listed}, {200})
     # From the second visit on, a copy does not wait for the renders of other pages.
     expect("kept sitemap", request(port, "GET", "/sitemap.xml")[2], body)
@@ -479,19 +508,20 @@ def check_renewal(folder, api_port):
         ]:
             expect(f"renewal with {name}", request(port, "POST", "/directory", **headers)[0], status)
             expect(f"page after {name}", b"Bursa" in request(port, "GET", "/directory")[2], renewed)
+        expect("first Turkish copies", [request(port, "GET", path)[0] for path in ("/tr/directory", "/tr/directory/Bursa")], [200, 200])
         expect("add another", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "street": "New St 7", "city": "Bursa"})[0], 201)
         key, before = {"Authorization": "Bearer secret"}, log.stat().st_size
-        for path, headers, status in (("/renew-pages?shows=addresses", {}, 401), ("/renew-pages", key, 400), ("/renew-pages?shows=addresses&shows=city:Bursa", key, 204)):
+        for path, headers, status in (("/renew-pages?shows=addresses", {}, 401), ("/renew-pages", key, 400), ("/renew-pages?shows=addresses&shows=city:Bursa", key, 204), ("/renew-pages?shows=city:Bursa", key, 204)):
             expect(f"renewal by name {path}", request(port, "POST", path, **headers)[0], status)
-        for path in ("/directory", "/directory/Bursa"):
+        for path in ("/directory", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa"):
             _, headers, body = request(port, "GET", path)
             expect(f"{path} after a renewal by name", (b"New St 7" in body, "Veinlet-Shows" in headers), (True, False))
         expect("search", [request(port, "GET", f"/search?city={n}")[0] for n in range(3)], [200] * 3)
         stop(page)
         expect("pages renewed by name", sorted(line["fields"]["path"] for line in map(json.loads, log.read_text()[before:].splitlines()) if line["msg"] == "render"),
-               ["/directory", "/directory/Bursa"])
+               ["/directory", "/directory/Bursa", "/directory/Bursa", "/tr/directory", "/tr/directory/Bursa", "/tr/directory/Bursa"])
         expect("counters without the searches", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
-               [{"hits": 5, "waited": 0, "refused": 0, "renders": 7, "failures": 0, "dropped": 0}])
+               [{"hits": 7, "waited": 0, "refused": 0, "renders": 13, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
 
@@ -819,6 +849,7 @@ def check_directory(port, api, api_port, page):
         expect(f"directory of {city}", (status, b"<title>Izmir</title>" in body, b"1 Main St, Izmir" in body, b"Ankara" in body),
                (200, True, True, False))
     check_filter(port)
+    check_languages(port)
     strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
     expect_problem(port, strange, 404, "No addresses in İzmir &lt;b&gt;&amp;")
     expect_problem(port, "/nope", 404, "Page not found")

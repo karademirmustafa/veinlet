@@ -19,6 +19,9 @@ priv const SIGN_IN: u32 = 16
 priv const SIGN_OUT: u32 = 17
 priv const FORM_LIST: u32 = 18
 priv const FORM_ADD: u32 = 19
+priv const TURKISH_SEARCH: u32 = 20
+priv const TURKISH_DIRECTORY: u32 = 21
+priv const TURKISH_CITY: u32 = 22
 
 priv const SITEMAP_PATH: str = "/sitemap.xml"
 
@@ -31,6 +34,7 @@ pub layer Site(wasm: veinlet.Asset, hills: veinlet.Picture, figtree: veinlet.Ass
         b.add_with_plan(.Get, SITEMAP_PATH, SITEMAP, .Worker {})?
         b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?
         b.add_with_plan(.Get, SEARCH_PATH, SEARCH, .Worker {})?
+        b.add_with_plan(.Get, "/tr$SEARCH_PATH", TURKISH_SEARCH, .Worker {})?
         b.add_with_plan(.Get, "$PICTURE_PATH{city}", PICTURE, .Worker {})?
         b.add(.Post, "$PICTURE_PATH{city}", SAVE_PICTURE, http.RoutePolicy { body_plan: .Worker {}, max_body: .Some(MAX_UPLOAD) })?
         b.add_with_plan(.Get, SESSION_PATH, SESSION, .Worker {})?
@@ -39,7 +43,9 @@ pub layer Site(wasm: veinlet.Asset, hills: veinlet.Picture, figtree: veinlet.Ass
         b.add_with_plan(.Get, "$FORM_API${address_contract.PATH}", FORM_LIST, .Worker {})?
         b.add_with_plan(.Post, "$FORM_API${address_contract.PATH}", FORM_ADD, .Worker {})?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
+        b.add_with_plan(.Get, "/tr/directory", TURKISH_DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
+        b.add_with_plan(.Get, "/tr/directory/{city}", TURKISH_CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
         b.add_with_plan(.Post, "/directory/{city}", RENEW_CITY, .Worker {})?
         b.add_with_plan(.Post, veinlet.RENEW_PATH, RENEW_SHOWN, .Worker {})?
@@ -117,7 +123,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         if sign_in != "" && sign_in != "on" { fail std.Malformed { at: 0 } }
         let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
-        let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
+        let target = std.os.env("VEINLET_TARGET") ?? "target"
+        let wasm = veinlet.Asset.read("${target}/page.wasm", "page.wasm", "application/wasm")?
         let files = std.os.env("FILES") ?? "examples/addresses/server"
         // The page shows it at most 544 pixels wide, and many screens have two dots for each.
         let hills = veinlet.Picture.read("$files/hills.jpg", "hills.jpg", [400, 800, 1200])?

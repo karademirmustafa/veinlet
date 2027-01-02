@@ -1,27 +1,34 @@
 /// Pages that are the same for everyone, so they are kept and rendered again in the background:
-/// `/directory` lists every address and `/directory/{city}` those of one city.
+/// `/directory` lists every address and `/directory/{city}` those of one city. Below `/tr` they are in Turkish.
 namespace address_server
 
-priv fn directory(path: str, links: Links) -> http.Response needs { http.Client, std.Log } {
-    let all = fetch(path, links.api_internal_url) catch { _ => return problem_page(503, "Not available", NOT_AVAILABLE) }
+priv fn directory(full_path: str, links: Links) -> http.Response needs { http.Client, std.Log } {
+    let (l, path) = language_of(full_path)
+    let all = fetch(full_path, links.api_internal_url) catch { _ => return not_available(l) }
     let city = city_of(path)
     let addresses = if city is .Some(c) { all.filter({ a => a.city == c }) } else { all }
-    if city is .Some(c) && addresses.is_empty() { return problem_page(404, "No addresses in $c", "Nobody has saved one there yet.") }
-    let description = if city is .Some(c) { "Addresses in $c." } else { "Every saved address." }
-    let own_path = if city is .Some(c) { city_path(c) } else { path.clone() }
-    let title = city ?? "Directory"
-    let page = web.http.page(described(head(title), description, links.public_url, own_path), .Static) { v =>
-        navigation(mut v, path)
+    if city is .Some(c) && addresses.is_empty() {
+        return problem_page(404, l.say("No addresses in $c", "$c için adres yok"), l.say("Nobody has saved one there yet.", "Henüz kimse kaydetmedi."), l)
+    }
+    let description = if city is .Some(c) { l.say("Addresses in $c.", "$c adresleri.") } else { l.say("Every saved address.", "Kayıtlı bütün adresler.") }
+    let own_path = if city is .Some(c) { city_path(c) } else { "/directory" }
+    let title = city ?? l.say("Directory", "Dizin")
+    let page_head = described(l.head(title), description, links.public_url, l.path(own_path))
+    translated(mut page_head, links.public_url, own_path)
+    let page = web.http.page(page_head, .Static) { v =>
+        navigation(mut v, full_path, l)
         v.main { v =>
             v.h1 { v => v.text(title) }
-            search_form(mut v, city ?? "")
+            search_form(mut v, city ?? "", l)
             address_list(mut v, addresses)
-            if city is .Some(c) { v.p { v => v.link(picture_path(c)) { v => v.text("Picture of $c") } } }
+            if city is .Some(c) { v.p { v => v.link(picture_path(c)) { v => v.text(l.say("Picture of $c", "$c fotoğrafı")) } } }
+            other_language(mut v, l, own_path)
         }
     }
     with_rules(page.with_header("Content-Security-Policy", static_csp()))
 }
 
+/// Of a path in the default language.
 priv fn city_of(path: str) -> Option<str> {
     let encoded = std.text.strip_prefix(path, "/directory/") ?? return .None
     let city = ""

@@ -25,6 +25,11 @@ jobs:
       - run: python3 tools/toolchain.py install .blood-toolchain
       - if: runner.os == 'macOS'
         run: brew install --quiet llvm lld
+      - name: Test the command line tool
+        run: |
+          .blood-toolchain/blood run tools/embed.blood -- --check
+          cd cli
+          for step in check lint test; do ../.blood-toolchain/blood $step; done
       - run: python3 tools/verify.py .blood-toolchain/blood
       - run: python3 tools/test_dev.py .blood-toolchain/blood
       - run: python3 tools/test_skill.py .blood-toolchain/blood
@@ -80,14 +85,18 @@ jobs:
       - name: Create a project with the package of this change
         run: |
           sed -i 's/branch: "main"/rev: "${{ github.sha }}"/' skills/veinlet/template/site/package.blood
-          BLOOD=.blood-toolchain/blood sh skills/veinlet/new.sh my-site
+          export PATH="$PWD/.blood-toolchain:$PATH"
+          blood run tools/embed.blood
+          (cd cli && blood build veinlet.cli.main -o ../target/veinlet)
+          target/veinlet new my-site
           grep -q ${{ github.sha }} my-site/package.lock
       - name: Run the project's own workflow, with nothing installed or fetched before
         run: |
           rm -rf ~/.cache/blood my-site/target
           sudo apt-get remove -y brotli lld
           cp my-site/package.lock before.lock
-          python3 -c 'import yaml; print(*(s["run"] for s in yaml.safe_load(open("my-site/.github/workflows/check.yml"))["jobs"]["check"]["steps"] if "run" in s), sep="\n")' > steps.sh
+          export GITHUB_PATH=/dev/null PATH="$RUNNER_TEMP/blood:$PATH"
+          python3 -c 'import yaml; print(*("(" + s["run"] + ")" for s in yaml.safe_load(open("my-site/.github/workflows/check.yml"))["jobs"]["check"]["steps"] if "run" in s), sep="\n")' > steps.sh
           cd my-site
           time bash -eo pipefail ../steps.sh
           cmp ../before.lock package.lock

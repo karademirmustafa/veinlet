@@ -12,9 +12,11 @@ Python 3.9 or newer, no packages to install. Run from the repository root:
 git config core.hooksPath .githooks   # once per clone: check every commit
 python3 tools/toolchain.py install .blood-toolchain   # once: the pinned compiler
 python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real requests
-python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py or watch.py, needs Chrome
-python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills/ or veinlet, needs Chrome
-python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page or the template's browser_test.py, needs Chrome
+.blood-toolchain/blood run tools/embed.blood          # after a change to the template: copies it into cli/
+(cd cli && ../.blood-toolchain/blood test)            # after a change to cli/, with `check` and `lint`
+python3 tools/test_dev.py .blood-toolchain/blood      # after a change to cli/, needs Chrome
+python3 tools/test_skill.py .blood-toolchain/blood    # after a change to cli/, skills/ or veinlet, needs Chrome
+python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
 python3 tools/test_backends.py .blood-toolchain/blood # after a change to another backend in examples/, the contract or the pages
 python3 tools/test_update.py .blood-toolchain/blood   # after a change to how the page service starts, stops or answers
 python3 tools/test_static.py http://localhost:8080     # after a change to examples/static, with its container running, both built with SITE_ORIGIN=https://example.com
@@ -38,6 +40,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | Path | Contents |
 |---|---|
 | `veinlet` | What blood-web lacks: pages that are kept and regenerated, pages that are streamed while their data loads, and built files served at an address with their hash |
+| `cli` | `veinlet`, the command line tool: starts, runs, extends and checks a project. A package of its own. |
 | `examples/addresses/contract` | Path, types, errors and validation shared by both sides. Depends on nothing. |
 | `examples/addresses/api` | Example backend. Must never depend on blood-web. |
 | `examples/addresses/page` | The island and its tests |
@@ -47,9 +50,10 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `comparison` | The same two pages in Next.js and Astro, with the scripts that measure all three |
 | `examples/static` | Static generation with blood-web's site builder, and the nginx settings for its container |
 | `skills/veinlet` | Skill and project template for people who build with Veinlet. Not rules for this repository. |
+| `veinlet.json` | The services of the example, for `veinlet dev` |
 | `compose.yaml`, `Caddyfile` | Both services behind one https address |
 | `.githooks/` | Fast checks before each commit |
-| `tools/` | Pinned toolchain, development loop and checks |
+| `tools/` | Pinned toolchain and checks |
 | `docs/CONTRACT.md` | The example contract in HTTP and JSON, for backends in other languages |
 | `docs/RENDERING.md` | When to use which kind of page |
 | `docs/FEATURES.md` | Features compared with Next.js, Astro and Leptos, and what comes next |
@@ -63,6 +67,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 - One behavior per PR. Keep existing edits intact.
 - Use real Blood syntax and the pinned compiler. The guides are in `.blood-toolchain/share/guide`, the signatures in `.blood-toolchain/share/skill`.
 - Check what blood-web and Blood's own packages already do before adding an abstraction. Do not copy their code.
+- Write tools and tests in Blood. Python is being replaced, so add no new Python files, except where Python is the subject.
 - Keep code lean. Comment only on reasons the code cannot show.
 - Keep code, documentation and GitHub records in English.
 

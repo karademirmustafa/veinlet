@@ -1,0 +1,7 @@
+{
+  "shared": "examples/addresses/contract",
+  "services": [
+    {"name": "page", "packages": ["veinlet", "examples/addresses/page", "examples/addresses/server"], "program": "address_server.main", "wasm": "address_page.bw_call"},
+    {"name": "api", "packages": ["examples/addresses/api"], "program": "address_api.main", "port": 8081}
+  ]
+}
