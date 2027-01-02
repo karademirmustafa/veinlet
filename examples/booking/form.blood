@@ -73,7 +73,8 @@ priv fn draw(s: State, mut v: web.View<Msg>) {
 priv fn status(s: State) -> str {
     if s.save.is_running() { return "Booking..." }
     match s.save.error() {
-        .Some(.BadRequest(_, _)) => "",
+        // The form says it better.
+        .Some(.BadRequest(_, _)) if s.form.is_wrong() => "",
         .Some(_) => "That did not save. Try again.",
         .None => if s.save.value() is .Some(b) && !s.form.is_wrong() { "Booked ${b.title}." } else { "" },
     }
@@ -98,6 +99,9 @@ test "a refusal of the API appears under its field, and a saved form is empty ag
     assert t.render_html().contains("Booked Party.") && t.state().form.text_at("title") == ""
     t.send(.Form(.Sent(sent.clone())))
     reply(mut t, 502, "")
+    assert !t.render_html().contains("Booked") && t.render_html().contains("That did not save.")
+    t.send(.Form(.Sent(sent.clone())))
+    reply(mut t, 400, "")
     assert !t.render_html().contains("Booked") && t.render_html().contains("That did not save.")
 }
 
