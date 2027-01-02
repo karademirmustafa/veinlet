@@ -136,8 +136,9 @@ def check_add_page(project, compiler, port):
     layout.write_text(written.replace('"Kept"),\n', '"Kept"),\n        ("/match", "This & that"),\n'))
     for name in pages:
         expect(f"add {name}", add(name).returncode, 0)
+    expect("add a page per record", add("cities/{name}").returncode, 0)
     files = {path: path.read_bytes() for path in (project / "site").iterdir()}
-    for name, why in (("items", "exists already"), ("kept", "exists already"), ("healthz", "exists already"), ("Two words", "A name has"), ("../out", "A name has")):
+    for name, why in (("items", "exists already"), ("cities/{name}", "exists already"), ("cities/{name}/more", "A name has"), ("cities/{na-me}", "A name has"), ("kept", "exists already"), ("healthz", "exists already"), ("Two words", "A name has"), ("../out", "A name has")):
         refused = add(name)
         expect(f"add {name}", (refused.returncode, why in refused.stderr), (1, True))
     expect("nothing changed", {path: path.read_bytes() for path in (project / "site").iterdir()} == files, True)
@@ -160,6 +161,9 @@ def check_add_page(project, compiler, port):
         for name, title in pages.items():
             status, _, page = request(port, "GET", f"/{name}")
             expect(name, (status, f"<h1>{title}</h1>".encode() in page, f'href="/{name}" aria-current="page">{linked[name]}</a>'.encode() in page, b"<footer>" in page), (200, True, True, True))
+        for name, wanted, title in (("example", 200, "example"), ("%65xample", 200, "example"), ("nobody", 404, "Not found"), ("%3Cb%3E%ff", 404, "Not found")):
+            status, _, page = request(port, "GET", f"/cities/{name}")
+            expect(f"record {name}", (status, f"<h1>{title}</h1>".encode() in page), (wanted, True))
         home = request(port, "GET", "/")[2]
         expect("links of the first page", [f'href="/{name}">{title}</a>'.encode() in home for name, title in linked.items() if name], [True] * (len(linked) - 1))
         stop(server)
