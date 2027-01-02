@@ -1,0 +1,84 @@
+/// `veinlet` starts a project, runs it while you work on it, adds pages and checks it.
+namespace veinlet.cli
+
+/// Starts, runs, extends and checks a Veinlet project
+@derive(cli.Command)
+@cli.Command(name: "veinlet")
+enum Command {
+    @cli.Command(help: "Start a project in a new directory, and check it")
+    New {
+        @cli.Command(positional: true, value_name: "DIRECTORY", help: "Where to put it, such as my-site")
+        directory: str,
+        @cli.Command(hidden: true, value_name: "URL", help: "Git repository with Veinlet, for a fork or a test")
+        modules: Option<str>,
+    },
+    @cli.Command(help: "Run the site, and after each save rebuild, restart and test only what changed")
+    Dev {
+        @cli.Command(value_name: "PORT", help: "Port of the page. The two after it are used too")
+        port: u16 = 8080,
+        @cli.Command(value_name: "URL", help: "The backend, otherwise API_URL. Without both, sample_api.json answers if nothing runs on the next port")
+        api: Option<str>,
+    },
+    @cli.Command(help: "Add a page with its route, its link and a test")
+    Add {
+        @cli.Command(positional: true, value_name: "PAGE", help: "Such as opening-hours, or 'cities/{name}' for one page per record")
+        page: str,
+    },
+    @cli.Command(help: "Check, test and build everything, and use the pages in Chrome")
+    Check,
+}
+
+struct Refused { reason: str }
+
+fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? () }
+
+/// Returns the exit code. A cancelled scope ends `dev`, and fails the others.
+fn run(command: Command) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    try {
+        match command {
+            .New { directory, modules } => start(directory, modules)?,
+            .Dev { port, api } => dev(port, api)?,
+            .Add { page } => add(page)?,
+            .Check => {
+                check(".")?
+                std.sys.Stdio.eprintln("All checks passed")
+            }
+        }
+        0
+    } catch {
+        Refused { reason } => {
+            std.sys.Stdio.eprintln(reason)
+            1
+        }
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("$path: $kind")
+            1
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("A file of the project is not UTF-8 text")
+            1
+        }
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        cli.run<Command>() { command =>
+            // Without this, a signal or a closed terminal would leave servers and Chrome behind.
+            let watched: Vec<std.sys.Signal> = [.Int, .Term, .Quit]
+            // Watching it would undo `nohup`, which takes the terminal away.
+            if std.sys.Stdio.is_tty(0) { watched.push(.Hup) }
+            let signals = std.sys.Signals.open(watched)?
+            defer { std.sys.Signals.close(move signals) ?? () }
+            // Threads may not read it themselves.
+            let environment = std.sys.Env.snapshot()
+            let code = std.sync.Atomic.new(0u8)
+            scope {
+                let work = fork { provide { std.sys.Env.Fixed(environment.clone()) } { code.store(run(command), .Release) } }
+                while !work.is_finished() && (std.sys.Signals.wait(signals, .Some(20_000_000)) ?? .None) is .None { }
+                work.cancel()
+            }
+            code.load(.Acquire)
+        }
+    }
+}

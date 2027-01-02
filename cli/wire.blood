@@ -1,0 +1,120 @@
+/// The little HTTP that the tool needs. Each connection carries one request, and its end ends the answer.
+namespace veinlet.cli
+
+struct Head { first: str, fields: Vec<(str, str)> }
+
+fn Head.get(h: Head, name: str) -> Option<str> {
+    for (key, value) in h.fields { if key.eq_ignore_ascii_case(name) { return .Some(value.clone()) } }
+    .None
+}
+
+fn Head.length(h: Head) -> u64 { (h.get("Content-Length") ?? "0").parse_u64() ?? 0 }
+
+fn Head.text(h: Head) -> str {
+    let text = "${h.first}\r\n"
+    for (key, value) in h.fields { text.push("$key: $value\r\n") }
+    "$text\r\n"
+}
+
+/// 200 in `HTTP/1.1 200 OK`.
+fn Head.status(h: Head) -> u16 {
+    let code = (h.first.split(" ").get(1) ?? "0").parse_u64() ?? 0
+    code.to_u16()
+}
+
+/// The next line without its end. `rx` keeps what follows it.
+fn take_line(mut rx: std.bytes.Bytes) -> Option<str> {
+    let end = std.bytes.find(rx.view_of(), 0, rx.len(), std.bytes.of_str("\r\n").view_of())
+    if end == rx.len() { return .None }
+    let line = std.text.from_utf8_lossy(rx.view_range(0, end))
+    rx.consume(end + 2)
+    .Some(line)
+}
+
+/// Nothing comes back when the other side left.
+fn receive_line(from: std.os.Fd, mut rx: std.bytes.Bytes) -> Option<str> needs { std.sys.Net } fails { std.sys.IoError } {
+    while true {
+        if take_line(mut rx) is .Some(line) { return .Some(line) }
+        if rx.len() > 1_000_000 || std.sys.Net.recv(from, mut rx)? == 0 { return .None }
+    }
+    .None
+}
+
+fn receive_head(from: std.os.Fd, mut rx: std.bytes.Bytes) -> Option<Head> needs { std.sys.Net } fails { std.sys.IoError } {
+    let head = Head { first: receive_line(from, mut rx)? ?? return .None, fields: [] }
+    while true {
+        let line = receive_line(from, mut rx)? ?? return .None
+        if line.is_empty() { return .Some(head) }
+        let (name, value) = (line.split(":")[0].clone(), line.splitn(":", 2).get(1) ?? "")
+        head.fields.push((name, value.trim()))
+    }
+    .None
+}
+
+/// Passes on `left` bytes, or everything until the other side ends.
+fn copy(from: std.os.Fd, mut rx: std.bytes.Bytes, to: std.os.Fd, length: u64) needs { std.sys.Net } fails { std.sys.IoError } {
+    let left = length
+    while left > 0 {
+        if rx.is_empty() && std.sys.Net.recv(from, mut rx)? == 0 { return }
+        let part = std.num.min(left, rx.len())
+        std.sys.Net.send(to, rx.view_range(0, part))?
+        rx.consume(part)
+        left -= part
+    }
+}
+
+/// Passes on a body in chunks without their sizes.
+fn copy_chunks(from: std.os.Fd, mut rx: std.bytes.Bytes, to: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+    while receive_line(from, mut rx)? is .Some(line) {
+        // The end of the chunk before.
+        if line.is_empty() { continue }
+        let at: u64 = 0
+        let size = std.bytes.parse_u64(std.bytes.of_str(line).view_of(), 16, mut at) ?? 0
+        if size == 0 { return }
+        copy(from, mut rx, to, size)?
+    }
+}
+
+fn send_text(to: std.os.Fd, text: str) needs { std.sys.Net } fails { std.sys.IoError } { std.sys.Net.send(to, std.bytes.of_str(text).view_of())? }
+
+fn answer(to: std.os.Fd, status: str, fields: str, body: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    send_text(to, "HTTP/1.1 $status\r\n${fields}Connection: close\r\n\r\n$body")?
+}
+
+struct Reply { status: u16, body: std.bytes.Bytes }
+
+/// Asks a program on this machine. Status 0 means that nothing answered within five seconds.
+fn ask(port: u16, method: str, path: str, body: str) -> Reply needs { std.sys.Net, std.tasks.Tasks } {
+    let none = Reply { status: 0, body: std.bytes.Bytes.new() }
+    try { with_timeout(std.time.seconds(5)) { ask_patiently(port, method, path, body)? } } catch {
+        std.sys.IoError { .. } => none,
+        std.tasks.Timeout {} => none,
+    }
+}
+
+fn ask_patiently(port: u16, method: str, path: str, body: str) -> Reply needs { std.sys.Net } fails { std.sys.IoError } {
+    let server = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+    defer { std.sys.Net.close_quiet(move server) }
+    send_text(server, "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\n\r\n$body")?
+    let rx = std.bytes.Bytes.new()
+    let head = receive_head(server, mut rx)? ?? return Reply { status: 0, body: move rx }
+    while std.sys.Net.recv(server, mut rx)? > 0 { }
+    Reply { status: head.status(), body: move rx }
+}
+
+fn healthy(port: u16) -> bool needs { std.sys.Net, std.tasks.Tasks } { ask(port, "GET", "/healthz", "").status == 200 }
+
+/// Threads that answer requests. An open page keeps one, and a browser opens up to six at once.
+const THREADS: u64 = 48
+
+/// The next connection, or nothing when the program ends.
+fn accept(listener: std.os.Fd) -> Option<std.os.Fd> needs { std.sys.Net } {
+    while !std.tasks.scope_cancelled() {
+        return .Some(std.sys.Net.accept(listener) catch { std.sys.IoError { .. } => continue })
+    }
+    .None
+}
+
+fn bind(port: u16) -> std.os.Fd needs { std.sys.Net } fails { Refused } {
+    std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {}) catch { std.sys.IoError { .. } => fail Refused { reason: "Port $port is in use by another program" } }
+}
