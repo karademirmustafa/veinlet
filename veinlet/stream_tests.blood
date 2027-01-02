@@ -2,7 +2,7 @@ namespace veinlet
 
 priv layer Slow: Pages {
     fn render(_path: str) -> http.Response { http.Response.status(404) }
-    fn finish(path: str) -> Vec<u8> {
+    fn finish(path: str, _own: str) -> Vec<u8> {
         assert path == "/slow" // Not asked for a visitor who left.
         long_rest()
     }
@@ -56,7 +56,7 @@ test "a page beyond the queue is refused and leaves nothing behind, and a page i
 priv layer Counted(flights: std.sync.Shared<Flights>): Pages {
     let loads: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
     fn render(_path: str) -> http.Response { http.Response.status(404) }
-    fn finish(path: str) -> Vec<u8> {
+    fn finish(path: str, _own: str) -> Vec<u8> {
         let n = loads.fetch_add(1, .SeqCst) + 1
         if n == 1 {
             flights.with { f =>
@@ -169,4 +169,26 @@ test "the parts of a compressed page are one gzip file, and the first is readabl
     let page = std.compress.gzip.decompress(out.view_of(), 1_000_000)?
     assert page[..6] == first[..] && page[6..] == long_rest()[..]
     assert out.len() < page.len() / 2
+}
+
+priv layer Private: Pages {
+    fn render(_path: str) -> http.Response { http.Response.status(404) }
+    fn finish(path: str, own: str) -> Vec<u8> { std.bytes.of_str("$path of $own") }
+}
+
+test "what belongs to one visitor reaches nobody else who waits for the same page" {
+    let flights = flights_new()
+    defer flights_release(move flights)
+    flights.with { f =>
+        for (id, own) in [(1u64, "ada"), (2, ""), (3, "bob"), (4, "ada"), (5, "")] {
+            let _ = take_off(f, id, "/mine", Start { head: http.ResponseHead.new(200), first: [], own: own.clone() }, 8)
+        }
+        assert f.loading.load(.SeqCst) == 4 // Only the two without anything of their own share.
+        f.jobs.close()
+        provide { Private, std.sys.Clock.Test } { finish_pages(f, { => () }) }
+        for (id, seen) in [(1u64, "/mine of ada"), (2, "/mine of "), (3, "/mine of bob"), (4, "/mine of ada"), (5, "/mine of ")] {
+            let out = std.bytes.Bytes.new()
+            assert next_part(f, id, mut out) is .Done && std.text.from_utf8_lossy(out.view_of()) == seen
+        }
+    }
 }

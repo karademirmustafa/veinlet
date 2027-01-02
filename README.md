@@ -77,7 +77,25 @@ To add such a page:
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
 
-Like a kept page, it depends on its path alone. Unlike one, its data is never older than the visit: a load that has already begun is not shared. With an API that takes 0.2 s and `streams: 8`, 200 visitors at the same moment caused 9 API requests, and the slowest had the page after 0.4 s. Visits one after another each ask the backend, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
+Without `own`, the rest depends on the path alone, as a kept page does. Unlike that page, its data is never older than the visit: a load that has already begun is not shared. With an API that takes 0.2 s and `streams: 8`, 200 visitors at the same moment caused 9 API requests, and the slowest had the page after 0.4 s. Visits one after another each ask the backend, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
+
+### Show a visitor their own data
+
+`/mine` shows a [signed-in](#let-visitors-sign-in) visitor the addresses that they added. To add such a page, follow `server/mine.blood`:
+
+1. Read what you need from the request in `begin`, such as the token in the cookie, and return it as `own` in `veinlet.Start`. Veinlet gives it to `finish`, and the rest goes to this visitor alone. `finish` gets nothing else of the request, so a page without `own` cannot show personal data in the part that visitors share. The same way works for the query.
+2. Send it with `Cache-Control: no-store`, as `web.http.stream_head` does by itself.
+3. Let the backend check the token. When it refuses, say so in `finish`: the status and the headers have left by then.
+
+Each visitor costs a request to the backend and a place among the 64, and `streams` of them load at a time. Time until the first text in Chrome, when the page has no data of anyone in its first part:
+
+| The API answers after | In one part, as `/session` | Streamed, as `/mine` |
+|---|---|---|
+| a few ms | 0.04 s | 0.03 s |
+| 0.1 s | 0.12 s | 0.02 s |
+| 0.3 s | 0.33 s | 0.03 s |
+
+Median of 5 visits on the machine of the service, on a 4-core Linux container: `python3 tools/measure_own.py .blood-toolchain/blood`. Send a page in one part, with `answer`, when its status depends on the data, as with a 404 for somebody else's order.
 
 ## Wait for the API in a route of your own
 
@@ -147,9 +165,9 @@ In the image, this is `docker compose run --rm api ./server add-visitor ada`. Th
 2. The form sends its requests to `/api/v1/addresses` of the page service, which adds the token and passes them on. So it does not matter at which address the API is, and the API needs no cookies.
 3. A form from another website is refused by `web.http.check_csrf`, and the cookie is `SameSite=Lax`.
 4. `check` sends a visitor without the cookie from `/` to `/session`. This is only for convenience and protects nothing, because it cannot know whether a token works. The API refuses a wrong or old one, and the page service then takes the cookie away.
-5. `/session` is the only page that says who is signed in. It is rendered for each visit and sent with `Cache-Control: no-store`. Kept and streamed pages never learn who asks, so they cannot show it to somebody else.
+5. Only `/session` and [`/mine`](#show-a-visitor-their-own-data) show something of the visitor. Both are made for each visit and sent with `Cache-Control: no-store`. The other pages never learn who asks, so they cannot show it to somebody else.
 
-To use it with your own backend, give it the three requests in [the contract](docs/CONTRACT.md#the-contract-in-http-and-json) and keep `server/session.blood`. The example API makes the passwords itself, at random. That is why their plain SHA-256 is safe to store, and why nothing limits the attempts. When people choose their own, use a slow hash such as `web.auth.hash_password` of blood-web and limit the attempts.
+To use it with your own backend, give it the requests in [the contract](docs/CONTRACT.md#the-contract-in-http-and-json) and keep `server/session.blood`. The example API makes the passwords itself, at random. That is why their plain SHA-256 is safe to store, and why nothing limits the attempts. When people choose their own, use a slow hash such as `web.auth.hash_password` of blood-web and limit the attempts.
 
 Over `http`, set `PUBLIC_URL=http://localhost:8080`, because Safari takes a `Secure` cookie only from https. Without `PUBLIC_URL`, the cookie is always `Secure`.
 
@@ -454,6 +472,7 @@ Paths are relative to `examples/addresses`.
 | The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
 | The password for the whole site | `server/password.blood` | `tools/verify.py` |
+| A visitor's own addresses | `server/mine.blood`, `api/session.blood` | `tools/verify.py` |
 | Signing in, and what needs it | `api/session.blood`, `server/session.blood`, `check` in `server/pages.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 

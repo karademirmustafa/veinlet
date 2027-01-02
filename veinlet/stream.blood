@@ -19,10 +19,22 @@ pub struct Start {
     /// Sent as the rest when the page's turn came too late, such as an apology. Without it, the page
     /// waits on, and a server that stops may cut it off.
     pub too_late: Option<Vec<u8>> = .None
+    /// What `finish` needs from this visitor's request, such as the token of a session or the query. When it is filled,
+    /// nobody else gets the rest of the page. Empty for a page that is the same for everyone.
+    pub own: str = ""
+}
+
+/// One load of data, for everyone who waits for it.
+@derive(Eq, std.Hash)
+priv struct Job {
+    path: str
+    own: str
+    /// The one visitor that it is for, or 0.
+    id: u64
 }
 
 priv struct Flight {
-    path: str
+    job: Job
     status: u16
     start_ns: u64
     body: std.bytes.Bytes
@@ -40,8 +52,8 @@ priv struct Zipped { crc: u32, len: u64 }
 priv struct Flights {
     open: std.sync.Mutex<Map<u64, Flight>>
     /// The visitors of each page in `jobs`. Lock it before `open`.
-    waiting: std.sync.Mutex<Map<str, Vec<u64>>>
-    jobs: std.sync.Channel<str>
+    waiting: std.sync.Mutex<Map<Job, Vec<u64>>>
+    jobs: std.sync.Channel<Job>
     /// Pages whose data is loading or waits for its turn.
     loading: std.sync.Atomic<u64>
 }
@@ -49,8 +61,8 @@ priv struct Flights {
 priv fn flights_new() -> std.sync.Shared<Flights> {
     std.sync.Shared.new(Flights {
         open: std.sync.Mutex.new(Map.new<u64, Flight>()),
-        waiting: std.sync.Mutex.new(Map.new<str, Vec<u64>>()),
-        jobs: std.sync.Channel.new<str>(MAX_QUEUED),
+        waiting: std.sync.Mutex.new(Map.new<Job, Vec<u64>>()),
+        jobs: std.sync.Channel.new<Job>(MAX_QUEUED),
         loading: std.sync.Atomic.new<u64>(0),
     })
 }
@@ -91,27 +103,28 @@ priv enum TakeOff { Full, Plain, Gzip }
 
 /// `.Full` when too many pages wait already.
 priv fn take_off(f: Flights, id: u64, path: str, start: Start, streams: u64, gzip: bool = false, start_ns: u64 = 0) -> TakeOff {
+    let job = Job { path: path.clone(), own: start.own.clone(), id: if start.own.is_empty() { 0 } else { id } }
     if start.otherwise is .Some(rest) && f.loading.load(.SeqCst) >= streams {
         let body = std.bytes.Bytes.from_vec(start.first.clone())
         body.push_bytes(rest[..])
-        f.open.with { o => let _ = o.put(id, Flight { path: path.clone(), status: start.head.status, start_ns, body: body.clone(), finished: true }) }
+        f.open.with { o => let _ = o.put(id, Flight { job: job.clone(), status: start.head.status, start_ns, body: body.clone(), finished: true }) }
         return .Plain
     }
     let zip = gzip && start.first.len() <= MAX_STORED
     let body = if zip { zip_first(start.first[..]) } else { std.bytes.Bytes.from_vec(start.first.clone()) }
     let zipped: Option<Zipped> = if zip { .Some(Zipped { crc: std.hash.crc32(start.first[..]), len: start.first.len() }) } else { .None }
     let queued = f.waiting.with { w =>
-        let visitors = w.remove(path) ?? []
+        let visitors = w.remove(job) ?? []
         if visitors.is_empty() {
             let _ = f.loading.fetch_add(1, .SeqCst)
-            if f.jobs.try_send(path.clone()) is .Err(_) {
+            if f.jobs.try_send(job.clone()) is .Err(_) {
                 let _ = f.loading.fetch_sub(1, .SeqCst)
                 return false
             }
         }
-        f.open.with { o => let _ = o.put(id, Flight { path: path.clone(), status: start.head.status, start_ns, body: body.clone(), zipped, too_late: start.too_late.clone() }) }
+        f.open.with { o => let _ = o.put(id, Flight { job: job.clone(), status: start.head.status, start_ns, body: body.clone(), zipped, too_late: start.too_late.clone() }) }
         visitors.push(id)
-        let _ = w.put(path.clone(), move visitors)
+        let _ = w.put(job.clone(), move visitors)
         true
     }
     if !queued { .Full } else if zip { .Gzip } else { .Plain }
@@ -138,9 +151,9 @@ priv fn next_part(f: Flights, id: u64, mut out: std.bytes.Bytes) -> http.PullSte
 /// so nobody gets data older than their request. Visitors who left before cost the backend nothing.
 priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages, std.sys.Clock } {
     loop {
-        let path = f.jobs.recv() catch { _ => return }
+        let job = f.jobs.recv() catch { _ => return }
         defer { let _ = f.loading.fetch_sub(1, .SeqCst) }
-        let visitors = f.waiting.with({ w => w.remove(path) }) ?? []
+        let visitors = f.waiting.with({ w => w.remove(job) }) ?? []
         let now = std.sys.Clock.now()
         let (wanted, late, zipped) = f.open.with { o =>
             let wanted = false
@@ -163,7 +176,7 @@ priv fn finish_pages(f: Flights, wake: () -> ()) needs { Pages, std.sys.Clock } 
         }
         if late { wake() }
         if !wanted { continue }
-        let rest = Pages.finish(path)
+        let rest = Pages.finish(job.path, job.own)
         // Compressed once for all with the same first part, and before the lock that the sending thread needs.
         let small: Option<(Zipped, Vec<u8>)> = if zipped is .Some(first) { .Some((first, zip_rest(first, rest[..]))) } else { .None }
         f.open.with { o =>
@@ -200,7 +213,7 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
             return .Reply(move no)
         }
         if streams > 0 && (req.method() == .Get || req.method() == .Head) && (try std.bytes.to_str(req.path())) is .Ok(path) {
-            if Pages.begin(path) is .Some(start) {
+            if Pages.begin(path, req) is .Some(start) {
                 let gzip = Pages.accepts_gzip(req)
                 // Blood sends only the head to a HEAD request, so there is nothing to load.
                 let taken: TakeOff = if req.method() == .Head { .Plain } else { flights.with { f => take_off(f, meta.request_id, path, start, streams, gzip, meta.start_ns) } }
@@ -228,7 +241,7 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
 
     fn on_close(meta: http.RequestMeta, reason: http.StreamCloseReason) {
         if streams > 0 && flights.with({ f => land(f, meta.request_id) }) is .Some(f) {
-            log_done("request", f.path, f.status, f.start_ns, if reason != .Closed { "cut off: ${reason}" } else if f.late { "its turn came too late" } else { "" })
+            log_done("request", f.job.path, f.status, f.start_ns, if reason != .Closed { "cut off: ${reason}" } else if f.late { "its turn came too late" } else { "" })
         }
     }
 }
