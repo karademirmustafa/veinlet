@@ -48,6 +48,7 @@ The browser part needs `wasm-ld`. See [Run it](README.md#run-it).
 | `tools/` | Pinned toolchain, development loop and checks |
 | `docs/CONTRACT.md` | The example contract in HTTP and JSON, for backends in other languages |
 | `docs/RENDERING.md` | When to use which kind of page |
+| `docs/FEATURES.md` | Features compared with Next.js, Astro and Leptos, and what comes next |
 | `docs/DEV-LOOP.md` | Time from save to visible change, compared with Vite and Next.js |
 | `docs/REVIEW.md` | Review rubric |
 
