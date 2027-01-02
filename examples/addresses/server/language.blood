@@ -1,0 +1,51 @@
+/// Pages in two languages. The language is part of the address, so each has a kept copy of its own, and search engines and
+/// shared links find the right one.
+namespace address_server
+
+@derive(Copy, Eq)
+pub enum Language { English, Turkish }
+
+/// The language of `path`, and the same path in the default language.
+priv fn language_of(path: str) -> (Language, str) {
+    if path.starts_with("/tr/") { (.Turkish, path["/tr".len()..].clone()) } else { (.English, path.clone()) }
+}
+
+/// Both texts stand where the page uses them. A third language becomes a third parameter here, and the compiler then names every place without one.
+pub fn Language.say(l: Language, en: str, tr: str) -> str {
+    match l {
+        .English => en.clone(),
+        .Turkish => tr.clone(),
+    }
+}
+
+/// `path` in this language, from the one in the default language.
+pub fn Language.path(l: Language, path: str) -> str { l.say(path, "/tr$path") }
+
+pub fn Language.head(l: Language, title: str) -> web.Head {
+    let page = head(title)
+    if l == .Turkish { page.lang = "tr" }
+    page
+}
+
+/// Tells search engines that `path` is there in both languages. They take only complete addresses.
+priv fn translated(mut head: web.Head, public_url: str, path: str) {
+    if public_url.is_empty() { return }
+    for (code, l) in [("en", Language.English), ("tr", Language.Turkish), ("x-default", Language.English)] {
+        head.more.push(web.Head.Tag { kind: "link", attrs: [("rel", "alternate"), ("hreflang", code.clone()), ("href", "$public_url${l.path(path)}")], body: "" })
+    }
+}
+
+/// The link to the same page in the other language, with its name in that language.
+priv fn other_language(mut v: web.View<()>, l: Language, path: str) {
+    let (code, name, to) = match l {
+        .English => ("tr", "Türkçe", Language.Turkish),
+        .Turkish => ("en", "English", Language.English),
+    }
+    v.p { v =>
+        v.link(to.path(path)) { v =>
+            v.attr("lang", code)
+            v.attr("hreflang", code)
+            v.text(name)
+        }
+    }
+}
