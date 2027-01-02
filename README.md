@@ -30,7 +30,7 @@ Open <https://localhost>. The browser warns, because the certificate [is made on
 | Static generation (SSG) | In blood-web's site builder. `blood run static_site.main` writes `examples/static` to `target/site`. |
 | Incremental regeneration (ISR) | Missing in blood-web, so the `veinlet` package adds it. See [below](#regenerate-a-page). |
 
-[Choose how a page is rendered](docs/RENDERING.md) compares them with the same address list.
+[Choose how a page is rendered](docs/RENDERING.md) compares them with the same address list. [Features compared with other frameworks](docs/FEATURES.md) shows what Veinlet still lacks next to Next.js, Astro and Leptos.
 
 ## Regenerate a page
 
