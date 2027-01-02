@@ -81,6 +81,10 @@ Like a kept page, it depends on its path alone. Unlike one, its data is never ol
 
 The reply is not kept, so it may depend on the query, the cookies and the body. Such requests share the workers of first visits to kept pages: 4 at a time unless `workers` says otherwise, at most 64 in all, and others get a 503. During a stop, requests that still wait for a worker after 5 s are cut off.
 
+## Describe pages for search engines
+
+`described` in `server/search.blood` gives a page its description, its one address and what a message with a link to it shows, all through `web.Head`. `PUBLIC_URL` names the origin that visitors use. With it, the service also answers `/robots.txt` and `/sitemap.xml`, which lists every city. The sitemap is a kept page, so the API gets at most one request a minute for it, and its last copy stays when the API is down. When you add a page, add it to the list in `sitemap_of`.
+
 ## Update a page
 
 `veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
@@ -250,6 +254,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `API_INTERNAL_URL` | Page | Origin of the API as the page's server sees it, with `http` or `https`. `API_URL` if not set. |
 | `SSL_CERT_FILE` | Page | PEM file with the only certificate authorities to trust for an `https` API. Without it, those of the machine or the image. |
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory page is rendered again. 60 if not set. |
+| `PUBLIC_URL` | Page | Origin of the page as visitors see it, for [search engines](#describe-pages-for-search-engines). Without one, there is no sitemap and no `robots.txt`. |
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
@@ -332,8 +337,8 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.75 s (0.75 to 0.75) | 83 KB: 64 KB WebAssembly, 17 KB scripts, 2 KB HTML |
-| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 2 KB HTML, the rest comes from the browser's cache |
+| First | 0.18 s (0.17 to 0.18) | 0.76 s (0.75 to 0.76) | 84 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML |
+| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.20) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
 

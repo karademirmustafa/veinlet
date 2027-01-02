@@ -43,6 +43,10 @@ Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` 
 
 [RENDERING.md](https://github.com/karademirmustafa/veinlet/blob/main/docs/RENDERING.md) compares them with one address list, with data age, failures and cost.
 
+## Describe each page
+
+Give every public page a `description` in its `web.Head`. To name its one address and to answer `/robots.txt` and `/sitemap.xml`, follow [search.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/search.blood): the origin comes from a setting, never from the `Host` header, which the visitor chooses and a kept page would show to everyone.
+
 ## Call a backend
 
 Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/main/examples/addresses). Its `page.blood` loads and saves from the browser, and `pages.blood` fetches on the server with a timeout. Set `timeout_ms` on every `web.Endpoint`, because blood-web waits without end by default.

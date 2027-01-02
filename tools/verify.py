@@ -22,6 +22,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", "z", "--lto", "full"]
@@ -114,6 +115,9 @@ def check_store(folder):
         for port, home in zip(ports, (folder, folder / "next")):
             running.append(start(home / "page", port, ASSET_STORE=str(link)))
             links.append(island(request(port, "GET", "/")[2]))
+        for path in ("/robots.txt", "/sitemap.xml"):  # These two do not know their own address.
+            expect_problem(ports[0], path, 404, "Page not found")
+        expect("no address without PUBLIC_URL", b"canonical" in request(ports[0], "GET", "/")[2], False)
         script, = re.findall(r'<script[^>]* src="/assets/([^"]+)"', request(ports[0], "GET", "/")[2].decode())
         expect("shared script", (store / script).read_bytes() == request(ports[0], "GET", f"/assets/{script}")[2], True)
         (folder / "secret").write_text("x")
@@ -181,6 +185,24 @@ def check_page(port, api_url, wasm):
 def save_form(port, body=b"street=2+Main+St&city=Ankara", site="same-origin"):
     """What a browser does with the form when it runs no scripts."""
     return request(port, "POST", "/", body, "application/x-www-form-urlencoded", **{"Sec-Fetch-Site": site})
+
+
+def check_search(port, url):
+    """Each page names its one address, and the sitemap lists them all. `url` is what the service was told."""
+    def described(path, own):
+        _, _, page = request(port, "GET", path)
+        expect(f"description of {path}", (page.count(b'<meta name="description" content="'), page.count(b'<meta property="og:title"'),
+                                          f'<link rel="canonical" href="{url}{own}">'.encode() in page), (1, 1, True))
+
+    for path in ("/", "/cities", "/directory"):
+        described(path, path)
+    described("/directory/%41nkara", "/directory/Ankara")
+    expect("error pages have no address", b"canonical" in request(port, "GET", "/nope")[2], False)
+    expect("robots", request(port, "GET", "/robots.txt")[2].decode(), f"User-agent: *\nAllow: /\nSitemap: {url}/sitemap.xml\n")
+    status, headers, body = request(port, "GET", "/sitemap.xml")
+    expect("sitemap", (status, headers.get_content_type()), (200, "application/xml"))
+    paths = ["/", "/cities", "/directory", "/directory/Ankara", "/directory/Bursa", "/directory/Izmir", "/directory/" + urllib.parse.quote("İzmir <b>&")]
+    expect("addresses in the sitemap", sorted(entry.text for entry in ElementTree.fromstring(body).iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")), sorted(url + path for path in paths))
 
 
 def check_slow_api(port, api_port):
@@ -496,6 +518,7 @@ def check_directory(port, api, api_port, page):
     expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "İzmir <b>&"})[0], 201)
     wait_for("<title>İzmir &lt;b&gt;&amp;</title>".encode(), strange)
     expect("markup in a city", b"<b>" in request(port, "GET", strange)[2], False)
+    check_search(port, f"http://localhost:{port}")
     stop(api)
     time.sleep(1.1)
     with socket.create_server(("127.0.0.1", api_port)) as hanging, ThreadPoolExecutor() as pool:
@@ -619,7 +642,7 @@ def main(compiler):
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
-        page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/", DIRECTORY_FRESH_SECONDS="1")
+        page = start(f"{tmp}/page", page_port, API_URL=f"{api_url}/", PUBLIC_URL=f"{origin}/", DIRECTORY_FRESH_SECONDS="1")
         try:
             check_page(page_port, api_url, wasm.read_bytes())
             check_update(page_port, Path(tmp))

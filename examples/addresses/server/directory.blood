@@ -2,13 +2,15 @@
 /// `/directory` lists every address and `/directory/{city}` those of one city.
 namespace address_server
 
-priv fn directory(path: str, api_url: str) -> http.Response needs { http.Client, std.Log } {
-    let all = fetch(path, api_url) catch { _ => return problem_page(503, "Not available", NOT_AVAILABLE) }
+priv fn directory(path: str, links: Links) -> http.Response needs { http.Client, std.Log } {
+    let all = fetch(path, links.api_internal_url) catch { _ => return problem_page(503, "Not available", NOT_AVAILABLE) }
     let city = city_of(path)
     let addresses = if city is .Some(c) { all.filter({ a => a.city == c }) } else { all }
     if city is .Some(c) && addresses.is_empty() { return problem_page(404, "No addresses in $c", "Nobody has saved one there yet.") }
+    let description = if city is .Some(c) { "Addresses in $c." } else { "Every saved address." }
+    let own_path = if city is .Some(c) { city_path(c) } else { path.clone() }
     let title = city ?? "Directory"
-    let page = web.http.page(head(title), .Static) { v =>
+    let page = web.http.page(described(head(title), description, links.public_url, own_path), .Static) { v =>
         v.main { v =>
             v.h1 { v => v.text(title) }
             v.ul { v =>

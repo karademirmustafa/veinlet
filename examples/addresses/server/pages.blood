@@ -9,12 +9,16 @@ pub struct Links {
     /// The API as this service sees it.
     pub api_internal_url: str
     pub wasm_url: str
+    /// The address that visitors use, or empty.
+    pub public_url: str
 }
 
 pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log } {
     let without_list: Vec<u8> = home_rest(links, "")
 
-    fn render(path: str) -> http.Response { directory(path, links.api_internal_url) }
+    fn render(path: str) -> http.Response {
+        if path == SITEMAP_PATH { sitemap(links) } else { directory(path, links) }
+    }
 
     fn answer(req: http.Request) -> Option<http.Response> {
         if req.route_id == PLAIN_FORM { .Some(save(req, links.api_internal_url)) } else { .None }
@@ -23,7 +27,7 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log
     fn begin(path: str) -> Option<veinlet.Start> {
         match path {
             "/" => .Some(home_begin(links, without_list)),
-            "/cities" => .Some(cities_begin()),
+            "/cities" => .Some(cities_begin(links)),
             _ => .None,
         }
     }
@@ -31,9 +35,11 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log
     fn accepts_gzip(req: http.Request) -> bool { web.http.accepts_gzip(req) }
 
     fn finish(path: str) -> Vec<u8> {
-        if path == "/" { home_finish(links) } else { cities_finish(links.api_internal_url) }
+        if path == "/" { home_finish(links) } else { cities_finish(links) }
     }
 }
+
+priv fn no_page() -> http.Response { problem_page(404, "Page not found", "There is no page at this address.") }
 
 /// Says what went wrong and leads back to the start.
 priv fn problem_page(status: u16, title: str, text: str) -> http.Response {
