@@ -50,7 +50,7 @@ To add such a page:
 
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
-3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded.
+3. Set `streams` in `IsrConfig` to the number of visitors whose data can load at the same time. 64 more can wait for their turn, and others get a 503. Visitors who leave keep their place until their turn, but their data is not loaded. Give the page a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page within the 5 s it has.
 4. Let `accepts_gzip` return `web.http.accepts_gzip(req)` to send the rest compressed. The first part stays as it is, because it leaves before there is anything else to compress.
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.

@@ -466,6 +466,23 @@ def check_api(port, origin):
     expect("list", api("GET"), (200, [ADDED]))
 
 
+def check_busy_stop(folder):
+    """A stop with a silent API and a full queue ends within the 10 s that Docker gives, and nobody gets half a page."""
+    with socket.create_server(("127.0.0.1", 0), backlog=100) as api, ThreadPoolExecutor(72) as pool:
+        port = free_port()
+        page = start(f"{folder}/page", port, API_URL=f"http://localhost:{api.getsockname()[1]}")
+        try:
+            # Eight load at a time and 64 can wait.
+            visits = [pool.submit(request, port, "GET", "/cities") for _ in range(72)]
+            time.sleep(1)
+            stop(page)
+            for visit in visits:
+                status, _, data = visit.result()
+                expect("page during a stop", (status, b'<p role="alert">' in data, data.endswith(b"</html>")), (200, True, True))
+        finally:
+            page.kill()
+
+
 def main(compiler):
     def run(*args):
         subprocess.run([compiler, *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300)
@@ -484,6 +501,7 @@ def main(compiler):
         check_size(wasm.stat().st_size)
         check_https(Path(tmp))
         check_log(Path(tmp))
+        check_busy_stop(tmp)
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
