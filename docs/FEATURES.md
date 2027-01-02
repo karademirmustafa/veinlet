@@ -54,7 +54,7 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 
 | Feature | Next.js | Astro | Leptos | Veinlet | Next step |
 |---|---|---|---|---|---|
-| Content from Markdown files | Yes | Yes | – | blood-web, for documentation sites | VL-111 |
+| Content from Markdown files | Yes | Yes | – | Tested, without pictures | |
 | A visitor's part inside a kept page | Yes | Yes | – | Missing | VL-112 |
 | Live updates from the server | – | – | Yes | blood-web | VL-113 |
 | Islands that start when visible or idle | – | Yes | – | blood-web | VL-114 |
