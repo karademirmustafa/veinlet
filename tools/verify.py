@@ -255,6 +255,7 @@ def check_slow_api(port, api_port):
         # The closed socket ends the wait.
         expect("directory without a copy", waiting.result()[0], 503)
     expect_problem(port, "/directory", 503, "Not available")
+    expect_problem(port, "/search?city=Ankara", 503, "Not available")
 
 
 def check_slow_save(port, api_port):
@@ -443,10 +444,11 @@ def check_renewal(folder, api_port):
         for path in ("/directory", "/directory/Bursa"):
             _, headers, body = request(port, "GET", path)
             expect(f"{path} after a renewal by name", (b"New St 7" in body, "Veinlet-Shows" in headers), (True, False))
+        expect("search", [request(port, "GET", f"/search?city={n}")[0] for n in range(3)], [200] * 3)
         stop(page)
         expect("pages renewed by name", sorted(line["fields"]["path"] for line in map(json.loads, log.read_text()[before:].splitlines()) if line["msg"] == "render"),
                ["/directory", "/directory/Bursa"])
-        expect("counters", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
+        expect("counters without the searches", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
                [{"hits": 5, "waited": 0, "refused": 0, "renders": 7, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
@@ -532,6 +534,20 @@ def check_crowd(port):
             visitor.close()
 
 
+def check_filter(port):
+    """The query chooses what the page shows, and whatever is in it stays text."""
+    for query, title, shown in (
+            ("", "Search", ["Ankara", "Izmir"]), ("?city=Ankara", "Addresses in Ankara", ["Ankara"]), ("?a=1&city=+iZMIR%20&city=x", "Addresses in iZMIR", ["Izmir"]),
+            ("?city=%3Cb%3E%22%26", "Addresses in &lt;b&gt;&quot;&amp;", []), ("?city=%FF", "Addresses in %FF", []), ("?city=" + "x" * 1000, "Addresses in " + "x" * 1000, [])):
+        status, headers, page = request(port, "GET", f"/search{query}")
+        text = page.decode()
+        expect(f"search{query[:30]}", (status, re.search("<h1>(.*?)</h1>", text)[1], [city for city in ("Ankara", "Izmir") if f"1 Main St, {city}<" in text], "Nobody has" in text),
+               (200, title, shown, not shown))
+        expect("markup in the field", 'value="&lt;b&gt;&quot;' in text, "%3Cb" in query)
+        expect("nobody keeps it", (headers["Cache-Control"], headers["ETag"]), ("no-store", None))
+        expect_style(headers, page)
+
+
 def check_directory(port, api, api_port, page):
     """Regenerates after the API changed, then serves the last copy at once while the API hangs."""
     def wait_for(text, path="/directory"):
@@ -558,6 +574,7 @@ def check_directory(port, api, api_port, page):
         status, _, body = request(port, "GET", f"/directory/{city}")
         expect(f"directory of {city}", (status, b"<title>Izmir</title>" in body, b"1 Main St, Izmir" in body, b"Ankara" in body),
                (200, True, True, False))
+    check_filter(port)
     strange = "/directory/" + urllib.parse.quote("İzmir <b>&")
     expect_problem(port, strange, 404, "No addresses in İzmir &lt;b&gt;&amp;")
     expect_problem(port, "/nope", 404, "Page not found")

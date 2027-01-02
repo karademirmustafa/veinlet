@@ -62,7 +62,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 - To load the next page while the visitor points at its link, send the header of [navigation.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/navigation.blood) with each page and answer its address with `web.http.speculation_rules_response`. Name there every path that changes something when it is opened.
 - When the address of a page changes, keep the old one working with `veinlet.moved`, asked in `handle` before the 404. [server.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/server.blood) shows it.
-- A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
+- A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy. For a search or a filter, return the page from `answer`, where `req.query()` has the query and nothing is kept. Use a form with GET (`v.el("form", ...)`, as `v.form` always sends a POST) and show values with `v.text`.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
 - Do not fetch from a slow backend inside `handle`: it holds up the other pages. Use `answer` for that, as described below. Load a visitor's own data from an island, and use a kept or a streamed page for data that everyone may see.

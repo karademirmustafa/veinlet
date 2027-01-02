@@ -24,7 +24,11 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log
     }
 
     fn answer(req: http.Request) -> Option<http.Response> {
-        if req.route_id == PLAIN_FORM { .Some(save(req, links.api_internal_url)) } else { .None }
+        match req.route_id {
+            PLAIN_FORM => .Some(save(req, links.api_internal_url)),
+            SEARCH => .Some(filtered(req, links)),
+            _ => .None,
+        }
     }
 
     fn begin(path: str) -> Option<veinlet.Start> {

@@ -1,0 +1,42 @@
+/// `/search?city=Ankara` shows the addresses of a city to one visitor. Nothing of it is kept: everyone could ask for
+/// other cities without end.
+namespace address_server
+
+priv const SEARCH_PATH: str = "/search"
+
+priv fn filtered(req: http.Request, links: Links) -> http.Response needs { http.Client, std.Log } {
+    let city = std.text.trim(http.Form.get_cloned(http.Form.parse(std.text.from_utf8_lossy(req.query())), "city") ?? "")
+    let all = fetch(SEARCH_PATH, links.api_internal_url) catch { _ => return problem_page(503, "Not available", NOT_AVAILABLE) }
+    let addresses = all.filter({ a => city.is_empty() || std.text.eq_fold(a.city, city) })
+    let title = if city.is_empty() { "Search" } else { "Addresses in $city" }
+    let page_head = head(title)
+    // Search engines find the same addresses on the pages of the cities.
+    page_head.more.push(web.Head.Tag { kind: "meta", attrs: [("name", "robots"), ("content", "noindex")], body: "" })
+    let page = web.http.page(page_head, .Static) { v =>
+        navigation(mut v, SEARCH_PATH)
+        v.main { v =>
+            v.h1 { v => v.text(title) }
+            search_form(mut v, city)
+            if addresses.is_empty() { v.p { v => v.text(if city.is_empty() { "No addresses yet." } else { "Nobody has saved one there yet." }) } }
+            address_list(mut v, addresses)
+        }
+    }
+    with_rules(page.with_header("Content-Security-Policy", static_csp()).with_header("Cache-Control", "no-store"))
+}
+
+/// The browser puts the field into the address, so it needs no script and the result can be shared as a link.
+priv fn search_form(mut v: web.View<()>, city: str) {
+    v.el("form", web.Attrs {}) { v =>
+        v.attr("action", SEARCH_PATH)
+        v.input("city", "City", web.InputOptions { kind: .Search, value: city })
+        v.submit("Search")
+    }
+}
+
+priv fn address_list(mut v: web.View<()>, addresses: Vec<address_contract.Address>) {
+    v.ul { v =>
+        v.each(addresses[..], { a => "${a.id}" }) { a, v =>
+            v.li { v => v.text("${a.street}, ${a.city}") }
+        }
+    }
+}
