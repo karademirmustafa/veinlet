@@ -125,6 +125,11 @@ def check_store(folder):
             status, headers, data = request(port, "GET", "/assets/blood-boot.000000000000.js")
             expect("script of another version", (status, headers.get_content_type(), data), (200, "text/javascript", b"x"))
         stop(running[0])
+        # Root may write anywhere, so this shows something only for other users.
+        store.chmod(0o555)
+        running[0] = start(folder / "page", ports[0], ASSET_STORE=str(link))
+        store.chmod(0o755)
+        stop(running[0])
         expect("file of a stopped version", request(ports[1], "GET", links[0])[0], 200)
         stop(running[1])
     finally:
