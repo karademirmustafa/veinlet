@@ -101,16 +101,19 @@ def check_update(port, folder):
 
 def check_store(folder):
     """With a shared folder, each version also sends the files of the other, even after that one stopped."""
-    store = folder / "store"
+    store, link = folder / "store", folder / "store-link"
+    store.mkdir()
+    link.symlink_to(store)
     ports, running, links = [free_port(), free_port()], [], []
     try:
         for port, home in zip(ports, (folder, folder / "next")):
-            running.append(start(home / "page", port, ASSET_STORE=str(store)))
+            running.append(start(home / "page", port, ASSET_STORE=str(link)))
             links.append(island(request(port, "GET", "/")[2]))
         script, = re.findall(r'<script[^>]* src="/assets/([^"]+)"', request(ports[0], "GET", "/")[2].decode())
         expect("shared script", (store / script).read_bytes() == request(ports[0], "GET", f"/assets/{script}")[2], True)
         (folder / "secret").write_text("x")
         (store / ".hidden").write_text("x")
+        (store / "blood-boot.000000000000.js").write_text("x")
         for port, link, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
             status, headers, data = request(port, "GET", link)
             expect("shared file", (status, headers.get_content_type(), data == (folder / home / "target/page.wasm").read_bytes()),
@@ -119,6 +122,8 @@ def check_store(folder):
             for name in ("page.0000000000000000.wasm", "..%2Fsecret", "%2E%2E%2Fsecret", ".hidden", ""):
                 status, headers, _ = request(port, "GET", f"/assets/{name}")
                 expect(f"no file {name!r}", (status >= 400, "immutable" in (headers["Cache-Control"] or "")), (True, False))
+            status, headers, data = request(port, "GET", "/assets/blood-boot.000000000000.js")
+            expect("script of another version", (status, headers.get_content_type(), data), (200, "text/javascript", b"x"))
         stop(running[0])
         expect("file of a stopped version", request(ports[1], "GET", links[0])[0], 200)
         stop(running[1])
