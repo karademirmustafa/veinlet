@@ -48,7 +48,8 @@ test "a visitor who holds the current copy gets a 304 without a body" {
         assert same.headers.contains("ETag: \"") && same.headers.contains("Cache-Control: no-cache")
         assert page(pages, "/a", 0, { _ => false }).headers == same.headers
         assert page(pages, "/a", 100, { _ => false }).headers != same.headers
-        assert page(pages, "/gone", 0, { _ => true }).status == 404
+        let gone = page(pages, "/gone", 0, { _ => true })
+        assert gone.status == 404 && gone.headers.contains("Cache-Control: no-store")
     }
 }
 
