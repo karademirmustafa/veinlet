@@ -64,6 +64,7 @@ test "the items show, and a failed load says so" {
     t.reply_text(t.pending_fetches()[0].0, 200, "[{\"id\":1,\"name\":\"Tea\"}]")
     assert t.render_html().contains("<li>Tea</li>")
     t.send(.Load)
+    assert t.pending_fetches()[0].1.timeout_ms == 10_000
     t.reply_text(t.pending_fetches()[0].0, 500, "")
     assert t.render_html().contains("did not load") && t.render_html().contains("<li>Tea</li>")
 }

@@ -41,7 +41,7 @@ Run `sh check.sh` in the project after each change, and start the server again. 
 
 ## Call a backend
 
-Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/main/examples/addresses). Its `page.blood` loads and saves from the browser, and `pages.blood` fetches on the server with a timeout.
+Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/main/examples/addresses). Its `page.blood` loads and saves from the browser, and `pages.blood` fetches on the server with a timeout. Set `timeout_ms` on every `web.Endpoint`, because blood-web waits without end by default.
 
 To show a list at once, put it into the first HTML: `home.blood` streams it and passes it to the island in `Props`, and `init` in `page.blood` hands it to `web.Query.seeded`, so the browser does not load it again. Give the page an `otherwise` and a short timeout, so that it also works without the backend.
 
