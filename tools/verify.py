@@ -114,8 +114,8 @@ def check_store(folder):
         (folder / "secret").write_text("x")
         (store / ".hidden").write_text("x")
         (store / "blood-boot.000000000000.js").write_text("x")
-        for port, link, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
-            status, headers, data = request(port, "GET", link)
+        for port, other, home in ((ports[0], links[1], "next/"), (ports[1], links[0], "")):
+            status, headers, data = request(port, "GET", other)
             expect("shared file", (status, headers.get_content_type(), data == (folder / home / "target/page.wasm").read_bytes()),
                    (200, "application/wasm", True))
             expect("shared file is kept", "immutable" in headers["Cache-Control"], True)
