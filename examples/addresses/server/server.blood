@@ -117,7 +117,8 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         if sign_in != "" && sign_in != "on" { fail std.Malformed { at: 0 } }
         let public_url = public_origin(std.os.env("PUBLIC_URL") ?? "")?
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
-        let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
+        let target = std.os.env("VEINLET_TARGET") ?? "target"
+        let wasm = veinlet.Asset.read("${target}/page.wasm", "page.wasm", "application/wasm")?
         let files = std.os.env("FILES") ?? "examples/addresses/server"
         // The page shows it at most 544 pixels wide, and many screens have two dots for each.
         let hills = veinlet.Picture.read("$files/hills.jpg", "hills.jpg", [400, 800, 1200])?

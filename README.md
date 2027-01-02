@@ -72,12 +72,30 @@ To add such a page:
 
 1. Return its first part from `begin` in the `veinlet.Pages` layer, as in `server/cities.blood`. It needs no route. `begin` must not wait for anything.
 2. Return the rest from `finish`, which may wait. Give it a time limit, and return a message when the data is missing: the status has been sent by then and cannot change.
-3. Set `streams` in `IsrConfig` to the number of pages whose data can load at the same time. Beyond that, visitors of the same page wait together and share the next load. 64 pages with different paths can wait for their turn, and the visitors of others get a 503. When all visitors of a page have left before its turn, its data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
+3. Set `streams` in `IsrConfig` to the number of pages whose data can load at the same time. Beyond that, visitors of the same page wait together and share the next load. 64 loads can wait for their turn, and the visitors of others get a 503. When all visitors of a page have left before its turn, its data is not loaded. Give each page without an `otherwise` a `too_late`, such as an apology: it is sent as the rest when the turn comes after more than 2.5 s. With a `finish` of up to 2 s, a service that stops can then complete every page requested before within the 5 s it has.
 4. Let `accepts_gzip` return `web.http.accepts_gzip(req)` to send the rest compressed. The first part stays as it is, because it leaves before there is anything else to compress.
 
 A page that is useful without its data can give an `otherwise`. It is sent as the rest when all threads are busy, so nobody waits for a turn or gets a 503. The example's `/` does this: the server waits at most half a second for the list, and if it gets none, the browser loads it. When the list is in the HTML, the browser does not ask for it again.
 
-Like a kept page, it depends on its path alone. Unlike one, its data is never older than the visit: a load that has already begun is not shared. With an API that takes 0.2 s and `streams: 8`, 200 visitors at the same moment caused 9 API requests, and the slowest had the page after 0.4 s. Visits one after another each ask the backend, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
+Without `own`, the rest depends on the path alone, as a kept page does. Unlike that page, its data is never older than the visit: a load that has already begun is not shared. With an API that takes 0.2 s and `streams: 8`, 200 visitors at the same moment caused 9 API requests, and the slowest had the page after 0.4 s. Visits one after another each ask the backend, so prefer a kept page when a copy that is a minute old will do. The browser opens a new connection after a streamed page.
+
+### Show a visitor their own data
+
+`/mine` shows a [signed-in](#let-visitors-sign-in) visitor the addresses that they added. To add such a page, follow `server/mine.blood`:
+
+1. Read what you need from the request in `begin`, such as the token in the cookie, and return it as `own` in `veinlet.Start`. Veinlet gives it to `finish`, and the rest goes to this visitor alone. `finish` gets nothing else of the request, so a page without `own` cannot show personal data in the part that visitors share. The same way works for the query.
+2. Send it with `Cache-Control: no-store`, as `web.http.stream_head` does by itself.
+3. Let the backend check the token. When it refuses, say so in `finish`: the status and the headers have left by then.
+
+Each visitor costs a request to the backend and a place among those that wait. 48 of the 64 places are for such loads, so the pages that everyone shares still get theirs, and `streams` load at a time. The heading shows before the data, which comes when the API has answered. Time until this heading in Chrome:
+
+| The API answers after | In one part, as `/session` | Streamed, as `/mine` |
+|---|---|---|
+| a few ms | 0.04 s | 0.03 s |
+| 0.1 s | 0.12 s | 0.02 s |
+| 0.3 s | 0.33 s | 0.03 s |
+
+Median of 5 visits on the machine of the service, on a 4-core Linux container: `python3 tools/measure_own.py .blood-toolchain/blood`. Send a page in one part, with `answer`, when its status depends on the data, as with a 404 for somebody else's order.
 
 ## Wait for the API in a route of your own
 
@@ -147,9 +165,9 @@ In the image, this is `docker compose run --rm api ./server add-visitor ada`. Th
 2. The form sends its requests to `/api/v1/addresses` of the page service, which adds the token and passes them on. So it does not matter at which address the API is, and the API needs no cookies.
 3. A form from another website is refused by `web.http.check_csrf`, and the cookie is `SameSite=Lax`.
 4. `check` sends a visitor without the cookie from `/` to `/session`. This is only for convenience and protects nothing, because it cannot know whether a token works. The API refuses a wrong or old one, and the page service then takes the cookie away.
-5. `/session` is the only page that says who is signed in. It is rendered for each visit and sent with `Cache-Control: no-store`. Kept and streamed pages never learn who asks, so they cannot show it to somebody else.
+5. Only `/session` and [`/mine`](#show-a-visitor-their-own-data) show something of the visitor. Both are made for each visit and sent with `Cache-Control: no-store`. The other pages never learn who asks, so they cannot show it to somebody else.
 
-To use it with your own backend, give it the three requests in [the contract](docs/CONTRACT.md#the-contract-in-http-and-json) and keep `server/session.blood`. The example API makes the passwords itself, at random. That is why their plain SHA-256 is safe to store, and why nothing limits the attempts. When people choose their own, use a slow hash such as `web.auth.hash_password` of blood-web and limit the attempts.
+To use it with your own backend, give it the requests in [the contract](docs/CONTRACT.md#the-contract-in-http-and-json) and keep `server/session.blood`. The example API makes the passwords itself, at random. That is why their plain SHA-256 is safe to store, and why nothing limits the attempts. When people choose their own, use a slow hash such as `web.auth.hash_password` of blood-web and limit the attempts.
 
 Over `http`, set `PUBLIC_URL=http://localhost:8080`, because Safari takes a `Secure` cookie only from https. Without `PUBLIC_URL`, the cookie is always `Secure`.
 
@@ -303,37 +321,54 @@ python3 examples/python-api/server.py      # port 8081
 
 ## Run it
 
-You need Git, curl, Python 3.9 or newer and `wasm-ld`: `sudo apt install clang curl lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
+You need Git, curl, Python 3.9 or newer for our own checks, and `wasm-ld`: `sudo apt install clang curl lld` on Ubuntu, `brew install llvm lld` on macOS. From the repository root:
 
 ```sh
 python3 tools/toolchain.py install .blood-toolchain
-python3 tools/dev.py .blood-toolchain/blood
+export PATH="$PWD/.blood-toolchain:$PATH"
+(cd cli && blood build veinlet.cli.main -o ../target/veinlet)
+target/veinlet dev
 ```
 
-Open <http://localhost:8080>. After each save, `dev.py` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If a build or a test fails, `dev.py` prints the error and open pages show it at the bottom. After a failed build, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
+Open <http://localhost:8080>. After each save, `veinlet dev` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If a build or a test fails, it prints the error and open pages show it at the bottom. After a failed build, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
-On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 0.8 s after the save, and its tests ended about 0.3 s later. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` runs the `watch.py` that a [new project](#start-your-own-project) gets, with the folders of the example. It keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
+On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 0.8 s after the save, and its tests ended about 0.3 s later. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. It is the same tool that runs a [new project](#start-your-own-project). `veinlet.json` names the services of the example and their folders. It keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while the tool is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
 
 ## Start your own project
 
-With [Blood](https://github.com/anomalyco/blood) 0.0.30, Git, curl, Python 3.9 or newer and `wasm-ld`:
+You need Git, curl and `wasm-ld`, as [above](#run-it), and no Python. Install [Blood](https://github.com/anomalyco/blood#get-started) and the version that Veinlet needs, then build `veinlet`. It is one file without dependencies and takes a few seconds:
 
 ```sh
+curl -fsSL https://blood-lang.org/install.sh | sh
+export PATH="$HOME/.blood/bin:$PATH"
+blood toolchain install 0.0.30
 git clone --depth 1 https://github.com/karademirmustafa/veinlet.git
-sh veinlet/skills/veinlet/new.sh my-site
+(cd veinlet/cli && blood build veinlet.cli.main -o ~/.blood/bin/veinlet)
 ```
 
-`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `new.sh` checks, tests and builds it, requests its pages and uses them in Chrome, if there is one. Then, in `my-site`:
+The `export` lasts until you close the terminal. Now start a project:
 
 ```sh
-python3 watch.py
+veinlet new my-site
+cd my-site
+veinlet dev
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route, its link in the navigation that all pages share, and a test. `python3 add_page.py 'cities/{name}'` adds a page for each of your records, which you list in its `cities_name_known`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. Its last part, `browser_test.py`, loads the items in Chrome and presses a button, which took 1.1 s in the same container. Change its `check` along with your pages. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
+`my-site` has a page that loads items from any HTTP backend, a contract package for the types that both share, a kept page and tests. `veinlet new` also checks, tests and builds it, requests its pages and uses them in Chrome, if there is one. The project gets Veinlet at a fixed commit and does not need the clone.
+
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.4 s. Until there is a backend, `veinlet dev` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there first, or name it with `--api`.
+
+| Command | What it does |
+|---|---|
+| `veinlet add opening-hours` | Adds a page with its route, its link in the navigation that all pages share, and a test |
+| `veinlet add 'cities/{name}'` | Adds a page for each of your records, which you list in its `cities_name_known` |
+| `veinlet check` | Checks everything again before you commit or deploy, and leaves the finished program in `target/server` |
+
+The last part of `veinlet check` follows the steps in `browser.txt` in Chrome: it loads the items and presses a button. Change the steps along with your pages. On GitHub, the workflow of the project runs the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts.
 
 ### Move a project to a newer Veinlet
 
-`blood pkg update` brings the newest package, but `watch.py`, `check.sh`, the `Dockerfile` and the other files of the template are yours. To get their changes too, commit your work and run this in the project:
+`blood pkg update` brings the newest package, but the `Dockerfile`, `browser.txt` and the other files of the template are yours. To get their changes too, build the newest `veinlet` as above, commit your work and run this in the project:
 
 ```sh
 old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
@@ -345,11 +380,11 @@ git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/templ
 
 ```sh
 blood pkg update
-sh check.sh
+veinlet check
 rm -rf ../veinlet-new
 ```
 
-`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`. `browser_test.py` is new as well: change its `check` to what your pages show, and have Chrome where your own CI runs `check.sh`.
+`site/layout.blood` is new in a project made before it existed: put the content of each older page inside `layout` and add its link to `navigation`. `veinlet` replaces `watch.py`, `add_page.py`, `check.sh` and `browser_test.py`, so the patch deletes them. If you changed the `check` of `browser_test.py`, write its steps into `browser.txt`. Have Chrome where your own CI runs `veinlet check`.
 
 Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
@@ -427,6 +462,8 @@ Over `https`, the page service checks the API's certificate and its host name, a
 
 `blood run static_site.main` writes `target/site` with a `_headers` file: security headers for everything, and a year in the browser's cache for files with a hash in their name. Cloudflare Pages and Netlify read that file, so there the folder is all you upload, for example with `npx wrangler pages deploy target/site`. Keep the `/404.html` page. Without one, Cloudflare Pages answers a missing file with the home page and lets browsers keep it for a year.
 
+Each Markdown file in `examples/static/posts` becomes a page such as `/posts/write-a-post`, and the home page lists them, newest first. The file starts with a title, a date and a description. A mistake there stops the build and names the file and the line. So do parts that blood-web would leave out or draw as something else, with the line where their paragraph or table starts: pictures, blocks of HTML, checkboxes, crossed out text and headings with a single `#`. It labels every quote as a note, starts every numbered list at 1 and shows other HTML as it is typed. Code gets a copy button, which needs a script of 2 KB. Pages without code have none. To use this in your own static site, copy `posts.blood` and add the dependencies `md` and `web.docs` from `package.blood`.
+
 Without such a host, serve the pages from a container. `examples/static/nginx.py` translates the same `_headers` file for nginx, so there is one place to change a header. It stops at a rule that it cannot translate:
 
 ```sh
@@ -458,6 +495,7 @@ Paths are relative to `examples/addresses`.
 | The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
 | The password for the whole site | `server/password.blood` | `tools/verify.py` |
+| A visitor's own addresses | `server/mine.blood`, `api/session.blood` | `tools/verify.py` |
 | Signing in, and what needs it | `api/session.blood`, `server/session.blood`, `check` in `server/pages.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
@@ -482,7 +520,7 @@ python3 tools/test_backends.py .blood-toolchain/blood
 python3 tools/test_update.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. `test_browser.py` also checks that the page behind a link is there before the click. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `veinlet dev` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns, with an address that is already saved and with one whose answer gets lost. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. `test_backends.py` sends the requests of `verify.py` to the Blood Boot API and the Python API, and reads their addresses on the pages. `test_update.py` replaces a running page service by a new version while eight visitors keep opening pages, and fails if one request does. `test_proxy.py` checks the containers of `compose.yaml`, and pauses the API to see that the first part of a page does not wait for it. `test_dev.py` and `test_browser.py` use an installed Chrome or Chromium, or the one that `CHROME` names. `test_browser.py` also checks that the page behind a link is there before the click. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 

@@ -2,7 +2,7 @@
 
 Reviewed on 2027-01-02. Veinlet should offer what people know from comparable frameworks. This list shows what is there, what is missing and what comes first.
 
-**Result** · All ways to render are there and tested. Missing for most sites are pages with a visitor's own data and texts in several languages. blood-web already has parts of most of them, so several tasks only have to connect and test them.
+**Result** · All ways to render are there and tested. Missing for most sites are texts in several languages and a second island on a page. blood-web already has parts of most of them, so several tasks only have to connect and test them.
 
 [Ready parts](PARTS.md), such as a dialog or a date field, have a list of their own.
 
@@ -38,8 +38,8 @@ Needed by most sites. These come first.
 | A page per record, such as `/cities/Ankara` | Yes | Yes | Yes | Tested | |
 | A layout that pages share | Yes | Yes | Yes | Tested in the template | |
 | Sign-in | Guide | Guide | – | Tested in the example, with accounts in the API | |
-| Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
-| Pages that read the query, such as a search | Yes | Yes | Yes | Tested with `Pages.answer`; streamed pages get the path only | |
+| Pages with a visitor's own data | Yes | Yes | Yes | Tested, in one part or streamed | |
+| Pages that read the query, such as a search | Yes | Yes | Yes | Tested in one part; a streamed page can take the query too | |
 | Renew all kept pages that show a record | Yes | Yes | – | Tested | |
 | Description, social card, sitemap, robots | Yes | Yes | In part | Tested | |
 | Images in several sizes | Yes | Yes | – | Tested, made when the service starts | |
@@ -47,7 +47,7 @@ Needed by most sites. These come first.
 | Load the next page before the click | Yes | Yes | – | Tested | |
 | Redirects of old addresses | Yes | Yes | Yes | Tested | |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Tested with a password for the whole site | |
-| File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | |
+| File upload | Yes | Guide | Yes | Tested with a form, up to a few megabytes | VL-183 for larger files |
 | Browser tests in a new project | Guide | Guide | Yes | Tested, part of the checks | |
 | Several languages | Guide | Yes | – | Missing | [#54](https://github.com/karademirmustafa/veinlet/issues/54) |
 
@@ -57,7 +57,7 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 
 | Feature | Next.js | Astro | Leptos | Veinlet | Next step |
 |---|---|---|---|---|---|
-| Content from Markdown files | Yes | Yes | – | blood-web, for documentation sites | VL-111 |
+| Content from Markdown files | Yes | Yes | – | Tested, without pictures | |
 | A visitor's part inside a kept page | Yes | Yes | – | Missing | VL-112 |
 | Live updates from the server | – | – | Yes | blood-web | VL-113 |
 | Islands that start when visible or idle | – | Yes | – | blood-web | VL-114 |
@@ -72,6 +72,22 @@ Useful for some sites. They come after the core, one by one. Nobody who does not
 | Tailwind or Sass | Yes | Yes | Yes | Missing | VL-123 |
 | RSS feed and structured data | In part | In part | – | Data is possible with `web.Head`; feeds are missing | VL-124 |
 | Run at the edge, such as Cloudflare Workers | Yes | Yes | – | blood-web | VL-125 |
+
+## Also in blood-web
+
+blood-web has these parts too. They are not compared with the other frameworks here, and nobody has tried them with Veinlet.
+
+| Feature | Next step |
+|---|---|
+| Very small islands (`web.slots`) | VL-173 |
+| Warnings about broken links, images and large files in a static build | VL-174 |
+| Light and dark theme before the first picture | VL-175 |
+| Menus and dialogs without JavaScript | VL-176 |
+| WebSockets | VL-178 |
+| Shared and offline editing (`sync`, `crdt`) | VL-179 |
+| Motion inside an island | VL-180 |
+| Canvas, WebGL2 and audio | VL-181 for charts, no task for the rest |
+| Sign-in, sessions and tokens (`web.auth`) | None. Accounts belong to the API, so that page and API stay independent. |
 
 ## Left out
 

@@ -50,7 +50,7 @@ python3 tools/verify.py .blood-toolchain/blood
 python3 tools/check.py --self-test
 ```
 
-Run `tools/test_dev.py` too after a change to `tools/dev.py` or the `watch.py` of the template. Support any speed claim with a measurement, and record the compiler version and platform.
+After a change to `cli/`, run `blood check`, `blood lint` and `blood test` there too, then `tools/test_skill.py` and `tools/test_dev.py`. Support any speed claim with a measurement, and record the compiler version and platform.
 
 ## Write the commit
 

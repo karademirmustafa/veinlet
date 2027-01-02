@@ -9,21 +9,36 @@ pub fn create_table() needs { sql.Db } fails { sql.Error } {
         UNIQUE (street, city)
     )".exec()?
     let _ = sql"CREATE TABLE IF NOT EXISTS pictures (city TEXT PRIMARY KEY, bytes BLOB NOT NULL)".exec()?
+    // A table of its own, because a database from before has no such column.
+    let _ = sql"CREATE TABLE IF NOT EXISTS added (address INTEGER PRIMARY KEY, name TEXT NOT NULL)".exec()?
     let _ = sql"CREATE TABLE IF NOT EXISTS visitors (name TEXT PRIMARY KEY, password TEXT NOT NULL)".exec()?
     let _ = sql"CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL, ends_at INTEGER NOT NULL)".exec()?
 }
 
 pub fn all_addresses() -> Vec<address_contract.Address> needs { std.Log, sql.Db } fails { sql.Error } {
     let select = sql"SELECT id, street, city FROM addresses ORDER BY id"
-    let rows = logged(try select.query_as<Row>(), select)?
-    rows.map({ r =>
-        address_contract.Address { id: r.id, street: r.street.clone(), city: r.city.clone() }
-    })
+    sent(logged(try select.query_as<Row>(), select)?)
 }
 
-pub fn insert(a: address_contract.NewAddress) -> i64 needs { std.Log, sql.Db } fails { sql.Error } {
+pub fn addresses_of(name: str) -> Vec<address_contract.Address> needs { std.Log, sql.Db } fails { sql.Error } {
+    let select = sql"SELECT id, street, city FROM addresses JOIN added ON added.address = addresses.id WHERE added.name = $name ORDER BY id"
+    sent(logged(try select.query_as<Row>(), select)?)
+}
+
+priv fn sent(rows: Vec<Row>) -> Vec<address_contract.Address> {
+    rows.map({ r => address_contract.Address { id: r.id, street: r.street.clone(), city: r.city.clone() } })
+}
+
+/// `who` is empty for somebody without a session.
+pub fn insert(a: address_contract.NewAddress, who: str) -> i64 needs { std.Log, sql.Db } fails { sql.Error } {
     let add = sql"INSERT INTO addresses (street, city) VALUES (${a.street}, ${a.city}) RETURNING id"
-    logged(try add.scalar<i64>(), add)?
+    if who.is_empty() { return logged(try add.scalar<i64>(), add)? }
+    sql.tx_with(.Immediate) { tx =>
+        let id = logged(try tx.scalar<i64>(add), add)?
+        let own = sql"INSERT INTO added (address, name) VALUES ($id, $who)"
+        let _ = logged(try tx.exec(own), own)?
+        id
+    }?
 }
 
 pub fn picture(city: str) -> Option<Vec<u8>> needs { std.Log, sql.Db } fails { sql.Error } {

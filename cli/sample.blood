@@ -1,0 +1,78 @@
+/// Stands in for a backend until there is one, with an answer for each path in sample_api.json.
+namespace veinlet.cli
+
+/// What a POST added, until the program ends.
+struct Added { entries: Vec<(str, std.json.Value)> }
+
+/// Status and body of the answer. `file` is read again for each request, so a change shows at once.
+fn sample_answer(file: str, mut added: Added, method: str, path: str, body: str) -> (u16, str) fails { std.json.Bad } {
+    let found = std.json.Value.parse(file)?
+    if !found.is_object() { fail std.json.Bad { at: 0, expected: "an object with an answer for each path", found: .Other } }
+    let sample = found.get(path) ?? return (404, "null")
+    let entries: Vec<std.json.Value> = []
+    for i in 0..sample.len() { if sample.is_array() { entries.push(sample.at(i) ?? .Null) } }
+    for (place, entry) in added.entries { if place == path { entries.push(entry.clone()) } }
+    if method == "GET" { return (200, if sample.is_array() { std.json.encode(entries) } else { sample.encode() }) }
+    if method != "POST" || !sample.is_array() { return (405, "null") }
+    let sent = std.json.Value.parse(body) ?? .Null
+    if !sent.is_object() { return (400, "null") }
+    let ids = [(entry.get("id") ?? .Null).as_i64() ?? 0 for entry in entries if (entry.get("id") ?? .Null).as_i64() is .Some(_)]
+    let saved = if entries.is_empty() || !ids.is_empty() {
+        let last: i64 = 0
+        for id in ids { last = std.num.max(last, id) }
+        with_id(sent, last + 1)
+    } else { sent }
+    added.entries.push((path.clone(), saved.clone()))
+    (201, saved.encode())
+}
+
+fn with_id(value: std.json.Value, id: i64) -> std.json.Value {
+    let out = std.json.object()
+    if value is .Object { keys, values } {
+        for i in 0..keys.len() { if keys[i] != "id" { out.push(keys[i], values[i]) } }
+    }
+    out.push("id", std.json.Value.from_i64(id))
+    (move out).finish()
+}
+
+fn serve_sample(listener: std.os.Fd, file: str) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, std.tasks.Tasks } {
+    let added = std.sync.Mutex.new(Added { entries: [] })
+    defer { let _ = std.sync.Mutex.into_inner(move added) }
+    std.tasks.parallel_for(THREADS) { _ =>
+        while accept(listener) is .Some(connection) {
+            // The browser may leave at any time.
+            serve_one_sample(connection, file, added) ?? ()
+            std.sys.Net.close_quiet(move connection)
+        }
+    }
+}
+
+fn serve_one_sample(connection: std.os.Fd, file: str, added: std.sync.Mutex<Added>) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio } fails { std.sys.IoError } {
+    let rx = std.bytes.Bytes.new()
+    let head = receive_head(connection, mut rx)? ?? return
+    let words = head.first.split(" ")
+    if words.len() != 3 { return }
+    // A browser asks before it sends JSON to another origin.
+    if words[0] == "OPTIONS" {
+        return answer(connection, "204 No Content", "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: ${head.get("Access-Control-Request-Headers") ?? ""}\r\n", "")?
+    }
+    while rx.len() < head.length() { if std.sys.Net.recv(connection, mut rx)? == 0 { return } }
+    let body = std.text.from_utf8_lossy(rx.view_of())
+    let (status, text) = added.with { mut kept =>
+        try { sample_answer(std.sys.Fs.read_text(file)?, mut kept, words[0], words[1], body)? } catch {
+            std.json.Bad { at, expected, .. } => {
+                say("$file: wanted $expected at byte $at")
+                (500, "null")
+            }
+            std.sys.IoError { kind, .. } => {
+                say("$file: $kind")
+                (500, "null")
+            }
+            std.Malformed { .. } => {
+                say("$file is not UTF-8 text")
+                (500, "null")
+            }
+        }
+    }
+    answer(connection, "$status Sample", "Content-Type: application/json\r\nContent-Length: ${text.len()}\r\nAccess-Control-Allow-Origin: *\r\n", text)?
+}

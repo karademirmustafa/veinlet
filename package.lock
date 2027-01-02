@@ -1,6 +1,14 @@
 Lock {
   deps: [
     LockedDep {
+      name: "ansi"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
+      hash: "blake3:6288eb46ff4aa7d3f93197f80cbd12d68df81f75f21918159efac4388dd7db5c"
+      path: "pkg/ansi"
+    }
+    LockedDep {
       name: "brotli"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -84,6 +92,16 @@ Lock {
       caps: [.Clock, .Env, .Fs, .Stdio]
     }
     LockedDep {
+      name: "md"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.30"
+      commit: "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
+      hash: "blake3:525f7662d2a8cbae8e9ee50d2319262b7258c31085a122d614ae0a27917963f9"
+      path: "pkg/md"
+      deps: ["ansi", "html"]
+    }
+    LockedDep {
       name: "motion"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -136,6 +154,15 @@ Lock {
       commit: "82f253588b2507700c68ff769baf4e6ac2604cb1"
       hash: "blake3:caaf39a015bcafcdeeefb14dd5bc20b6e2d7bc672461f62dc35aaba76ab4b69a"
       path: "pkg/sync"
+    }
+    LockedDep {
+      name: "syntax"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.30"
+      commit: "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
+      hash: "blake3:f5f94c345e9f548f8c70aa8db73efaa0bb5e1e73b325fb2caafeb405cf139fde"
+      path: "pkg/syntax"
     }
     LockedDep {
       name: "tls"
@@ -196,6 +223,15 @@ Lock {
       path: "pkg/web/build"
       deps: ["web", "web.runtime"]
       caps: [.Fs, .Stdio]
+    }
+    LockedDep {
+      name: "web.docs"
+      url: "https://github.com/anomalyco/blood-web.git"
+      version: "0.1.0"
+      commit: "82f253588b2507700c68ff769baf4e6ac2604cb1"
+      hash: "blake3:838471bdbcd72d9a63cb9f0a99bcf4433b7f7b689edb41ce3f49017327954df8"
+      path: "pkg/web/docs"
+      deps: ["md", "syntax", "web"]
     }
     LockedDep {
       name: "web.http"

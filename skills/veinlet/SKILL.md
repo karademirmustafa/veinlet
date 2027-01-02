@@ -10,35 +10,66 @@ Veinlet serves web pages written in Blood. The page and the backend are separate
 ## Before you write code
 
 1. `blood -V` must work. If it does not, ask the user to install [Blood](https://github.com/anomalyco/blood). Do not pipe an installer into a shell yourself. If it prints another version than 0.0.30, run `blood toolchain install 0.0.30` once.
-2. The checks need Python 3.9 or newer, and the browser part needs `wasm-ld`: `clang lld` on Ubuntu, `llvm lld` from Homebrew on macOS.
+2. The browser part needs `wasm-ld`: `clang lld` on Ubuntu, `llvm lld` from Homebrew on macOS.
 3. Do not guess Blood syntax. Run `blood guide` once, and search `blood guide http` for routes instead of reading it whole.
 4. Read signatures from the version the project uses, not from memory: `blood map --sig 'veinlet.*'`, `blood map --sig 'web.View.*'` or `blood show veinlet.serve`.
+5. `veinlet --help` must work too. It is one program without dependencies that starts, runs, extends and checks projects. If it is missing, build it next to `blood`:
+
+   ```sh
+   source=$(mktemp -d)
+   git clone --depth 1 https://github.com/karademirmustafa/veinlet.git "$source"
+   (cd "$source/cli" && blood build veinlet.cli.main -o ~/.blood/bin/veinlet)
+   ```
 
 ## Start a project
 
-One command copies the [template](template) next to this file, then checks, tests and builds it and requests its pages:
+One command writes the [template](template), then checks, tests and builds it and requests its pages:
 
 ```sh
-sh <this skill>/new.sh my-site
-cd my-site && python3 watch.py
+veinlet new my-site
+cd my-site && veinlet dev
 ```
 
-Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. `API_URL` names the backend, `http://localhost:8081` by default. When `watch.py` starts without `API_URL`, it uses the program on the port after `PORT`. If there is none, it answers there from `sample_api.json`, which has an answer for each path, so add yours when the contract changes. A POST to a path with a list adds an entry with the next `id`, without validation, until `watch.py` ends. Restart `watch.py` after you started a backend. The finished `target/server` never uses the file. A backend must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
+Open <http://localhost:8080>. The project has two packages. `contract` holds the path and the type that the page shares with the backend. `site` has an island that loads items from the backend, a kept page and a test. `veinlet dev --api URL` names the backend, or `API_URL` does. Without both, it uses the program on the port after its own. If there is none, it answers there from `sample_api.json`, which has an answer for each path, so add yours when the contract changes. A POST to a path with a list adds an entry with the next `id`, without validation, until `veinlet dev` ends. Restart `veinlet dev` after you started a backend. The finished `target/server` never uses the file: there, `API_URL` names the backend. A backend must answer `GET /v1/items` with JSON such as `[{"id":1,"name":"Tea"}]` and allow the page's origin.
 
-`watch.py` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev`. Run `sh check.sh` when you are done: it also checks the style, builds the optimized `target/server`, requests its pages and uses them in Chrome. `browser_test.py` does the last part in about a second: change its `check` along with what a visitor can do on your pages. It is left out where there is no Chrome, except where `CI` is set. `CHROME` can name one. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
+`veinlet dev` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev`. `--port` changes its port, and it also uses the two ports after it. It follows `contract` and `site`. For more packages or services, write a `veinlet.json`. The first service is the one that browsers see. Any other one needs a `port` of its own, the second is the backend that the page asks, and `sample_api.json` is not used then. `WEB_ORIGIN` tells them the address of the page:
 
-`python3 add_page.py opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route, its line in `render` and its link in the navigation. When `site/main.blood` or `site/layout.blood` has changed too much, it prints the lines that you have to add. `layout.blood` has the navigation and the last line of all pages, so change them there, and put the content of every page inside `layout`. Then fill in the page and run `sh check.sh`. `python3 add_page.py 'cities/{name}'` adds a page per record: `/cities/Ankara` is found if the page's `cities_name_known` has `Ankara`, and is a 404 if not. Put your data in that function. A name with a `/`, or one that ends in a dot or a space, cannot be an address, so give such records another name there. Records get no link in the navigation.
+```json
+{
+  "shared": "contract",
+  "services": [
+    {"name": "page", "packages": ["site", "server"], "program": "server.main", "wasm": "site.bw_call"},
+    {"name": "api", "packages": ["api"], "program": "api.main", "port": 8081}
+  ]
+}
+```
 
-Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` for each pull request and each push to `main`. `BLOOD` names another compiler than `blood`. `PORT` changes the port of the server and of `watch.py`, which also uses the two ports after it. `CHECK_PORT` changes the one that `check.sh` uses. Only this machine can connect unless you pass `--public` to the server.
+Run `veinlet check` when you are done: it also checks the style, builds the optimized `target/server`, requests its pages and uses them in Chrome, with the answers of `sample_api.json`. Of a `veinlet.json`, it builds the first service only, and checks and tests the packages of all. `browser.txt` has the steps for the last part. Change them along with what a visitor can do on your pages:
+
+| Step | What it does |
+|---|---|
+| `open /kept` | Opens a page, which has to answer with 200 |
+| `see Tea` | Waits until the page shows the text, at most 10 seconds |
+| `click Load again` | Clicks the button or link with exactly this text |
+| `fill name Green tea` | Writes into the form field with this name |
+| `post /v1/items {"name": "Lemonade"}` | Adds an entry to the answers of `sample_api.json` |
+| `script document.title === "Home"` | Waits until the JavaScript gives true |
+
+An error or a warning in the console of a page fails the check. Without Chrome, the steps other than `open` are left out, except where `CI` is set. `CHROME` can name one. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
+
+`veinlet add opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route, its line in `render` and its link in the navigation. When `site/main.blood` or `site/layout.blood` has changed too much, it prints the lines that you have to add. `layout.blood` has the navigation and the last line of all pages, so change them there, and put the content of every page inside `layout`. Then fill in the page and run `veinlet check`. `veinlet add 'cities/{name}'` adds a page per record: `/cities/Ankara` is found if the page's `cities_name_known` has `Ankara`, and is a 404 if not. Put your data in that function. A name with a `/`, or one that ends in a dot or a space, cannot be an address, so give such records another name there. Records get no link in the navigation.
+
+Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `veinlet check` for each pull request and each push to `main`, with the version of the tool that belongs to the commit in `package.lock`. `PORT` changes the port of the finished server. Only this machine can connect unless you pass `--public` to it.
 
 ## Choose how a page is rendered
 
 | The content | Use | Example |
 |---|---|---|
-| Differs per visitor or request | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
+| Differs per visitor or request, and needs no backend | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
 | Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `items.blood` in the template |
-| Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. `add_page.py` adds one. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
-| Must be current, is slow to load and depends on the path alone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
+| Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. `veinlet add` adds one. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
+| Shows a visitor's own data from a backend | A streamed page that returns the visitor's token as `own` from `begin`, or `answer` when the status depends on the data | [mine.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/mine.blood) |
+| Must be current, is slow to load and is the same for everyone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
 
 [RENDERING.md](https://github.com/karademirmustafa/veinlet/blob/main/docs/RENDERING.md) compares them with one address list, with data age, failures and cost.
@@ -55,7 +86,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 - Put the path, the types and the validation in a package that both sides use and that depends on nothing.
 - When the backend has another origin, the page's `Content-Security-Policy` must name it, with `web.http.CspOptions { connect_src: [...] }`, and the backend must allow the page's origin. `home_begin` in `server/home.blood` shows the first, `api/server.blood` the second.
-- When the page's server itself calls a backend over `https`, it needs `tls.awslc`, which cannot be built for the browser. Put the server and the island in two packages then, as the example does, and add the new folder at the end of `watch.py`, which follows only the packages named there.
+- When the page's server itself calls a backend over `https`, it needs `tls.awslc`, which cannot be built for the browser. Put the server and the island in two packages then, as the example does, and name the new folder in `veinlet.json`, as described [above](#start-a-project).
 - In version 1 of a contract only add optional fields and new errors, and deploy the backend first.
 
 ## Avoid these mistakes
@@ -67,7 +98,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
 - Prefer the fonts of the system. For one of your own, read the WOFF2 file with `veinlet.Asset.read`, name it in an `@font-face` with `font-display: swap`, and add a second `@font-face` that stretches Arial to the same size. Do not put it into `preload_fonts` while the style is in the HTML: that delays the first text. [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) is an example.
 - For a picture, read the file once at the start with `veinlet.Picture.read` and the widths you need, answer `/assets/` requests with its `answer`, and show it with `v.sized_img(p.src(), alt, p.width, p.height, web.ImageOptions { srcset: p.srcset(), sizes })`. `sizes` says how wide the page shows it. Ship the file with the service. [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) is an example.
-- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Use `answer` for that, as described below. Load a visitor's own data from an island, and use a kept or a streamed page for data that everyone may see.
+- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Use `answer` for that, as described below. For a visitor's own data, stream the page and return what you need from the request as `own` in `veinlet.Start`: then `finish` gets it and nobody else gets the rest. [mine.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/mine.blood) is an example. Never let `begin` put personal data anywhere else.
 - `begin` must not wait for anything, and the status is sent with it. When the data is missing, `finish` returns a message and the end of the page.
 - Veinlet logs each request and each render through `std.Log`. Make each request to a backend through `veinlet.ask`: it logs the time and the cause of a failure, and sends an ID that the backend can log too. Add anything else with `std.Log.error`, without personal data.
 - To show a change at once, let the backend send a POST with the `renew_key` of `IsrConfig` as a bearer token to the page's path. It needs a `.Post` route with the `.Worker {}` plan. Without one, or without a key, a change shows after `fresh_ns`. If a record shows on several pages, let each name it with `veinlet.shows(page, ["city:Ankara"])`, and send one POST to `/renew-pages?shows=city:Ankara`, which needs a `.Post` route for `veinlet.RENEW_PATH`. Name a page only at the one spelling of its path that you link to, because anyone can ask for `/%41nkara` and hundreds like it.
@@ -80,4 +111,4 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 ## Finish
 
-Run `sh check.sh`, or `blood check`, `blood lint` and `blood test` in a project without it. Start the server and request each changed page. Test an island with `web.TestApp`, as in `items.blood`. For a container, `docker build -t my-site .` uses the `Dockerfile` of the project, and `API_URL` names the backend as the browser reaches it when the container starts. Another Blood version needs its number and digests in the `Dockerfile` too. To move to the newest Veinlet, follow [these steps](https://github.com/karademirmustafa/veinlet#move-a-project-to-a-newer-veinlet), because `blood pkg update` alone leaves `watch.py` and the other files of the template old. Read what changed first.
+Run `veinlet check`. Start the server and request each changed page. Test an island with `web.TestApp`, as in `items.blood`. For a container, `docker build -t my-site .` uses the `Dockerfile` of the project, and `API_URL` names the backend as the browser reaches it when the container starts. Another Blood version needs its number and digests in the `Dockerfile` too. To move to the newest Veinlet, follow [these steps](https://github.com/karademirmustafa/veinlet#move-a-project-to-a-newer-veinlet), because `blood pkg update` alone leaves the other files of the template old. Read what changed first.
