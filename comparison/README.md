@@ -9,21 +9,24 @@ Result on 2027-01-02 with Blood 0.0.30, Next.js 16.5.3, Astro 7.5.8, React 19.3.
 
 ## Server
 
-Each service had one processor core, and the API and oha had the other three. Median and range of 3 runs of 3 s:
+Each service had one processor core, and the API and oha had the other three. Median and range of 3 runs:
 
 | | Veinlet | Next.js | Astro |
 |---|---|---|---|
-| `/`, 32 visitors at once | 7,556 per second (7,247 to 7,878) | 182 (170 to 224) | 453 (439 to 498) |
-| `/directory`, 32 visitors at once | 35,885 per second (35,570 to 40,400) | 1,142 (1,114 to 1,143) | 4,561 (4,067 to 4,579) |
-| `/`, one visitor at a time, 2 runs of 4 s | 1,215 and 1,343 per second | 118 and 161 | 309 and 364 |
-| 99% of `/` answered within, at 50 per second | 2.0 ms | 10.9 ms | 8.7 ms |
-| First answer after the start | 0.04 s | 0.37 s | 0.25 s |
-| Memory after the start | 14 MB | 87 MB | 82 MB |
-| Most memory | 19 MB | 436 MB | 207 MB |
+| `/` per second, 32 visitors at once | 9,526 (9,350 to 9,570) | 184 (182 to 224) | 471 (443 to 519) |
+| `/` per second, one visitor at a time | 1,378 (1,269 to 1,449) | 177 (162 to 207) | 441 (438 to 470) |
+| 99% of `/` answered within, at 50 per second | 1.7 ms (1.7 to 1.8) | 39 ms (9 to 47) | 7.2 ms (5.8 to 7.3) |
+| `/directory` per second, 32 visitors at once | 43,156 (42,757 to 43,268) | 1,989 (1,935 to 1,998) | 4,706 (4,578 to 4,729) |
+| `/directory` per second, one visitor at a time | 12,352 (12,194 to 12,640) | 1,764 (1,588 to 1,800) | 3,767 (3,753 to 3,833) |
+| First answer after the start | 0.04 s | 0.35 s (0.35 to 0.36) | 0.24 s (0.24 to 0.30) |
+| Memory after the start, one run | 14 MB | 78 MB | 81 MB |
+| Most memory, one run | 19 MB | 401 MB | 211 MB |
 
-Visitors of Veinlet who wait for the same list share one request to the API, and the other two ask for each visitor. The row with one visitor at a time shows the difference without that.
-
-Next.js and Veinlet compress `/`. Astro leaves that to the proxy in front of it, so it had less to do. Node.js can run several processes on several cores, each with its own memory.
+- Veinlet's visitors who wait for the same list share one request to the API. The other two ask for each visitor. One visitor at a time shows the difference without that.
+- Veinlet and Next.js compress `/`. Astro leaves that to the proxy in front of it, so it had less to do. Nobody compressed `/directory`.
+- Every answer had its list. Under more load than here, Veinlet sends `/` without it, and the browser loads it.
+- Next.js puts the data of a page into its HTML a second time, so `/directory` has 22 KB instead of 5 and 6.
+- Node.js can use more cores with several processes, each with its own memory.
 
 ## Browser
 
@@ -31,16 +34,18 @@ A first visit over a slow phone connection (150 ms, 1.6 Mbit/s), median and rang
 
 | | Veinlet | Next.js | Astro |
 |---|---|---|---|
-| The list is there after | 0.19 s (0.18 to 0.19) | 0.32 s (0.32 to 0.33) | 0.19 s (0.19 to 0.20) |
-| The form reacts after | 0.76 s (0.75 to 0.77) | 1.09 s (1.09 to 1.11) | 0.71 s (0.71 to 0.72) |
+| The list is there after | 0.19 s (0.18 to 0.19) | 0.19 s (0.18 to 0.20) | 0.19 s (0.19 to 0.20) |
+| The form reacts after | 0.76 s (0.75 to 0.77) | 1.09 s (1.09 to 1.10) | 0.71 s (0.71 to 0.72) |
 | Downloaded | 86 KB | 145 KB | 75 KB |
 
-Astro is a little ahead here: React is smaller than blood-web's WebAssembly file. `visit.mjs` compresses Astro's answers with gzip, as a proxy would. Veinlet sends its WebAssembly file with Brotli, which would also make the files of the other two smaller.
+Astro is a little ahead here, because its page downloads less. `visit.mjs` compresses Astro's answers with gzip, as a proxy would. Veinlet sends its WebAssembly file with Brotli, which would also make the files of the other two smaller. All three have their style in the HTML. Next.js does that with `inlineCss`, which is experimental. Without it, its list was there after 0.32 s.
 
 ## What this does not show
 
 - Veinlet's pages do more: navigation rules, search, pictures, and a form that handles more errors. The versions here leave that out.
-- The page of Next.js uses `dynamic = "force-dynamic"`. With the newer `cacheComponents` and `Suspense`, `/` was about half as fast in the same hour (102, 107 and 63 per second).
+- Next.js can also build `/` with the newer `cacheComponents`. That was slower in a first try, so this uses `dynamic = "force-dynamic"`.
+- Chrome delays each answer, but not the setup of a connection. After Veinlet's `/`, the browser opens a new connection, which costs more on a real phone.
+- The browser test sends the form empty. It does not save an address, which would need the page's address in the API's `WEB_ORIGIN`.
 - Next.js and Astro have many more features and libraries, and a change shows [sooner](../docs/DEV-LOOP.md) while you work.
 - Everything ran on one machine, so the numbers do not predict another setup.
 
@@ -61,12 +66,12 @@ The build of Next.js asks the API for `/directory`, so start the API first. [Run
 
 ```sh
 export API_URL=http://127.0.0.1:7001
-(cd "$BUILT" && FILES="$VEINLET/examples/addresses/server" "$VEINLET/comparison/load.sh" veinlet 7010 "$SMALL" ./page)
-(cd next/.next/standalone && "$VEINLET/comparison/load.sh" next 7020 0 node server.js)
-(cd astro && "$VEINLET/comparison/load.sh" astro 7030 0 node dist/server/entry.mjs)
+(cd "$BUILT" && FILES="$VEINLET/examples/addresses/server" "$VEINLET/comparison/load.sh" veinlet 7010 ./page)
+(cd next/.next/standalone && "$VEINLET/comparison/load.sh" next 7020 node server.js)
+(cd astro && "$VEINLET/comparison/load.sh" astro 7030 node dist/server/entry.mjs)
 ```
 
-`BUILT` is the folder with `page` and `target/page.wasm`. `SMALL` is the compressed size of Veinlet's `/` when the API is not there. With it, `complete` shows which part of the answers had the list. It was 1, which means all of them.
+`BUILT` is the folder with `page` and `target/page.wasm`. `mean_bytes` is the average size of an answer under load. When it is the size in `answer`, no list was left out.
 
 For the browser, start the services on the same ports and run `visit.mjs` where Node.js finds `playwright`:
 
