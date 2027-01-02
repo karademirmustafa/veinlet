@@ -44,8 +44,8 @@ priv fn not_saved() -> http.Response {
     let page = web.page_bytes(web.Head { title: "Not saved" }) { v =>
         v.main { v =>
             v.h1 { v => v.text("The address was not saved") }
-            v.p { v => v.text("This form needs JavaScript and WebAssembly. Your browser does not run them here, or the files did not load. Go back to find what you typed.") }
+            v.p { v => v.text("This form needs JavaScript and WebAssembly. Your browser does not run them here, or the files did not load. Go back: your browser may still have what you typed.") }
         }
     }
-    web.http.html_bytes_response(501, move page, .Static)
+    web.http.html_bytes_response(422, move page, .Static)
 }

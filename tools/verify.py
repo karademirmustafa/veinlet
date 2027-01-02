@@ -158,8 +158,8 @@ def check_page(port, api_url, wasm):
     status, headers, _ = request(port, "GET", script)
     expect("script", (status, headers.get_content_type()), (200, "text/javascript"))
     # What a browser does with the form when it runs no scripts.
-    status, _, reason = request(port, "POST", "/", b"street=1+Main+St&city=Ankara", "application/x-www-form-urlencoded")
-    expect("form without scripts", (status, b"not saved" in reason), (501, True))
+    status, headers, reason = request(port, "POST", "/", b"street=1+Main+St&city=Ankara", "application/x-www-form-urlencoded")
+    expect("form without scripts", (status, headers["Cache-Control"], b"not saved" in reason), (422, "private, no-store", True))
 
 
 def check_slow_api(port, api_port):
