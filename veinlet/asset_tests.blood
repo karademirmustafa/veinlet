@@ -1,5 +1,14 @@
 namespace veinlet
 
+priv fn fetch_asset(a: Asset, accepted: str) -> http.Response fails { std.NotFound } {
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("GET ${a.url} HTTP/1.1\r\nHost: x\r\nAccept-Encoding: ${accepted}\r\n\r\n")
+    let scan: u64 = 0
+    let .Whole { req } = http.next_request(raw.view_of(), mut scan, 4096) else { fail std.NotFound {} }
+    let .Some(reply) = a.answer(http.Request.from_wire(req, move raw), true) else { fail std.NotFound {} }
+    reply
+}
+
 test "the address changes with the bytes, and disk changes do not reach an address" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {
         std.sys.write_text("a.wasm", "one")?
@@ -16,11 +25,7 @@ test "a file that gzip would not shrink is sent as it is" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {
         std.sys.write_text("a.txt", "one")?
         let a = Asset.read("a.txt", "a.txt", "text/plain")?
-        let raw = std.bytes.Bytes.new()
-        raw.push_str("GET ${a.url} HTTP/1.1\r\nHost: x\r\n\r\n")
-        let scan: u64 = 0
-        let .Whole { req } = http.next_request(raw.view_of(), mut scan, 4096) else { fail std.NotFound {} }
-        let .Some(reply) = a.answer(http.Request.from_wire(req, move raw), true) else { fail std.NotFound {} }
+        let reply = fetch_asset(a, "gzip")?
         assert reply.body.as_bytes() == a.bytes[..]
         assert !reply.headers.contains("Content-Encoding")
     }
@@ -40,5 +45,24 @@ test "during development nothing is compressed" {
         std.sys.write_text("a.txt", std.text.repeat("a", 1000))?
         let a = Asset.read("a.txt", "a.txt", "text/plain")?
         assert a.gzip == a.bytes
+    }
+}
+
+test "a Brotli file is sent when it holds the same bytes" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let text = std.text.repeat("a", 1000)
+        let packed = brotli.compress(std.bytes.of_str(text)[..])
+        std.sys.write_text("a.txt", text)?
+        std.sys.Fs.write_atomic("a.txt.br", packed)?
+        let a = Asset.read("a.txt", "a.txt", "text/plain")?
+        let reply = fetch_asset(a, "gzip, deflate, br")?
+        assert reply.body.as_bytes() == packed[..]
+        assert reply.headers.contains("Content-Encoding: br")
+        assert fetch_asset(a, "gzip, br;q=0")?.headers.contains("Content-Encoding: gzip")
+        // A build without Brotli left the file of the last one.
+        for stale in [std.text.repeat("b", 1000), std.text.repeat("a", 999), std.text.repeat("a", 1001)] {
+            std.sys.Fs.write_atomic("a.txt.br", brotli.compress(std.bytes.of_str(stale)[..]))?
+            assert fetch_asset(Asset.read("a.txt", "a.txt", "text/plain")?, "gzip, br")?.headers.contains("Content-Encoding: gzip")
+        }
     }
 }

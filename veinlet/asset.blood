@@ -9,10 +9,12 @@ pub struct Asset {
     priv content_type: str
     priv bytes: Vec<u8>
     priv gzip: Vec<u8>
+    priv brotli: Option<Vec<u8>>
 }
 
 /// Compresses the file once and keeps it in memory: replacing it on disk must not change what an address answers.
 /// With VEINLET_DEV set, as `watch.py` does, it skips that: compressing a development build takes longer than starting.
+/// When the build left a smaller `${path}.br`, browsers that accept Brotli get it. One of another version of the file is ignored.
 /// `name` is the readable part of the address, such as "page.wasm".
 pub fn Asset.read(path: str, name: str, content_type: str) -> Asset needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let bytes = std.sys.Fs.read(path)?
@@ -23,21 +25,36 @@ pub fn Asset.read(path: str, name: str, content_type: str) -> Asset needs { std.
         url: "/assets/${name[..dot]}.${hash}${name[dot..]}",
         content_type: content_type.clone(),
         gzip: if std.sys.Env.var_non_empty("VEINLET_DEV") is .Some(_) { bytes.clone() } else { std.compress.gzip.compress_level(bytes, 9) },
+        brotli: made_of(try std.sys.Fs.read("${path}.br"), bytes),
         bytes,
     }
+}
+
+priv fn made_of(move packed: std.Result<Vec<u8>, std.sys.IoError>, bytes: [u8]) -> Option<Vec<u8>> {
+    let .Ok(packed) = move packed else { return .None }
+    let .Ok(known) = try brotli.decompress(packed, bytes.len()) else { return .None }
+    if known[..] == bytes { .Some(packed) } else { .None }
+}
+
+/// Browsers send a plain `br`. Who writes it with a weight gets gzip.
+priv fn accepts_brotli(req: http.Request) -> bool {
+    for name in (req.header("Accept-Encoding") ?? "").split(",") { if name.trim() == "br" { return true } }
+    false
 }
 
 /// `.None` when the request is for another file or another version of this one. `gzip` says whether
 /// the browser accepts it, as `web.http.accepts_gzip(req)` tells.
 pub fn Asset.answer(a: Asset, req: http.Request, gzip: bool) -> Option<http.Response> {
     if req.path() != std.bytes.of_str(a.url)[..] { return .None }
-    let small = gzip && a.gzip.len() < a.bytes.len()
-    let reply = http.Response.bytes(200, if small { a.gzip.clone() } else { a.bytes.clone() })
+    let (body, encoding) = if a.brotli is .Some(packed) && accepts_brotli(req) { (packed.clone(), "br") }
+        else if gzip && a.gzip.len() < a.bytes.len() { (a.gzip.clone(), "gzip") }
+        else { (a.bytes.clone(), "") }
+    let reply = http.Response.bytes(200, move body)
         .with_content_type(a.content_type)
         .with_header("Cache-Control", KEEP)
         .with_header("X-Content-Type-Options", "nosniff")
         .with_header("Vary", "Accept-Encoding")
-    .Some(if small { reply.with_header("Content-Encoding", "gzip") } else { reply })
+    .Some(if encoding == "" { reply } else { reply.with_header("Content-Encoding", encoding) })
 }
 
 /// A folder that all running versions of a service share, so that each can send the files of the others.
