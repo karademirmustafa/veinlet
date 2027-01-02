@@ -41,11 +41,15 @@ class Chrome:
         os.close(to_us)
         self.last, self.errors, self.paused, self.session = 0, [], [], None
 
-    def open(self, url):
+    def open(self, url, scripts=True, held=""):
         self.session = None
         target = self.send("Target.createTarget", url="about:blank")["targetId"]
         self.session = self.send("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
         self.send("Runtime.enable")
+        if not scripts:
+            self.send("Emulation.setScriptExecutionDisabled", value=True)
+        if held:  # The browser asks for it and never gets an answer.
+            self.send("Fetch.enable", patterns=[{"urlPattern": held}])
         self.send("Page.navigate", url=url)
 
     def send(self, method, **params):
@@ -171,6 +175,19 @@ def check_lost_answer(chrome):
     chrome.wait_for("This address is already saved.")
 
 
+def check_without_island(chrome, origin, street, **how):
+    """The browser sends the form itself, and the page service saves it."""
+    chrome.open(origin, **how)
+    chrome.wait_for("1 Main St, Ankara")
+    chrome.save(street, "Ankara")
+    chrome.wait_for(f"{street}, Ankara")
+    chrome.save(street, "Ankara")
+    chrome.wait_for("You can find it in the list.")
+    chrome.run("history.back()")
+    chrome.wait_for("Add address")
+    expect("text after going back", chrome.run("document.querySelector('form input').value"), street)
+
+
 def find_chrome():
     binary = os.environ.get("CHROME") or next(filter(None, map(shutil.which, NAMES)), None)
     if not binary:
@@ -221,6 +238,8 @@ def main(compiler):
             check_keyboard(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
+            check_without_island(chrome, origin, "4 Plain St", scripts=False)
+            check_without_island(chrome, origin, "5 Early St", held="*.wasm")
         finally:
             signal.alarm(0)
             for process in running:

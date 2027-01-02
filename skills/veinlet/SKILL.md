@@ -59,6 +59,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 - `begin` must not wait for anything, and the status is sent with it. When the data is missing, `finish` returns a message and the end of the page.
 - Veinlet logs each request and each render through `std.Log`. Add why one failed with `std.Log.error`, without personal data.
 - To show a change at once, let the backend send a POST with the `renew_key` of `IsrConfig` as a bearer token to the page's path. It needs a `.Post` route with the `.Worker {}` plan. Without one, or without a key, a change shows after `fresh_ns`.
+- Give `v.form` an `action` that the server answers, also when an island handles the form. Otherwise what a visitor sends before the island runs is lost when the WebAssembly fails to load.
 - In a form, show each label, mark a refused field with `error` and `hint` and focus it with `c.focus`. Keep one `role: "status"` element on the page for progress and results. `page.blood` in the address example does all of it.
 - A route with the `.Worker {}` plan never reaches `handle`. It is a kept page, unless `answer` in the `veinlet.Pages` layer replies to it. `answer` may wait for a backend and use the whole request: [form.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/form.blood) saves a form that way. Check `web.http.check_csrf` first, and give each call a time limit.
 
