@@ -4,9 +4,9 @@ namespace address_server
 
 priv const RULES_PATH: str = "/speculation-rules.json"
 
-priv fn navigation(mut v: web.View<()>, path: str) {
+priv fn navigation(mut v: web.View<()>, path: str, l: Language = .English) {
     v.nav { v =>
-        for (target, name) in [("/", "Form"), ("/directory", "Directory"), ("/cities", "Cities")] {
+        for (target, name) in [("/", "Form"), (l.path("/directory"), l.say("Directory", "Dizin")), ("/cities", l.say("Cities", "Şehirler"))] {
             v.link(target) { v =>
                 if target == path { v.aria(.Current("page")) }
                 v.text(name)
