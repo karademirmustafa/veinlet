@@ -44,11 +44,15 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --target ${{ matrix.service }} -t service .
-      - name: A change to the page does not build the API again
+      - name: A change to the page neither builds the API nor fetches packages again
         if: matrix.service == 'api'
         run: |
           echo >> examples/addresses/page/page.blood
-          timeout 20 docker build --target api -t service .
+          docker build --progress plain --target api -t service . 2>&1 | tee build.log
+          for step in 'blood pkg fetch' 'blood build address_api.main'; do
+            number=$(grep "RUN .*$step" build.log | cut -d ' ' -f 1)
+            grep -qx "$number CACHED" build.log
+          done
       - run: |
           docker run -d -p 8080:8080 service
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz

@@ -140,7 +140,7 @@ docker run -p 8080:8080 -e API_URL=http://localhost:8081 \
   -e API_INTERNAL_URL=http://host.docker.internal:8081 --add-host host.docker.internal:host-gateway address-page
 ```
 
-After a change, Docker builds again only what depends on it. Packages are downloaded again only when a `package.blood`, `workspace.blood` or `package.lock` changes. After a change to the form, `docker build` took 0.4 s for the API instead of 48 s before we split the steps, and 26 s instead of 33 s for the page, on a 4-core Linux container with the packages already there.
+After a change, Docker builds again only what depends on it. Packages are downloaded again only when a `package.blood`, `workspace.blood`, `package.lock` or the compiler changes, or when Docker's cache is gone. After a change to the form, `docker build` took 0.4 s for the API instead of 48 s before we split the steps, and 26 s instead of 33 s for the page, on a 4-core Linux container with the packages already there.
 
 | Variable | Service | Meaning |
 |---|---|---|
