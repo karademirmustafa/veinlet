@@ -3,6 +3,8 @@ namespace veinlet.cli
 
 /// How long a step waits for the page, and for an answer of Chrome.
 const PATIENCE_NS: u64 = 10_000_000_000
+/// The first start on a fresh machine took just under 10 seconds.
+const START_NS: u64 = 60_000_000_000
 
 struct Chrome { child: std.sys.IoChild, rx: std.bytes.Bytes, last: u64, session: str, errors: Vec<str> }
 
@@ -17,7 +19,7 @@ fn Chrome.start(binary: str, profile: str) -> Chrome needs { std.sys.Process } f
     Chrome { child: std.sys.spawn_io(command, options)?, rx: std.bytes.Bytes.new(), last: 0, session: "", errors: [] }
 }
 
-fn Chrome.receive(mut c: Chrome) -> std.json.Value fails { Refused } {
+fn Chrome.receive(mut c: Chrome, patience_ns: u64) -> std.json.Value fails { Refused } {
     while true {
         let end = std.bytes.find_byte(c.rx.view_of(), 0, c.rx.len(), 0)
         if end < c.rx.len() {
@@ -25,7 +27,7 @@ fn Chrome.receive(mut c: Chrome) -> std.json.Value fails { Refused } {
             c.rx.consume(end + 1)
             return message
         }
-        let count = c.child.read_stdout_within(mut c.rx, PATIENCE_NS) catch { std.sys.IoError { .. } => fail Refused { reason: "Chrome does not answer" } }
+        let count = c.child.read_stdout_within(mut c.rx, patience_ns) catch { std.sys.IoError { .. } => fail Refused { reason: "Chrome does not answer" } }
         if count == 0 { fail Refused { reason: "Chrome stopped" } }
     }
     .Null
@@ -41,8 +43,9 @@ fn Chrome.send(mut c: Chrome, method: str, params: str) -> std.json.Value needs 
     c.child.write_all(message.view_of())?
     // A page that never stops sending events must not hold this.
     let waited = std.time.Timer.start()
-    while waited.elapsed_ns() < PATIENCE_NS {
-        let answer = c.receive()?
+    let patience_ns = if c.session.is_empty() { START_NS } else { PATIENCE_NS }
+    while waited.elapsed_ns() < patience_ns {
+        let answer = c.receive(patience_ns)?
         c.notice(answer)
         if (answer.get("id") ?? .Null).as_u64() == .Some(c.last) {
             let error = answer.get("error") ?? .Null

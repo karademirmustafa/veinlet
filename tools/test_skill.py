@@ -192,6 +192,7 @@ def main(compiler):
             return subprocess.run([tool, "new", name, "--modules", source.as_uri()], cwd=temporary, text=True, stderr=subprocess.PIPE, env={**env, **more}, timeout=300)
 
         made = new("project")
+        print(made.stderr, end="", file=sys.stderr)
         expect("new project", (made.returncode, made.stderr.startswith("Ready.")), (0, True))
         again = new("project")
         expect("existing directory", (again.returncode, "exists already" in again.stderr), (1, True))
