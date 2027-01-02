@@ -19,7 +19,8 @@ pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log
     fn render(path: str) -> http.Response {
         let page = if path == SITEMAP_PATH { sitemap(links) } else { directory(path, links) }
         // The list and the sitemap change with every address, and a city's page with those of the city.
-        veinlet.shows(move page, [if city_of(path) is .Some(city) { "city:$city" } else { "addresses" }])
+        let .Some(city) = city_of(path) else { return veinlet.shows(move page, ["addresses"]) }
+        if path == city_path(city) { veinlet.shows(move page, ["city:$city"]) } else { page }
     }
 
     fn answer(req: http.Request) -> Option<http.Response> {

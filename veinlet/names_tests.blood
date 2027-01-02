@@ -16,7 +16,7 @@ priv layer Cities(down: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
 }
 
 priv fn shown_new() -> std.sync.Shared<Shown> fails { cache.Error } {
-    std.sync.Shared.new(Shown { pages: std.sync.Mutex.new(cache.Lru.new<Key, Vec<str>>(10)?), changes: std.sync.Atomic.new<u64>(0) })
+    std.sync.Shared.new(Shown { pages: std.sync.Mutex.new(cache.Lru.new<Key, Vec<str>>(10)?), changes: std.sync.Atomic.new<u64>(0), stopping: std.sync.Atomic.new(false) })
 }
 
 priv fn ask_for(pages: cache.Loading<Key, Kept, Kept>, shown: std.sync.Shared<Shown>, query: str) -> bool needs { Pages, std.Log, std.sys.Clock } {
@@ -50,6 +50,9 @@ test "one request renews every page that shows a name, and no other" {
             assert ask_for(pages, shown, "shows=city%3Aa&shows=city:b") && renewed(pages, mut copies) == ["/a", "/b", "/all"]
             down.with { d => d.store(1, .SeqCst) }
             assert !ask_for(pages, shown, "shows=city:b") && renewed(pages, mut copies).is_empty()
+            shown.with { s => s.stopping.store(true, .SeqCst) }
+            down.with { d => d.store(0, .SeqCst) }
+            assert !ask_for(pages, shown, "shows=city:b") && renewed(pages, mut copies).is_empty()
             assert !page(pages, "/all", 0, { _ => false }).headers.contains("city")
         }
     }
@@ -76,4 +79,39 @@ test "a page that renders during a request by name is rendered again" {
             assert body(pages, "/a", 0) == "2"
         }
     }
+}
+
+/// Every page shows the same city, and the number of renders while `down` is 1 is in `tries`.
+priv layer Alike(down: std.sync.Shared<std.sync.Atomic<u64>>, tries: std.sync.Shared<std.sync.Atomic<u64>>): Pages {
+    fn render(_path: str) -> http.Response {
+        if down.with({ d => d.load(.SeqCst) }) == 0 { return shows(http.Response.text(200, "ok"), ["city:a"]) }
+        tries.with { t => let _ = t.fetch_add(1, .SeqCst) }
+        http.Response.status(503)
+    }
+}
+
+test "a request by name gives up when the backend is down" {
+    let pages = open(IsrConfig {})?
+    defer pages.release()
+    let down = std.sync.Shared.new_atomic<u64>(0)
+    defer down.release_atomic()
+    let tries = std.sync.Shared.new_atomic<u64>(0)
+    defer tries.release_atomic()
+    let shown = shown_new()?
+    defer shown.release_with { move s => let _ = std.sync.Mutex.into_inner(move s.pages) }
+    provide { std.sys.Clock.Test, std.Log.Null, Alike(down, tries) } {
+        provide { Named(shown, secret()) } {
+            for n in 0..8 { let _ = body(pages, "/$n", 0) }
+            down.with { d => d.store(1, .SeqCst) }
+            assert !ask_for(pages, shown, "shows=city:a")
+            assert tries.with({ t => t.load(.SeqCst) }) == 3
+        }
+    }
+}
+
+test "names do not reach the headers, and none is none" {
+    let page = shows(shows(http.Response.text(200, "").with_header("X-Own", "1"), ["a", "b c"]), ["d"])
+    assert take_names(mut page) == ["a", "b%20c", "d"] && page.headers == "X-Own: 1\r\n"
+    let plain = shows(http.Response.text(200, ""), [])
+    assert take_names(mut plain).is_empty() && wanted_names(b"shows=&shows").is_empty()
 }

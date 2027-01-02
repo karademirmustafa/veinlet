@@ -7,10 +7,15 @@ pub const RENEW_PATH: str = "/renew-pages"
 
 priv const SHOWS: str = "Veinlet-Shows"
 
-/// Names what a kept page shows, such as `city:Ankara`. Visitors do not get the names. A page for a record
-/// that does not exist can have them too, and appears once the record does.
+/// Names what a page that `Pages.render` returns shows, such as `city:Ankara`. Visitors do not get the names.
+/// A page for a record that does not exist can have them too, and appears once the record does. Name only the
+/// one spelling of a path that you link to: `%41nkara` is `Ankara` as well, and anyone can ask for hundreds.
 pub fn shows(move page: http.Response, names: Vec<str>) -> http.Response {
-    page.with_header(SHOWS, std.text.join(names.map({ n => encoded(n) }), ","))
+    // `with_header` replaces the names from before.
+    let all = take_names(mut page)
+    all.append_move(names.map({ n => encoded(n) }))
+    if all.is_empty() { return page }
+    page.with_header(SHOWS, std.text.join(all, ","))
 }
 
 priv fn encoded(name: str) -> str { std.enc.percent_encode(std.bytes.of_str(name), .Component) }
@@ -34,16 +39,17 @@ priv fn wanted_names(query: [u8]) -> Vec<str> {
         if !part.starts_with("shows=") { continue }
         let name = ""
         std.enc.push_percent_decode_form_lossy(mut name, part["shows=".len()..])
-        names.push(encoded(name))
+        if !name.is_empty() { names.push(encoded(name)) }
     }
     names
 }
 
-/// Which page shows what, for the `max_pages` that were rendered last.
+/// Which page shows what, for the `max_pages` that were rendered or visited last.
 priv struct Shown {
     pages: std.sync.Mutex<cache.Lru<Key, Vec<str>>>
     /// Requests to renew by name, counted so a render that began before one does not miss it.
     changes: std.sync.Atomic<u64>
+    stopping: std.sync.Atomic<bool>
 }
 
 priv fn shown_by(shown: Shown, names: Vec<str>) -> Vec<Key> {
@@ -76,11 +82,13 @@ priv layer Named(shown: std.sync.Shared<Shown>, secret: std.crypto.SipKey): Page
 /// Renews every page with one of the names, one after another, or returns false when a render failed.
 priv fn renew_shown(pages: cache.Loading<Key, Kept, Kept>, shown: Shown, names: Vec<str>, now: () -> u64) -> bool needs { Pages, std.Log, std.sys.Clock } {
     let _ = shown.changes.fetch_add(1, .SeqCst)
-    let failed: u64 = 0
+    let all = true
+    let in_a_row: u64 = 0
     for page in shown_by(shown, names) {
-        if !renew(pages, page, now) { failed += 1 }
-        // The backend is down. Each further page could wait for it in vain.
-        if failed == 3 { return false }
+        // After three failures the backend is probably down, and each further page could wait for it in vain.
+        if in_a_row == 3 || shown.stopping.load(.SeqCst) { return false }
+        in_a_row = if renew(pages, page, now) { 0 } else { in_a_row + 1 }
+        all = all && in_a_row == 0
     }
-    failed == 0
+    all
 }

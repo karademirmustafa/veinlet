@@ -415,7 +415,7 @@ def check_renewal(folder, api_port):
     page = start(f"{folder}/page", port, stderr=log.open("w"), API_URL=f"http://localhost:{api_port}", RENEW_KEY="secret")
     try:
         expect("first copy", b"Bursa" in request(port, "GET", "/directory")[2], False)
-        expect("first copies of cities", [request(port, "GET", f"/directory/{city}")[0] for city in ("Bursa", "Ankara")], [404, 200])
+        expect("first copies of cities", [request(port, "GET", f"/directory/{city}")[0] for city in ("Bursa", "%42ursa", "Ankara")], [404, 404, 200])
         expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Bursa"})[0], 201)
         for name, headers, status, renewed in [
             ("no key", {}, 401, False),
@@ -435,7 +435,7 @@ def check_renewal(folder, api_port):
         expect("pages renewed by name", sorted(line["fields"]["path"] for line in map(json.loads, log.read_text()[before:].splitlines()) if line["msg"] == "render"),
                ["/directory", "/directory/Bursa"])
         expect("counters", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
-               [{"hits": 5, "waited": 0, "refused": 0, "renders": 6, "failures": 0, "dropped": 0}])
+               [{"hits": 5, "waited": 0, "refused": 0, "renders": 7, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
 

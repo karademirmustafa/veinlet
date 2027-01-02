@@ -6,7 +6,7 @@ namespace veinlet
 pub struct IsrConfig {
     pub fresh_ns: u64 = 60_000_000_000
     /// How long a failed render is not repeated, so a backend that is down is not flooded. For a page
-    /// without a good copy it counts from the start of the render, so keep it longer than a render.
+    /// without a good copy it counts from the start of the render, so keep it longer than a render, and than two if pages use `shows`: one that meets a request by name runs twice.
     pub retry_ns: u64 = 10_000_000_000
     /// Pages that are visited often stay, so a flood of random paths pushes out few of them.
     pub max_pages: u64 = 1_000
@@ -182,6 +182,7 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
             http.check_conditions(req.wire(), req.rx.view_of(), .None, .Some(etag.clone())) == .NotModified
         })
         known.with { k => known_update(k, page, v) }
+        if v.kept { shown.with { s => s.pages.with { p => let _ = p.promote(page) } } }
         status = v.reply.status
         if status >= 500 && !v.rendered { cause = "no copy to serve" }
         .Reply(move v.reply)
@@ -303,7 +304,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
     let known = std.sync.Shared.new(Known { paths: std.sync.Mutex.new(move paths), added: std.sync.Atomic.new<u64>(0) })
     defer known.release_with { move k => let _ = std.sync.Mutex.into_inner(move k.paths) }
     let named = cache.Lru.new<Key, Vec<str>>(isr.max_pages) catch { _ => fail InvalidConfig {} }
-    let shown = std.sync.Shared.new(Shown { pages: std.sync.Mutex.new(move named), changes: std.sync.Atomic.new<u64>(0) })
+    let shown = std.sync.Shared.new(Shown { pages: std.sync.Mutex.new(move named), changes: std.sync.Atomic.new<u64>(0), stopping: std.sync.Atomic.new(false) })
     defer shown.release_with { move s => let _ = std.sync.Mutex.into_inner(move s.pages) }
     let flights = flights_new()
     defer flights_release(move flights)
@@ -321,6 +322,7 @@ pub fn serve(move server: http.ServerConfig, isr: IsrConfig = IsrConfig {})
                 streams.push_linear(fork { flights.with { f => finish_pages(f, { => handle.wake() }) } })
             }
             defer {
+                shown.with { s => s.stopping.store(true, .SeqCst) }
                 flights.with { f => f.jobs.close() }
                 for s in move streams { s.join_ok() }
                 pool.close()
