@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 
 PATH, MAX_BYTES, MAX_BODY = "/v1/addresses", 80, 64 * 1024
 WEB_ORIGIN = os.environ.get("WEB_ORIGIN", "http://localhost:8080").rstrip("/")
@@ -95,9 +96,15 @@ class Api(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # The inherited method also asks DNS for this machine's name, which takes seconds on some Macs.
+        TCPServer.server_bind(self)
+
+
 if __name__ == "__main__":
     run("CREATE TABLE IF NOT EXISTS addresses(id INTEGER PRIMARY KEY, street TEXT NOT NULL, city TEXT NOT NULL, UNIQUE(street, city))")
-    with ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", "8081"))), Api) as server:
+    with Server(("127.0.0.1", int(os.environ.get("PORT", "8081"))), Api) as server:
         for number in (signal.SIGINT, signal.SIGTERM):
             signal.signal(number, lambda *_: threading.Thread(target=server.shutdown).start())
         server.serve_forever()
