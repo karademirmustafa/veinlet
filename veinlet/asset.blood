@@ -13,7 +13,7 @@ pub struct Asset {
 }
 
 /// Compresses the file once and keeps it in memory: replacing it on disk must not change what an address answers.
-/// With VEINLET_DEV set, as `watch.py` does, it skips that: compressing a development build takes longer than starting.
+/// With VEINLET_DEV set, as `veinlet dev` does, it skips that: compressing a development build takes longer than starting.
 /// When the build left a smaller `${path}.br`, browsers that accept Brotli get it. One of another version of the file is ignored.
 /// `name` is the readable part of the address, such as "page.wasm".
 pub fn Asset.read(path: str, name: str, content_type: str) -> Asset needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {

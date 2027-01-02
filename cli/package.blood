@@ -1,0 +1,6 @@
+Package {
+    name: "veinlet.cli"
+    toolchain: "0.0.30"
+    entry: "veinlet.cli.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+}

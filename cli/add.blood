@@ -1,0 +1,113 @@
+/// Adds a page to a project made from the template.
+namespace veinlet.cli
+
+const PAGE: str = r#"/// `/@name@`: everyone gets the same copy, which is renewed in the background.
+namespace site
+
+priv fn @ident@_page() -> http.Response {
+    web.http.page(web.Head { title: "@title@" }, .Static) { v =>
+        layout(mut v, "/@name@") { v => v.h1 { v => v.text("@title@") } }
+    }
+}
+
+test "/@name@ shows its heading" {
+    let page = @ident@_page()
+    assert page.status == 200
+    assert std.text.from_utf8_lossy(page.body.as_bytes()).contains("<h1>@title@</h1>")
+}
+"#
+
+const RECORD: str = r#"/// `/@name@`: a page for each entry of `@ident@_known`. Everyone gets the same copy, which is renewed in the background.
+namespace site
+
+/// Put your own data here. For data of a backend, follow `directory.blood` in Veinlet's address example.
+priv fn @ident@_known() -> Vec<str> { ["example"] }
+
+/// Anyone can ask for any `path`, so show only what is known.
+priv fn @ident@_page(path: str) -> http.Response {
+    let wanted = ""
+    std.enc.push_percent_decode_lossy(mut wanted, path["/@folder@/".len()..])
+    let found = @ident@_known().contains(wanted)
+    let title = if found { wanted } else { "Not found" }
+    let page = web.page_bytes(web.Head { title }) { v => layout(mut v, path) { v => v.h1 { v => v.text(title) } } }
+    web.http.html_bytes_response(if found { 200 } else { 404 }, move page, .Static)
+}
+
+test "/@name@ shows what is known and nothing else" {
+    for name in @ident@_known() {
+        let page = @ident@_page("/@folder@/${std.enc.percent_encode(std.bytes.of_str(name), .Component)}")
+        assert page.status == 200
+    }
+    let other = @ident@_page("/@folder@/%3Cb%3Enobody%ff")
+    assert other.status == 404 && !std.text.from_utf8_lossy(other.body.as_bytes()).contains("nobody")
+}
+"#
+
+/// Lower-case words and digits with single hyphens.
+fn is_name(name: str) -> bool {
+    !name.is_empty() && std.text.is_ascii_lower(name.byte(0)) && name.split("-").all { part =>
+        !part.is_empty() && std.bytes.of_str(part).all { b => std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) }
+    }
+}
+
+/// Adds `line` after the only run of lines that `belongs` accepts, or to `missing`. A complete line goes before it, so it cannot end up inside something that was edited.
+fn insert(mut text: str, mut missing: str, spot: str, line: str, belongs: str -> bool) {
+    let lines = text.split("\n")
+    let ends = [i + 1 for i in 0..lines.len() if belongs(lines[i]) && !(i + 1 < lines.len() && belongs(lines[i + 1]))]
+    if ends.len() != 1 {
+        missing.push("\nsite/$spot:\n$line")
+        return
+    }
+    let before = std.text.join(lines.slice(0, ends[0]), "\n")
+    text = "$before\n$line\n${std.text.join(lines.slice(ends[0], lines.len()), "\n")}"
+}
+
+/// The number in `priv const HOME: u32 = 0`.
+fn route_number(line: str) -> Option<u64> {
+    if !line.starts_with("priv const ") || !line.contains(": u32 = ") { return .None }
+    .Some(line.split(" = ")[1].parse_u64() ?? return .None)
+}
+
+fn add(name: str) needs { std.sys.Fs, std.sys.Stdio } fails { Refused, std.sys.IoError, std.Malformed } {
+    let parts = name.split("/")
+    let folder = parts[0].clone()
+    let record = parts.len() == 2
+    let value = if record { parts[1].trim_matches("{").trim_matches("}") } else { "" }
+    if !is_name(folder) || parts.len() > 2 || record && (!is_name(value) || value.contains("-") || parts[1] != "{$value}" || std.bytes.of_str(value).any { b => std.text.is_ascii_digit(b) }) {
+        fail Refused { reason: "A name has small letters, digits and single hyphens, and starts with a letter. /{name} may follow, for a page per record" }
+    }
+    let base = folder.replace("-", "_")
+    let ident = if record { "${base}_$value" } else { base }
+    // With only the name, a page called `tests` would count as a file of tests, which a build leaves out.
+    let file = "site/${ident}_page.blood"
+    let words = folder.replace("-", " ")
+    let title = "${words[0..1].upper()}${words[1..words.len()]}"
+    for path in ["site/main.blood", "site/layout.blood"] {
+        if !std.sys.Fs.exists(path)? { fail Refused { reason: "$path is missing. Every page needs it. Run this in the project's directory" } }
+    }
+    let main = std.sys.Fs.read_text("site/main.blood")?
+    let layout = std.sys.Fs.read_text("site/layout.blood")?
+    if std.sys.Fs.exists(file)? { fail Refused { reason: "$file exists already" } }
+    // Two values of different names at the same place are one address to the router.
+    if main.contains(if record { "\"/$folder/{" } else { "\"/$name\"" }) { fail Refused { reason: "/$name exists already" } }
+    let next: u64 = 0
+    for line in main.split("\n") { if route_number(line) is .Some(n) { next = std.num.max(next, n + 1) } }
+    let constant = "${ident.upper()}_PAGE"
+    let missing = ""
+
+    insert(mut main, mut missing, "main.blood, after the other routes' numbers", "priv const $constant: u32 = $next") { line => route_number(line) is .Some(_) }
+    insert(mut main, mut missing, "main.blood, in `routes`", "        b.add_with_plan(.Get, \"/$name\", $constant, .Worker {})?") { line => line.starts_with("    fn routes(") && line.ends_with("{") }
+    let case = if record { "            p if p.starts_with(\"/$folder/\") => ${ident}_page(p)," } else { "            \"/$name\" => ${ident}_page()," }
+    insert(mut main, mut missing, "main.blood, in `match path` of `render`", case) { line => line == "        match path {" }
+    // Records have no link of their own, and somebody may have added the link of a page before.
+    if !record && !layout.contains("\"/$name\"") {
+        insert(mut layout, mut missing, "layout.blood, in `navigation`", "        (\"/$name\", \"$title\"),") { line => line.starts_with("        (\"/") && line.ends_with("\"),") && line.contains("\", \"") }
+    }
+    let page = if record { RECORD } else { PAGE }
+    for (mark, text) in [("@name@", name.clone()), ("@ident@", ident), ("@folder@", folder), ("@title@", title)] { page = page.replace(mark, text) }
+    std.sys.write_text(file, page)?
+    std.sys.write_text("site/main.blood", main)?
+    std.sys.write_text("site/layout.blood", layout)?
+    if !missing.is_empty() { fail Refused { reason: "$file is ready, but other files have changed too much. Add to$missing" } }
+    std.sys.Stdio.eprintln("/$name is in $file. `veinlet check` tests it.")
+}

@@ -1,0 +1,128 @@
+/// Checks, tests and builds the project, then uses the result as a visitor does.
+namespace veinlet.cli
+
+/// Variables that replace ours, such as `PORT`.
+fn environment(own: Vec<(str, str)>) -> Option<Vec<str>> needs { std.sys.Env } {
+    let all = ["$key=$value" for (key, value) in std.sys.Env.vars() if !own.any { mine => mine.0 == key }]
+    for (key, value) in own { all.push("$key=$value") }
+    .Some(all)
+}
+
+fn blood(root: str, words: str) needs { std.sys.Process } fails { Refused } {
+    let command = std.sys.command("blood")
+    command.args = words.split(" ")
+    command.cwd = root.clone()
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    let done = std.sys.Process.run_status(command) catch { std.sys.IoError { .. } => fail Refused { reason: "`blood` could not start. Put it on the PATH" } }
+    if !(done.status is .Code { code: 0 }) { fail Refused { reason: "`blood $words` failed" } }
+}
+
+/// A port that was free a moment ago.
+fn free_port() -> u16 needs { std.sys.Net } fails { Refused, std.sys.IoError } {
+    let probe = bind(0)?
+    defer { std.sys.Net.close_quiet(move probe) }
+    std.sys.Net.local_port(probe)?
+}
+
+fn check(root: str) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError, std.Malformed } {
+    // The others are backends, which sample_api.json replaces here.
+    let service = load_project(root)?.services[0]
+    let steps = read_steps(if std.sys.Fs.exists(std.path.join(root, "browser.txt"))? { std.sys.Fs.read_text(std.path.join(root, "browser.txt"))? } else { "open /" })?
+    if !std.sys.Fs.exists(std.path.join(root, "package.lock"))? { blood(root, "pkg lock")? }
+    for words in ["check", "lint", "test"] { blood(root, words)? }
+    std.sys.Fs.make_dir_all(std.path.join(root, "target"))?
+    blood(root, "build ${service.program} -o target/server")?
+    if service.wasm is .Some(entry) { build_wasm(root, entry)? }
+    visit(root, steps, service.wasm is .Some(_))?
+}
+
+fn build_wasm(root: str, entry: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { Refused, std.sys.IoError } {
+    blood(root, "build $entry -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full")?
+    // Brotli makes the download about 15% smaller than gzip. The server works without it.
+    let packed = std.path.join(root, "target/page.wasm.br")
+    if std.sys.which("brotli", .AllowScripts) is .Some(brotli) {
+        let command = std.sys.command(brotli)
+        command.args = ["-f", std.path.join(root, "target/page.wasm")]
+        let _ = std.sys.Process.run(command) catch { std.sys.Nonzero { output } => fail Refused { reason: "brotli: ${output.stderr}" }, _ => ?, }
+    } else if std.sys.Fs.exists(packed)? { std.sys.Fs.remove(packed)? }
+}
+
+fn visit(root: str, steps: Vec<Step>, has_wasm: bool) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    let backend = bind(0)?
+    defer { std.sys.Net.close_quiet(move backend) }
+    let api = std.sys.Net.local_port(backend)?
+    let port = free_port()?
+    scope {
+        let sample = fork { serve_sample(backend, std.path.join(root, "sample_api.json")) }
+        defer { sample.cancel() }
+        visit_server(root, steps, has_wasm, port, api)?
+    }
+}
+
+fn visit_server(root: str, steps: Vec<Step>, has_wasm: bool, port: u16, api: u16) needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    let server = run_server(root, "target/server", [("PORT", "$port"), ("API_URL", "http://127.0.0.1:$api")], .Null)?
+    defer { server.stop() }
+    if !server.answers(port) { fail Refused { reason: "target/server does not start. Run it to see why" } }
+    for step in steps {
+        if step.verb == "open" && ask(port, "GET", step.rest, "").status != 200 { fail Refused { reason: "browser.txt:${step.line}: the server does not answer ${step.rest} with 200" } }
+    }
+    // The page names the file, and the browser has to get what was built.
+    let home = std.text.from_utf8_lossy(ask(port, "GET", "/", "").body.view_of())
+    if has_wasm && home.split("/assets/page.").len() > 1 {
+        let name = home.split("/assets/page.")[1].split(".wasm")[0]
+        let built = std.sys.Fs.read(std.path.join(root, "target/page.wasm"))?
+        if !std.bytes.eq(ask(port, "GET", "/assets/page.$name.wasm", "").body.view_of(), built.view_of()) { fail Refused { reason: "The server does not send target/page.wasm as it was built" } }
+    }
+    let binary = find_chrome() ?? {
+        std.sys.Stdio.eprintln("Chrome was not found, so nothing used the pages in a browser. CHROME can name it.")
+        // A run on a build server must not look complete without it.
+        if std.sys.Env.var_non_empty("CI") is .Some(_) { fail Refused { reason: "CI is set, so the browser steps have to run" } }
+        return
+    }
+    // Not in the shared temporary folder, where others could prepare it.
+    let profile = std.path.join(root, "target/chrome")
+    if std.sys.Fs.exists(profile)? { std.sys.Fs.remove_tree(profile)? }
+    let chrome = Chrome.start(binary, profile)?
+    defer {
+        (move chrome.child).abort()
+        // Chrome may still be writing to it.
+        std.sys.Fs.remove_tree(profile) ?? ()
+    }
+    for step in steps {
+        chrome.step(step, port, api) catch { Refused { reason } => fail Refused { reason: "browser.txt:${step.line}: ${step.verb} ${step.rest}: $reason" }, _ => ?, }
+    }
+    if !chrome.errors.is_empty() { fail Refused { reason: "Errors on the pages:\n${std.text.join(chrome.errors, "\n")}" } }
+}
+
+struct Server { child: std.sys.IoChild }
+
+fn run_server(root: str, program: str, own: Vec<(str, str)>, log: std.sys.Stream) -> Server needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    // With a relative path and another folder, macOS 15 starts the program and still reports that it does not exist.
+    let command = std.sys.command(std.path.resolve(std.path.join(root, program))?)
+    command.cwd = root.clone()
+    command.env = environment(own)
+    let options = std.sys.SpawnOptions.piped()
+    options.stdin = .Null
+    options.stdout = .Inherit
+    options.stderr = log.clone()
+    Server { child: std.sys.spawn_io(command, options)? }
+}
+
+/// Waits until the server answers, at most five seconds.
+fn Server.answers(mut s: Server, port: u16) -> bool needs { std.sys.Clock, std.sys.Net, std.tasks.Tasks } {
+    let waited = std.time.Timer.start()
+    while !healthy(port) {
+        if waited.elapsed_ms() > 5000 || !((s.child.try_wait() ?? .None) is .None) { return false }
+        std.tasks.sleep(std.time.millis(10)) catch { std.tasks.Cancelled {} => return false }
+    }
+    true
+}
+
+/// Lets the server finish its requests.
+fn Server.stop(move s: Server) needs { std.sys.Process } {
+    let Server { child } = move s
+    std.sys.Process.kill(child.pid().to_u64(), 15) ?? ()
+    let _ = child.wait_within(5_000_000_000) ?? .None
+    (move child).abort()
+}

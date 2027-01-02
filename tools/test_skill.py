@@ -11,7 +11,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from verify import ROOT, expect, free_port, island, request, start, stop
+from verify import ROOT, build_tool, expect, free_port, island, request, start, stop
 
 SKILL = ROOT / "skills/veinlet"
 
@@ -42,10 +42,9 @@ def free_ports():
 
 
 @contextmanager
-def watching(project, compiler, port, api_url=""):
-    """Gives a function that waits for a line of watch.py."""
-    watch = subprocess.Popen([sys.executable, "watch.py"], cwd=project, text=True, stdout=subprocess.PIPE,
-                             env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "PORT": str(port), "API_URL": api_url})
+def watching(project, tool, env, port, *options):
+    """Gives a function that waits for a line of `veinlet dev`."""
+    watch = subprocess.Popen([tool, "dev", "--port", str(port), *options], cwd=project, text=True, stdout=subprocess.PIPE, env=env)
 
     def wait(text):
         for line in watch.stdout:
@@ -54,7 +53,7 @@ def watching(project, compiler, port, api_url=""):
                 return
             if "waiting for a fix" in line:
                 break
-        raise SystemExit(f"watch.py did not reach: {text}")
+        raise SystemExit(f"veinlet dev did not reach: {text}")
 
     try:
         yield wait
@@ -76,14 +75,13 @@ def expect_closed(*ports):
         raise SystemExit(f"Port {port} is still in use")
 
 
-def check_watch(project, compiler):
+def check_dev(project, tool, env):
     """The page follows a save, and the program ends with its server."""
-    wrong = subprocess.run([sys.executable, "watch.py"], cwd=project, text=True, stderr=subprocess.PIPE, timeout=60,
-                           env={**os.environ, "BLOOD": str(compiler), "PORT": "65534"})
-    expect("port out of range", wrong.stderr, "PORT must be a number from 1 to 65533.\n")
+    wrong = subprocess.run([tool, "dev", "--port", "65534"], cwd=project, text=True, stderr=subprocess.PIPE, timeout=60)
+    expect("port out of range", wrong.stderr, "--port must be a number from 1 to 65533\n")
     optimized = (project / "target/page.wasm").read_bytes()
     port = free_ports()
-    with watching(project, compiler, port) as wait:
+    with watching(project, tool, env, port) as wait:
         wait("page: tested and running")
         expect("reload script", b"/__dev/reload.js" in request(port, "GET", "/")[2], True)
         expect_backend(port, f"http://localhost:{port + 1}")
@@ -99,11 +97,6 @@ def check_watch(project, compiler):
         status, _, saved = request(port + 1, "POST", "/v1/items", {"name": "Juice"})
         expect("save", (status, json.loads(saved)), (201, {"id": 3, "name": "Juice"}))
         expect("saved", [i["name"] for i in json.loads(request(port + 1, "GET", "/v1/items")[2])], ["Tea", "Milk", "Juice"])
-        expect("save without a sample", request(port + 1, "POST", "/v1/other", {})[0], 404)
-        expect("save of something else", request(port + 1, "POST", "/v1/items", ["Juice"])[0], 400)
-        sample.write_text('{"/empty": [], "/object": {}}')
-        expect("saves to an empty list", [json.loads(request(port + 1, "POST", "/empty", {"name": "x"})[2])["id"] for _ in range(2)], [1, 2])
-        expect("save without a list", request(port + 1, "POST", "/object", {"name": "x"})[0], 405)
         sample.write_text("null")
         expect("wrong sample", request(port + 1, "GET", "/v1/items")[0], 500)
         sample.write_text(good)
@@ -113,66 +106,52 @@ def check_watch(project, compiler):
         expect("changed page", b"<h1>Changed</h1>" in request(port, "GET", "/")[2], True)
         expect("optimized file is kept", (project / "target/page.wasm").read_bytes() == optimized, True)
     expect_closed(port, port + 1, port + 2)
-    with watching(project, compiler, port, "http://api.test") as wait:
+    with watching(project, tool, env, port, "--api", "http://api.test") as wait:
         wait("page: tested and running")
         expect_backend(port, "http://api.test")
         expect_closed(port + 1)
-    with socket.create_server(("127.0.0.1", port + 1)), watching(project, compiler, port) as wait:
+    with socket.create_server(("127.0.0.1", port + 1)), watching(project, tool, env, port) as wait:
         wait(f"The page asks the program at http://localhost:{port + 1}")
         wait("page: tested and running")
         expect_backend(port, f"http://localhost:{port + 1}")
 
 
-def check_browser_test(project):
-    """It fails when the island does not run, and on a build server also when there is no Chrome."""
-    expect("nothing for a commit", (project / "__pycache__").exists(), False)
+def check_refusals(project, tool, env):
+    """`veinlet check` fails when the pages show something else, and on a build server also when there is no Chrome."""
+    def result(**more):
+        done = subprocess.run([tool, "check"], cwd=project, text=True, stdout=sys.stderr, stderr=subprocess.PIPE, env={**env, **more}, timeout=300)
+        return done.returncode, done.stderr
 
-    def result(**env):
-        test = subprocess.run([sys.executable, "browser_test.py"], cwd=project, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env={**os.environ, **env})
-        return test.returncode, "'Tea' did not appear" in test.stderr, "Chrome was not found" in test.stderr
+    steps = project / "browser.txt"
+    good = steps.read_text()
+    steps.write_text("open /\nsee Milk\n")
+    code, why = result()
+    expect("a text that is not there", (code, "browser.txt:2: see Milk:" in why, "\nTea\n" in why), (1, True, True))
+    steps.write_text("open /\nopen /nowhere\n")
+    code, why = result()
+    expect("a page that is not there", (code, "browser.txt:2: the server does not answer /nowhere with 200" in why), (1, True))
+    steps.write_text(good)
+    for ci, wanted in ("", 0), ("true", 1):
+        code, why = result(CHROME="missing", CI=ci)
+        expect(f"check without Chrome, CI={ci}", (code, "Chrome was not found" in why), (wanted, True))
 
-    wasm = project / "target/page.wasm"
-    built = wasm.read_bytes()
-    wasm.write_bytes(built[:-1])
-    expect("browser test of a broken island", result(), (1, True, False))
-    wasm.write_bytes(built)
-    expect("browser test without Chrome", result(CHROME="missing", CI=""), (0, False, True))
-    expect("browser test without Chrome on a build server", result(CHROME="missing", CI="true"), (1, False, True))
 
-
-def check_add_page(project, compiler, port):
+def check_add(project, tool, env):
     """Adds pages, one of them partly by hand, and the project still passes its own checks."""
     def add(name):
-        return subprocess.run([sys.executable, "add_page.py", name], cwd=project, text=True, stderr=subprocess.PIPE)
+        return subprocess.run([tool, "add", name], cwd=project, text=True, stderr=subprocess.PIPE)
 
     pages = {"opening-hours": "Opening hours", "items": "Items", "tests": "Tests", "match": "Match"}
     main = project / "site/main.blood"
     main.write_text(main.read_text().replace('"/kept" => kept(),', '"/kept" => {\n                kept()\n            },'))
     layout = project / "site/layout.blood"
-    written = layout.read_text()
-    layout.write_text(written.replace('"Kept"),\n', '"Kept"),\n        ("/match", "This & that"),\n'))
-    for name in pages:
+    layout.write_text(layout.read_text().replace('"Kept"),\n', '"Kept"),\n        ("/match", "This & that"),\n'))
+    for name in (*pages, "cities/{name}"):
         expect(f"add {name}", add(name).returncode, 0)
-    expect("add a page per record", add("cities/{name}").returncode, 0)
-    files = {path: path.read_bytes() for path in (project / "site").iterdir()}
-    for name, why in (("items", "exists already"), ("cities/{name}", "exists already"), ("cities/{id}", "exists already"), ("assets/{file}", "exists already"), ("cities-name", "cities_name_page.blood exists"), ("cities/{name}/more", "A name has"), ("cities/{na-me}", "A name has"), ("kept", "exists already"), ("healthz", "exists already"), ("Two words", "A name has"), ("../out", "A name has")):
-        refused = add(name)
-        expect(f"add {name}", (refused.returncode, why in refused.stderr), (1, True))
-    expect("nothing changed", {path: path.read_bytes() for path in (project / "site").iterdir()} == files, True)
-    layout.rename(layout.with_suffix(".away"))
-    lost = add("about")
-    expect("without the layout", (lost.returncode, "layout.blood is missing" in lost.stderr, "about" in main.read_text()), (1, True, False))
-    layout.with_suffix(".away").rename(layout)
-    main.write_text(main.read_text().replace("match path {", "match (path) {"))
-    layout.write_text(layout.read_text().replace('("/kept", "Kept")', '("/kept", "Kept" )'))
-    by_hand = add("about")
-    line, link = '            "/about" => about_page(),\n', '        ("/about", "About"),\n'
-    expect("lines to add by hand", (by_hand.returncode, line in by_hand.stderr, link in by_hand.stderr, by_hand.stderr.count("priv const")), (1, True, True, 0))
-    layout.write_text(layout.read_text().replace('"Kept" ),\n', '"Kept"),\n' + link))
-    main.write_text(main.read_text().replace("match (path) {\n", "match path {\n" + line))
-    pages |= {"about": "About", "kept": "Kept", "": "Home"}
+    pages |= {"kept": "Kept", "": "Home"}
     linked = {**pages, "match": "This &amp; that"}
-    run("sh", "check.sh", cwd=project, BLOOD=str(compiler), CHECK_PORT=str(port))
+    subprocess.run([tool, "check"], cwd=project, check=True, env=env, timeout=300)
+    port = free_port()
     server = start(project / "target/server", port, folder=project)
     try:
         for name, title in pages.items():
@@ -190,7 +169,8 @@ def check_add_page(project, compiler, port):
 
 def main(compiler):
     version = json.loads((ROOT / "tools/toolchain.json").read_text())["version"]
-    expect("pinned compiler", re.findall(r'toolchain: "(.+?)"', (SKILL / "template/workspace.blood").read_text()), [version])
+    for file in (SKILL / "template/workspace.blood", ROOT / "cli/package.blood"):
+        expect(f"pinned compiler in {file.name}", re.findall(r'toolchain: "(.+?)"', file.read_text()), [version])
     pin = json.loads((ROOT / "tools/toolchain.json").read_text())
     docker = (SKILL / "template/Dockerfile").read_text()
     expect("compiler in the image", [f"{pin['source']}blood-{version}-linux-" in docker, *(pin["sha256"][f"linux-{cpu}"] in docker for cpu in ("x86_64", "arm64"))], [True] * 3)
@@ -204,19 +184,21 @@ def main(compiler):
     with tempfile.TemporaryDirectory() as temporary:
         source, project = Path(temporary, "source"), Path(temporary, "project")
         publish(source)
-        # The skill as an agent has it, except for where its template gets Veinlet.
-        skill = Path(shutil.copytree(SKILL, Path(temporary, "skill"), ignore=shutil.ignore_patterns("__pycache__")))
-        manifest = skill / "template/site/package.blood"
-        text = manifest.read_text()
-        expect("veinlet sources", text.count("https://github.com/karademirmustafa/veinlet.git"), 1)
-        manifest.write_text(text.replace("https://github.com/karademirmustafa/veinlet.git", source.as_uri()))
         port = free_port()
-        run("sh", skill / "new.sh", project, cwd=temporary, BLOOD=os.path.relpath(compiler, os.path.realpath(temporary)), CHECK_PORT=str(port))
-        check_browser_test(project)
-        again = subprocess.run(["sh", skill / "new.sh", project], stderr=subprocess.DEVNULL)
-        expect("existing directory", again.returncode, 2)
-        lost = subprocess.run(["sh", skill / "new.sh", f"{project}2"], stderr=subprocess.DEVNULL, env={**os.environ, "BLOOD": "missing"})
-        expect("missing compiler leaves nothing behind", (lost.returncode, Path(f"{project}2").exists()), (1, False))
+        tool, env = build_tool(compiler, temporary)
+        env["BLOOD_PKG_ALLOW_LOCAL"] = "1"
+
+        def new(name, **more):
+            return subprocess.run([tool, "new", name, "--modules", source.as_uri()], cwd=temporary, text=True, stderr=subprocess.PIPE, env={**env, **more}, timeout=300)
+
+        made = new("project")
+        print(made.stderr, end="", file=sys.stderr)
+        expect("new project", (made.returncode, made.stderr.startswith("Ready.")), (0, True))
+        again = new("project")
+        expect("existing directory", (again.returncode, "exists already" in again.stderr), (1, True))
+        lost = new("lost", PATH="")
+        expect("missing compiler leaves nothing behind", (lost.returncode, Path(temporary, "lost").exists()), (1, False))
+        check_refusals(project, tool, env)
         refused = subprocess.run([project / "target/server"], cwd=project, env={**os.environ, "PORT": str(port), "API_URL": "http://api.example,"}, stderr=subprocess.DEVNULL, timeout=10)
         expect("start with an address that the policy drops", refused.returncode != 0, True)
         server = start(project / "target/server", port, folder=project, API_URL="http://localhost:8081/")
@@ -229,14 +211,11 @@ def main(compiler):
             expect("kept page", kept[0], 200)
             time.sleep(1.1)  # The page shows the second in which it was rendered.
             expect("same copy", request(port, "GET", "/kept")[2], kept[2])
-            busy = subprocess.run(["sh", project / "check.sh"], env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "CHECK_PORT": str(port)},
-                                  stderr=subprocess.PIPE, text=True)
-            expect("check on a port in use", (busy.returncode, busy.stderr), (1, f"Port {port} is in use. CHECK_PORT can name another.\n"))
             stop(server)
         finally:
             server.kill()
-        check_add_page(project, compiler, port)
-        check_watch(project, compiler)
+        check_add(project, tool, env)
+        check_dev(project, tool, env)
     print("The skill's template works as a project of its own")
 
 

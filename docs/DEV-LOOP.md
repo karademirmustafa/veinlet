@@ -12,16 +12,16 @@ Result on 2027-01-02 on a 4-core Linux x86_64 container with Chrome 159, median 
 
 Vite and Next.js are about 25 to 40 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.4 s in the Vite project (`npx tsc --noEmit -p tsconfig.app.json`, TypeScript 7.1) and 1.4 s in the Next.js project (`npx tsc --noEmit`, TypeScript 5.9), when someone or something runs it. The first time takes 0.5 s longer.
 
-`dev.py` shows a page as soon as it is built, and shows on the page when a build or a test fails. An agent waits for the line `tested and running` instead. For trying out colors and distances by eye, it is still slow. Most of the time goes to the builds: `dev.py` has the new page running 0.6 s after it sees the change. The start of the page service takes only 6 ms, because `watch.py` sets `VEINLET_DEV` and `veinlet.Asset` then does not compress the large WebAssembly file of a development build. With compression the start took 0.22 s, and the page was ready after 0.91 s (0.88 to 1.04) in the same hour.
+`veinlet dev` shows a page as soon as it is built, and shows on the page when a build or a test fails. An agent waits for the line `tested and running` instead. For trying out colors and distances by eye, it is still slow. Most of the time goes to the builds: `veinlet dev` has the new page running 0.6 s after it sees the change. The start of the page service takes only 6 ms, because `veinlet dev` sets `VEINLET_DEV` and `veinlet.Asset` then does not compress the large WebAssembly file of a development build. With compression the start took 0.22 s, and the page was ready after 0.91 s (0.88 to 1.04) in the same hour. The times in this section are from the Python script that `veinlet dev` replaced. On a slower day of the same kind of machine, the script needed 0.95 s and `veinlet dev` 1.02 s (medians of 10 saves).
 
-A small project shows a change sooner. In a new one from `new.sh`, the server had a changed button 0.65 s after the save, without the time of the browser (median of 10 saves, 0.63 to 1.33 s). That was before `VEINLET_DEV`.
+A small project shows a change sooner. In a new project, the server had a changed button 0.43 s after the save, without the time of the browser (median of 10 saves, 0.41 to 0.78 s).
 
 ## Repeat it
 
 `tools/save_time.py` works with any development server whose page has a form with two text fields and a button. It needs Chrome. It opens the page, types into the form, and then changes the button's text in the file ten times. Veinlet reloads the page, so the last argument makes it wait until the form reacts. The other two replace the form while it runs:
 
 ```sh
-python3 tools/dev.py .blood-toolchain/blood   # in another terminal
+target/veinlet dev   # in another terminal, built as in the README
 python3 tools/save_time.py http://localhost:8080 examples/addresses/page/page.blood "Add address" "[data-bw-hydrated]"
 ```
 
