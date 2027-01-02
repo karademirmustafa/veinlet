@@ -224,6 +224,26 @@ python3 watch.py
 
 Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests, saves too, from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `python3 add_page.py opening-hours` adds a page with its route and a test. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. On GitHub, the workflow of the project does the same for each pull request. `docker build -t my-site .` makes an image of 46 MB that runs the same program. `API_URL` names the backend when it starts. The project gets Veinlet at a fixed commit and does not need the clone.
 
+### Move a project to a newer Veinlet
+
+`blood pkg update` brings the newest package, but `watch.py`, `check.sh`, the `Dockerfile` and the other files of the template are yours. To get their changes too, commit your work and run this in the project:
+
+```sh
+old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
+git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
+git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" HEAD | git apply --3way
+```
+
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left:
+
+```sh
+blood pkg update
+sh check.sh
+rm -rf ../veinlet-new
+```
+
+Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
+
 ## Use it with a coding agent
 
 The [Veinlet skill](skills/veinlet/SKILL.md) teaches an agent to start a site, choose how a page is rendered and avoid common mistakes. It follows the open [Agent Skills](https://agentskills.io) format, which Codex, Claude Code, Gemini CLI, Cursor, GitHub Copilot and others read:
@@ -363,6 +383,8 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
 
 The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit. The WebAssembly file comes with Brotli when the `brotli` command is installed, as in the image. With gzip it has 75 KB, and the form reacted after 0.78 s.
+
+The WebAssembly file is the last to arrive. In 2 first visits, the form reacted 9 to 10 ms after it. blood-web's second script is only requested after the first one, but it still arrived 65 to 73 ms before the WebAssembly file, so no gain is expected from asking for it earlier. That was not tried.
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run before the example had a style, the HTML took 3 KB and the list showed after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
