@@ -84,9 +84,9 @@ python3 tools/toolchain.py install .blood-toolchain
 python3 tools/dev.py .blood-toolchain/blood
 ```
 
-Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and restarts only the service that changed, or both for a change in `contract`. If a test or a build fails, it prints the error and the last good version keeps running. Reload the page to see a change.
+Open <http://localhost:8080>. After each save, `dev.py` tests, rebuilds and restarts only the service that changed, or both for a change in `contract`. If a test or a build fails, it prints the error and the last good version keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
-On a 4-core Linux container, the changed service answered again about 2 s after a page or API change and 5 s after a contract change, tests included.
+On a 4-core Linux container, an open page showed a change to the form about 6 s after the save, tests included. Most of that is the compiler choosing which tests to run. An API change took about 2 s.
 
 ## Use it with a coding agent
 
@@ -165,7 +165,7 @@ python3 tools/test_dev.py .blood-toolchain/blood
 python3 tools/test_browser.py .blood-toolchain/blood
 ```
 
-`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. It uses an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
+`verify.py` runs the tests, builds both services and sends real requests. It needs the `openssl` command for a test certificate. It starts the page before the API and stops it after the API, and checks that a slow API does not hold up other pages. It also prints how far the WebAssembly file is from its recorded size and fails above a limit, both set at the top of the file. `test_dev.py` checks `dev.py` in the same way, with a half-filled form open in Chrome. `test_browser.py` fills in the form in Chrome, without the API, after it returns and with an address that is already saved. It checks that the browser does not load a list that came with the page. It also saves an address with the keyboard alone and checks the labels, the focus and the messages that a screen reader gets. Both use an installed Chrome or Chromium, or the one that `CHROME` names. None of them measures speed. See [Speed](#speed).
 
 ## Speed
 

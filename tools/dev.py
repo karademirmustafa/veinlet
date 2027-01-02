@@ -1,17 +1,24 @@
-"""Run the page and the API, and after each save test, rebuild and restart only what changed."""
+"""Run the page and the API, and after each save test, rebuild and restart only what changed.
+
+Browsers reach the page through a proxy, which reloads open pages after each update.
+"""
+import http.client
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from verify import request
 
 ROOT = Path(__file__).resolve().parents[1]
 WASM = ["--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--dev"]
-PORTS = {"page": 8080, "api": 8081}
+PROXY = 8080
+PORTS = {"page": 8082, "api": 8081}
 CONTRACT = "examples/addresses/contract"
 PACKAGES = {
     "api": ["examples/addresses/api"],
@@ -21,6 +28,103 @@ FILES = {
     "api": {"api": ["address_api.main", "--dev"]},
     "page": {"page": ["address_server.main", "--dev"], "page.wasm": ["address_page.bw_call", *WASM]},
 }
+
+# Text in named fields survives the reload. blood-web takes it over when the island starts, or hears the event.
+RELOAD = b"""const fields = () => [...document.querySelectorAll(
+  "textarea[name], input[name]:not([type=password], [type=file], [type=hidden], [type=checkbox], [type=radio])")];
+const kept = JSON.parse(sessionStorage.getItem("veinlet-dev") || "[]");
+sessionStorage.removeItem("veinlet-dev");
+for (const field of fields()) {
+  const i = kept.findIndex(([name]) => name === field.name);
+  if (i < 0) continue;
+  field.value = kept.splice(i, 1)[0][1];
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+new EventSource("/__dev/updates" + new URL(document.currentScript.src).search).onmessage = () => {
+  sessionStorage.setItem("veinlet-dev", JSON.stringify(fields().map((field) => [field.name, field.value])));
+  location.reload();
+};
+"""
+
+
+class Updates:
+    """The time of the last update, so that a page from before a restart of this program is old too, or 0 before the first."""
+
+    def __init__(self):
+        self.last, self.changed = 0, threading.Condition()
+
+    def add(self):
+        with self.changed:
+            self.last = time.time_ns()
+            self.changed.notify_all()
+
+    def wait_after(self, seen):
+        with self.changed:
+            self.changed.wait_for(lambda: self.last and str(self.last) != seen)
+
+
+class Proxy(BaseHTTPRequestHandler):
+    """Passes requests on to the page service and adds the reload script to its HTML."""
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except ConnectionError:  # The browser left.
+            self.close_connection = True
+
+    def do_GET(self):
+        path, _, version = self.path.partition("?")
+        if path == "/__dev/reload.js":
+            self.start(200, [("Content-Type", "text/javascript")])
+            self.wfile.write(RELOAD)
+        elif path == "/__dev/updates":
+            self.start(200, [("Content-Type", "text/event-stream")])
+            self.server.updates.wait_after(version)
+            self.wfile.write(b"data: updated\n\n")
+        else:
+            self.forward()
+
+    def forward(self):
+        version = self.server.updates.last
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        script = f'<script src="/__dev/reload.js?{version}"></script>'.encode()
+        # The script can only be added to HTML that is not compressed, and a 304 would bring back an old one.
+        left_out = {"accept-encoding", "connection", "if-none-match"}
+        headers = {name: value for name, value in self.headers.items() if name.lower() not in left_out}
+        page = http.client.HTTPConnection("127.0.0.1", PORTS["page"])
+        try:
+            page.request(self.command, self.path, body, headers)
+            answer = page.getresponse()
+        except OSError:
+            self.start(502, [("Content-Type", "text/html")])
+            self.wfile.write(b"The page service is not running yet." + script)
+            return
+        headers = answer.headers
+        is_html = headers.get_content_type() == "text/html"
+        # The end of the connection ends the body.
+        left_out = {"connection", "transfer-encoding"}
+        if is_html:
+            left_out |= {"content-length", "etag"}
+            if policy := headers["Content-Security-Policy"]:
+                # Pages without an island allow no script. Where the policy has these rules, the first ones count.
+                headers.replace_header("Content-Security-Policy", f"{policy}; script-src 'self'; connect-src 'self'")
+        self.start(answer.status, [(name, value) for name, value in headers.items() if name.lower() not in left_out])
+        while part := answer.read1(65536):
+            self.wfile.write(part)
+        if is_html and self.command != "HEAD":
+            self.wfile.write(script)
+        page.close()
+
+    do_HEAD = do_POST = forward
+
+    def start(self, status, headers):
+        self.send_response_only(status)
+        for name, value in headers:
+            self.send_header(name, value)
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
 
 
 def snapshot():
@@ -81,6 +185,12 @@ def update(compiler, services, running):
 def main(compiler):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     (ROOT / "target/next").mkdir(parents=True, exist_ok=True)
+    try:
+        proxy = ThreadingHTTPServer(("127.0.0.1", PROXY), Proxy)
+    except OSError as error:
+        raise SystemExit(f"Port {PROXY}: {error.strerror}")
+    proxy.updates = Updates()
+    threading.Thread(target=proxy.serve_forever, daemon=True).start()
     # A failed update stays pending, so fixing the page also finishes a contract change for the API.
     running, pending, seen = {}, set(FILES), snapshot()
     changed = True
@@ -92,6 +202,7 @@ def main(compiler):
                     print(f"{error}\n{names}: waiting for a fix", flush=True)
                 else:
                     pending.clear()
+                    proxy.updates.add()
                     print(f"{names}: tested and running after {time.monotonic() - began:.1f} s", flush=True)
             time.sleep(0.2)
             now = snapshot()
