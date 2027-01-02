@@ -313,7 +313,7 @@ class Sample(BaseHTTPRequestHandler):
             if not isinstance(sent, dict):
                 return 400, None
             ids = [entry["id"] for entry in found if isinstance(entry, dict) and isinstance(entry.get("id"), int)]
-            new = {**sent, "id": max(ids) + 1} if ids else sent
+            new = {**sent, "id": max(ids, default=0) + 1} if ids or not found else sent
             self.server.added.setdefault(self.path, []).append(new)
             return 201, new
 
