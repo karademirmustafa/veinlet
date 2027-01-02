@@ -203,6 +203,11 @@ def main(compiler):
             chrome.save("1 Main St", "Ankara")
             chrome.wait_for("That did not save. Try again.")
             running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
+            chrome.run("[...document.querySelectorAll('button')].find(b => b.innerText === 'Load the list again').click()")
+            deadline = time.monotonic() + 5
+            while chrome.run("!document.querySelector('ul')"):
+                expect("list loaded again", time.monotonic() < deadline, True)
+            expect("text kept in the form", chrome.run("document.querySelector('form input').value"), "1 Main St")
             chrome.run(SUBMIT)
             chrome.wait_for("1 Main St, Ankara")
             if chrome.run("!!document.querySelector('[role=alert]')"):

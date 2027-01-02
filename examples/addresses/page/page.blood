@@ -28,6 +28,7 @@ pub enum Msg {
     Street(str)
     City(str)
     Save
+    Load
     Listed(web.Query.Reply)
     Saved(web.Mutation.Reply)
 }
@@ -85,6 +86,7 @@ pub fn on(mut s: State, move msg: Msg, mut c: web.Cmds<Msg>) {
             }
             focus_wrong_field(s, mut c)
         },
+        .Load => s.addresses.refresh(mut c),
         .Listed(reply) => { let _ = s.addresses.receive(reply) },
         .Saved(reply) => {
             if receive_saved(mut s, move reply) {
@@ -162,6 +164,8 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
     }
     // Always there, because screen readers only announce changes inside an element they know.
     v.p(role: "status") { v => v.text(status(s)) }
+    // Always there too, because a button that disappears takes the keyboard focus with it.
+    v.button("load", "Load the list again", .Load)
     if s.addresses.value() is .Some(addresses) {
         v.ul { v =>
             v.each(addresses[..], { a => "${a.id}" }) { a, v =>
@@ -174,18 +178,14 @@ pub fn draw(s: State, mut v: web.View<Msg>) {
 priv fn problem(s: State) -> Option<str> {
     if refused(s) is .Some(why) { return .Some(explain(why)) }
     if save_error(s) is .Some(_) { return .Some("That did not save. Try again.") }
-    if !s.addresses.is_waiting() && s.addresses.state() is .Failed { .. } { return .Some("The list did not load. Try again later.") }
+    if !s.addresses.is_waiting() && s.addresses.state() is .Failed { .. } { return .Some("The list did not load.") }
     .None
 }
 
 priv fn status(s: State) -> str {
     if s.save.is_running() { return "Saving..." }
-    if s.addresses.is_loading() { return "Loading..." }
-    if s.invalid is .Some(_) || save_error(s) is .Some(_) { return "" }
-    match s.save.value() {
-        .Some(a) => "Saved ${a.street}, ${a.city}.",
-        .None => "",
-    }
+    if s.invalid is .None && save_error(s) is .None && s.save.value() is .Some(a) { return "Saved ${a.street}, ${a.city}." }
+    if s.addresses.is_waiting() && s.addresses.value() is .None { "Loading..." } else { "" }
 }
 
 /// The old error stays in `save` during the next try. Taking it off the page lets a screen reader
@@ -297,6 +297,17 @@ priv fn give_up(mut t: web.TestApp<State, Msg>) {
     let (id, request) = t.pending_fetches()[0]
     assert request.timeout_ms == TIMEOUT_MS
     t.reply_error(id, .Timeout)
+}
+
+test "the list can be loaded again while an address is typed" {
+    let t = web.TestApp.new(app(), Props { api_url: "http://api.test", addresses: "" })?
+    reply(mut t, 500, "")
+    t.send(.Street("1 Main St"))
+    assert t.render_html().contains("The list did not load.")
+    t.send(.Load)
+    assert t.render_html().contains("Loading...") && !t.render_html().contains("The list did not load.")
+    reply(mut t, 200, "[{\"id\":1,\"street\":\"2 Side St\",\"city\":\"Izmir\"}]")
+    assert t.render_html().contains("2 Side St, Izmir") && t.state().street == "1 Main St"
 }
 
 test "a refusal is not a lost answer, and does not settle one" {
