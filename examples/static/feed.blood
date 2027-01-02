@@ -56,12 +56,12 @@ priv fn feed_date(date: str) -> str {
 /// An origin has no path and no slash at its end.
 priv fn is_origin(text: str) -> bool {
     let host = std.text.strip_prefix(text, "https://") ?? std.text.strip_prefix(text, "http://") ?? ""
-    !host.is_empty() && !host.contains("/")
+    !host.is_empty() && !std.bytes.of_str(host).any({ b => b <= ' ' || std.bytes.of_str("/?#@\\").contains(b) })
 }
 
 test "the feed and the data of a post can be read" {
     provide { std.sys.MemFs } {
-        let post = Post { path: "/posts/a", title: "Fish & </script> \"chips\"", description: "A <b>", date: "2027-01-02", blocks: [] }
+        let post = Post { path: "/posts/a/", title: "Fish & </script> \"chips\"", description: "A <b>", date: "2027-01-02", blocks: [] }
         build("site", [], [post], "https://example.com")?
         let scanner = xml.Scanner.new()
         scanner.push(std.sys.Fs.read("site/feed.xml")?)
@@ -76,19 +76,19 @@ test "the feed and the data of a post can be read" {
             }
         }
         assert open == 0
-        for text in ["Fish & </script> \"chips\"", "https://example.com/posts/a", "Sat, 02 Jan 2027 00:00:00 GMT", "A <b>"] {
+        for text in ["Fish & </script> \"chips\"", "https://example.com/posts/a/", "Sat, 02 Jan 2027 00:00:00 GMT", "A <b>"] {
             assert texts.contains(text)
         }
         let page = std.sys.Fs.read_text("site/posts/a/index.html")?
         let data = std.json.Value.parse(page.split("application/ld+json\">")[1].split("</script>")[0])?
         assert data.get("headline")? == .Str { value: "Fish & </script> \"chips\"" }
         assert data.get("@type")? == .Str { value: "BlogPosting" }
-        assert page.contains("<link rel=\"canonical\" href=\"https://example.com/posts/a\"")
+        assert page.contains("<link rel=\"canonical\" href=\"https://example.com/posts/a/\"")
         assert std.sys.Fs.read_text("site/index.html")?.contains("href=\"/feed.xml\"")
     }
 }
 
 test "only an origin is accepted" {
     assert is_origin("https://example.com") && is_origin("http://localhost:8080")
-    for text in ["example.com", "https://", "https://example.com/", "ftp://example.com"] { assert !is_origin(text) }
+    for text in ["example.com", "https://", "https://example.com/", "ftp://example.com", "https://example.com?a", "https://example.com "] { assert !is_origin(text) }
 }

@@ -65,7 +65,7 @@ priv fn read_post(file: str, name: str, raw: str) -> Post fails { BadPost } {
     }
     if problem(text) is .Some((line, why)) { fail bad(file, line, why) }
     match try web.docs.parse(name, text) {
-        .Ok(page) => Post { path: "/posts/$name", title, description, date, blocks: page.blocks.clone() },
+        .Ok(page) => Post { path: "/posts/$name/", title, description, date, blocks: page.blocks.clone() },
         .Err(e) => fail bad(file, e.line, e.why),
     }
 }
@@ -155,11 +155,11 @@ test "a post becomes a page, and the newest is listed first" {
         std.sys.Fs.write("posts/new.md", std.bytes.of_str("$HEADER## Part\n\nSome *text* & <script>alert(1)</script>\n".replace("\n", "\r\n")))?
         std.sys.Fs.write("posts/notes.txt", std.bytes.of_str("not a post"))?
         let posts = read_posts("posts")?
-        assert [p.path.clone() for p in posts] == ["/posts/new", "/posts/old"]
+        assert [p.path.clone() for p in posts] == ["/posts/new/", "/posts/old/"]
         build("site", [], posts)?
         let page = std.sys.Fs.read_text("site/posts/new/index.html")?
         assert page.contains("<h1>One &lt;b&gt;</h1>") && page.contains("<em>text</em> &amp; &lt;script&gt;")
-        assert std.sys.Fs.read_text("site/index.html")?.contains("<a href=\"/posts/new\">")
+        assert std.sys.Fs.read_text("site/index.html")?.contains("<a href=\"/posts/new/\">")
     }
 }
 
