@@ -472,6 +472,32 @@ def check_renewal(folder, api_port):
         page.kill()
 
 
+def check_password(folder, api_port):
+    """One rule closes every kind of page, and also addresses without a page."""
+    def basic(text):
+        return {"Authorization": "Basic " + base64.b64encode(text.encode()).decode()}
+
+    port, right = free_port(), basic("anyone:geheim:ü")
+    page = start(f"{folder}/page", port, stderr=subprocess.DEVNULL, API_URL=f"http://localhost:{api_port}", PUBLIC_URL="https://veinlet.example", RENEW_KEY="key", SITE_PASSWORD="geheim:ü")
+    try:
+        script = re.search(r"/assets/page\.\w+\.wasm", request(port, "GET", "/", **right)[2].decode())[0]
+        pages = ("/", "/cities", "/directory", "/directory/Ankara", "/search?city=Ankara", "/sitemap.xml", script)
+        for path in pages * 3:  # From the second visit on, kept pages have a worker of their own.
+            expect(f"{path} with the password", request(port, "GET", path, **right)[0], 200)
+        kept = request(port, "GET", "/directory", **right)[1]["ETag"]
+        for path in (*pages, "/nothing", "/%64irectory"):
+            for method in ("GET", "HEAD", "POST"):
+                for headers in ({}, {"If-None-Match": kept}, basic("geheim:ü:"), basic("geheim"), {"Authorization": "Basic ?"}, {"Authorization": "Bearer key"}):
+                    status, got, _ = request(port, method, path, **headers)
+                    expect(f"{method} {path} with {headers}", (status, got["Cache-Control"], got["WWW-Authenticate"]), (401, "no-store", 'Basic realm="site", charset="UTF-8"'))
+        expect_problem(port, "/", 401, "Password needed")
+        expect("health without a password", request(port, "GET", "/healthz")[0], 200)
+        expect("renewal with its own key", [request(port, "POST", "/renew-pages?shows=addresses", **headers)[0] for headers in ({}, right, {"Authorization": "Bearer key"})], [401, 401, 204])
+        stop(page)
+    finally:
+        page.kill()
+
+
 def check_log(folder):
     """Each request and each render has one line, without the query, and each failure a cause."""
     port, api_port = free_port(), free_port()
@@ -745,6 +771,7 @@ def main(compiler):
             try:
                 check_api(api_port, origin)
                 check_renewal(tmp, api_port)
+                check_password(tmp, api_port)
                 check_form(page_port)
                 check_crowd(page_port)
                 check_directory(page_port, api, api_port, page)

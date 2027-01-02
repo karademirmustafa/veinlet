@@ -1,0 +1,34 @@
+namespace veinlet
+
+priv layer Members: Pages {
+    fn render(_path: str) -> http.Response { http.Response.status(404) }
+    fn check(req: http.Request) -> Option<http.Response> {
+        if is_below(req, "/members") { .Some(http.Response.status(308).with_header("Location", "/sign-in")) } else { .None }
+    }
+}
+
+priv layer Asked: http.App needs { Pages } {
+    fn routes(mut _b: http.RouterBuilder) {}
+    fn handle(mut req: http.Request) -> http.Response { refused(req) ?? http.Response.status(404) }
+}
+
+test "a rule holds for everything below a path, however it is spelled, and its answer is not kept" {
+    provide { Members, Asked } {
+        for path in ["/members", "/members?next=1", "/members/", "/members/a/b", "/%6dembers/a", "/members%2Fa"] {
+            let reply = http.call(.Get, path)
+            assert reply.status == 308 && reply.headers.contains("Cache-Control: no-store\r\n")
+        }
+        for path in ["/", "/membership", "/Members", "/a/members"] { assert http.call(.Get, path).status == 404 }
+    }
+}
+
+priv layer Everything: http.App {
+    fn routes(mut _b: http.RouterBuilder) {}
+    fn handle(mut req: http.Request) -> http.Response { http.Response.status(if is_below(req, "/") { 200 } else { 404 }) }
+}
+
+test "a slash stands for the whole site" {
+    provide { Everything } {
+        for path in ["/", "/a", "/a/b"] { assert http.call(.Get, path).status == 200 }
+    }
+}

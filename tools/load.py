@@ -2,6 +2,7 @@
 
 With a number of megabytes as the last argument, the service runs in a container with that much memory and one
 processor core, and everything else runs on the other cores. Needs Linux and Docker."""
+import base64
 import json
 import os
 import platform
@@ -22,9 +23,13 @@ ADDRESSES = 100
 IMAGE = "ubuntu:24.04"
 
 
+# With SITE_PASSWORD, the service asks for it, which shows what one rule for all pages costs.
+PASSWORD = {"Authorization": "Basic " + base64.b64encode(f"load:{secret}".encode()).decode()} if (secret := os.environ.get("SITE_PASSWORD")) else {}
+
+
 def fire(oha, url, *options):
     done = subprocess.run([oha, "--no-tui", "--output-format", "json", "-c", CONNECTIONS, "-z", SECONDS, *options,
-                           "-H", "Accept-Encoding: gzip", url], check=True, stdout=subprocess.PIPE, timeout=30)
+                           "-H", "Accept-Encoding: gzip", *(part for name, value in PASSWORD.items() for part in ("-H", f"{name}: {value}")), url], check=True, stdout=subprocess.PIPE, timeout=30)
     result = json.loads(done.stdout)
     expect(f"statuses of {url}", list(result["statusCodeDistribution"]), ["200"])
     expect(f"errors of {url}", set(result["errorDistribution"]) - {"aborted due to deadline"}, set())
@@ -46,7 +51,7 @@ def start_small(name, folder, port, api_url, memory):
     client = Path(folder, "small")
     client.write_text(f"""#!/bin/sh
 exec docker run --rm --name {name} --network host --log-driver none --cpuset-cpus 0 --memory {memory}m --memory-swap {memory}m \\
-    -e PORT -e API_URL -e PICTURES=/pictures -v "{ROOT}/examples/addresses/server:/pictures:ro" -v "{folder}:/app:ro" -w /app {IMAGE} /app/page""")
+    -e PORT -e API_URL -e SITE_PASSWORD -e PICTURES=/pictures -v "{ROOT}/examples/addresses/server:/pictures:ro" -v "{folder}:/app:ro" -w /app {IMAGE} /app/page""")
     client.chmod(0o755)
     page = start(client, port, stderr=subprocess.DEVNULL, API_URL=api_url)
     return page, int(output("docker", "inspect", "--format", "{{.State.Pid}}", name))
@@ -71,14 +76,14 @@ def main(compiler, oha, limit=None):
             page = start(f"{tmp}/page", page_port, stderr=subprocess.DEVNULL, API_URL=api_url)
             pid = page.pid
         running.append(page)
-        without_list = len(request(page_port, "GET", "/")[2])
+        without_list = len(request(page_port, "GET", "/", **PASSWORD)[2])
         running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=origin))
         for n in range(ADDRESSES):
             expect("add", request(api_port, "POST", "/v1/addresses", {"street": f"{n} Main St", "city": "Ankara"})[0], 201)
         for _ in range(3):  # The crowd then finds the page in memory. Only 64 may wait for its first render.
-            request(page_port, "GET", "/directory")
-        home = request(page_port, "GET", "/")[2].decode()
-        with_list = len(request(page_port, "GET", "/", **{"Accept-Encoding": "gzip"})[2])
+            request(page_port, "GET", "/directory", **PASSWORD)
+        home = request(page_port, "GET", "/", **PASSWORD)[2].decode()
+        with_list = len(request(page_port, "GET", "/", **{"Accept-Encoding": "gzip"}, **PASSWORD)[2])
         paths = {"with_list": "/", "kept": "/directory", "file": re.search(r"/assets/page\.\w+\.wasm", home)[0]}
 
         def share(result):

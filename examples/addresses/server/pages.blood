@@ -14,8 +14,11 @@ pub struct Links {
     pub hills: veinlet.Picture
 }
 
-pub layer AddressPages(links: Links): veinlet.Pages needs { http.Client, std.Log } {
+/// With a `password`, every page asks for it.
+pub layer AddressPages(links: Links, password: str): veinlet.Pages needs { http.Client, std.Log } {
     let without_list: Vec<u8> = home_rest(links, "")
+
+    fn check(req: http.Request) -> Option<http.Response> { password_needed(req, password) }
 
     fn render(path: str) -> http.Response {
         let page = if path == SITEMAP_PATH { sitemap(links) } else { directory(path, links) }

@@ -95,6 +95,25 @@ The reply is not kept, so it may depend on the query, the cookies and the body. 
 
 Each visit asks the API. When only a few values make sense, give each one a kept page instead, such as `/directory/Ankara`.
 
+## One rule for many pages
+
+`check` in the `veinlet.Pages` layer is asked before every request: for kept, streamed and other pages, files, forms and addresses without a page. What it returns is sent in place of the page, so a rule for everything below a path is written once, and a page that you add there later follows it too:
+
+```blood
+fn check(req: http.Request) -> Option<http.Response> {
+    if veinlet.is_below(req, "/members") && !signed_in(req) { .Some(http.Response.status(303).with_header("Location", "/sign-in")) } else { .None }
+}
+```
+
+`signed_in` is yours: Veinlet has no sign-in [yet](docs/FEATURES.md). The example uses `check` for a trial that only some people may see. With `SITE_PASSWORD`, `server/password.blood` makes the browser ask for a password before any page, and only `/healthz` and `/renew-pages` stay open. Use it behind https alone, and take a long password, because nothing limits the attempts. It closes the page service, not the API.
+
+- `check` runs on the thread that answers every visitor, so it must not wait for a backend or a database.
+- A kept page below the path is still the same for everyone who may see it.
+- Nobody keeps the answer of `check`, but a CDN may hand out files from `/assets/` without asking, so nothing in them may be secret.
+- A renewal with a POST to the page's own path is checked as well. Renew pages behind a rule by name.
+
+It costs too little to measure: with a password, `/directory` was answered 48,600 and 49,000 times per second, and 47,900 times without, in runs [like these](#under-load).
+
 ## Move a page
 
 `veinlet.moved` sends visitors of an old address on, with their query, when no page takes it. The list is `moves` in `server/server.blood`:
@@ -327,6 +346,7 @@ After a change, Docker builds again only what depends on it. Packages are downlo
 | `DIRECTORY_FRESH_SECONDS` | Page | Age at which the directory, the city pages and the sitemap are rendered again. 60 if not set. |
 | `PUBLIC_URL` | Page | Origin of the page as visitors see it, with `http` or `https`, for [search engines](#describe-pages-for-search-engines). Without one, there is no sitemap and no `robots.txt`. |
 | `RENEW_KEY` | Page | Secret with which the backend may ask for a new copy of a page. Nobody may if not set. |
+| `SITE_PASSWORD` | Page | Password that the browser asks for before it shows [any page](#one-rule-for-many-pages). Everyone may see them if not set. |
 | `ASSET_STORE` | Page | Folder shared by all running versions, for [updates without a broken form](#update-a-page). In the image, `/app/store` is ready for a new Docker volume. Any other folder must be writable by user 65532. Not used if not set. |
 | `PICTURES` | Page | Folder with the pictures, `examples/addresses/server` if not set. The image has its own. |
 | `WEB_ORIGIN` | API | The only website whose pages may use the API from a browser |
@@ -377,6 +397,7 @@ Paths are relative to `examples/addresses`.
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |
+| The password for the whole site | `server/password.blood` | `tools/verify.py` |
 | The page with the number of addresses per city | `server/cities.blood` | `tools/verify.py` |
 
 The compiler does not see the API in another language. After a change to the contract, also edit `examples/python-api/server.py` and [docs/CONTRACT.md](docs/CONTRACT.md).

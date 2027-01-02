@@ -104,7 +104,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
             let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone(), public_url: public_url.clone(), hills: hills.clone() }
-            provide { Site(wasm, hills, store, public_url), AddressPages(links) } {
+            provide { Site(wasm, hills, store, public_url), AddressPages(links, std.os.env("SITE_PASSWORD") ?? "") } {
                 let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 5_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }

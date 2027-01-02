@@ -195,6 +195,10 @@ priv layer Streaming(flights: std.sync.Shared<Flights>, streams: u64): http.Exch
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { http.App.routes(mut b)? }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if refused(req) is .Some(no) {
+            log_done("request", std.text.from_utf8_lossy(req.path()), no.status, meta.start_ns)
+            return .Reply(move no)
+        }
         if streams > 0 && (req.method() == .Get || req.method() == .Head) && (try std.bytes.to_str(req.path())) is .Ok(path) {
             if Pages.begin(path) is .Some(start) {
                 let gzip = Pages.accepts_gzip(req)
