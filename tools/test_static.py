@@ -1,6 +1,6 @@
 """Compare the headers of a running static site with the `_headers` file of its build.
 
-blood run static_site.main && python3 tools/test_static.py http://localhost:8080"""
+SITE_ORIGIN=https://example.com blood run static_site.main && python3 tools/test_static.py http://localhost:8080"""
 import re
 import sys
 import urllib.error
@@ -9,9 +9,15 @@ import urllib.request
 from verify import ROOT, expect
 
 
-def get(url, **headers):
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *_):
+        return None
+
+
+def get(url, redirects=True, **headers):
+    opener = urllib.request.build_opener(*([] if redirects else [Stay]))
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10) as answer:
+        with opener.open(urllib.request.Request(url, headers=headers), timeout=10) as answer:
             return answer.status, answer.headers, answer.read()
     except urllib.error.HTTPError as error:
         return error.code, error.headers, error.read()
@@ -43,6 +49,11 @@ def main(origin):
     status, headers, body = get(f"{origin}/assets/missing.css")
     expect("a missing file is not kept", (status, b"Not found" in body, "immutable" in (headers["Cache-Control"] or "")), (404, True, False))
     expect("headers of a missing file", {name: headers[name] for name in wanted["/*"]}, wanted["/*"])
+    # A redirect here would give readers and search engines an address that is not the one of the page.
+    feed = get(f"{origin}/feed.xml")[2].decode()
+    for link in re.findall(r"<item>.*?<link>https://example\.com(.*?)</link>", feed) or [None]:
+        status, _, page = get(f"{origin}{link}", redirects=False)
+        expect(f"post {link}", (status, f'rel="canonical" href="https://example.com{link}"' in page.decode()), (200, True))
     print(f"{origin} sends the headers of the build")
 
 
