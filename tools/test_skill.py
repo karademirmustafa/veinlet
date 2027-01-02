@@ -48,6 +48,12 @@ def check_watch(project, compiler):
     try:
         wait("page: tested and running")
         expect("reload script", b"/__dev/reload.js" in request(port, "GET", "/")[2], True)
+        expect("sample API in the policy", f"connect-src 'self' http://localhost:{port + 1};" in str(request(port, "GET", "/")[1]), True)
+        sample = project / "sample_api.json"
+        sample.write_text(sample.read_text().replace("Coffee", "Milk"))
+        status, headers, items = request(port + 1, "GET", "/v1/items")
+        expect("sample API", (status, headers["Access-Control-Allow-Origin"], [i["name"] for i in json.loads(items)]), (200, "*", ["Tea", "Milk"]))
+        expect("path without a sample", request(port + 1, "GET", "/v1/other")[0], 404)
         main = project / "site/main.blood"
         main.write_text(main.read_text().replace('v.text("Home")', 'v.text("Changed")'))
         wait("page: tested and running")
@@ -56,7 +62,7 @@ def check_watch(project, compiler):
     finally:
         # Killed at once, it would leave its server behind.
         stop(watch)
-    for used in (port, port + 2):
+    for used in (port, port + 1, port + 2):
         try:
             request(used, "GET", "/healthz")
         except ConnectionRefusedError:
