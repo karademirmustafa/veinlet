@@ -203,6 +203,17 @@ def check_links(chrome, origin, log):
     expect("way of the page", chrome.run("performance.getEntriesByType('navigation')[0].deliveryType"), "navigational-prefetch")
 
 
+def check_filter(chrome, origin):
+    """The form of a page without scripts leads to an address with the city."""
+    chrome.open(f"{origin}/directory")
+    chrome.wait_for("1 Main St, Ankara")
+    chrome.run("document.querySelector('[name=city]').value = 'izmir'; document.querySelector('[type=submit]').click()")
+    chrome.wait_for("Addresses in izmir")
+    chrome.wait_for("2 Side St, Izmir")
+    expect("address and field", chrome.run("location.pathname + location.search + ' ' + document.querySelector('[name=city]').value"), "/search?city=izmir izmir")
+    expect("another city", chrome.run("document.body.innerText.includes('Ankara')"), False)
+
+
 def check_without_island(chrome, origin, street, **how):
     """The browser sends the form itself, and the page service saves it."""
     def wait_until_loaded():
@@ -279,6 +290,7 @@ def main(compiler):
             check_lost_answer(chrome)
             check_keyboard(chrome, origin)
             check_links(chrome, origin, log)
+            check_filter(chrome, origin)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)

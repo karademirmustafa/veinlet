@@ -81,6 +81,12 @@ Like a kept page, it depends on its path alone. Unlike one, its data is never ol
 
 The reply is not kept, so it may depend on the query, the cookies and the body. Such requests share the workers of first visits to kept pages: 4 at a time unless `workers` says otherwise, at most 64 in all, and others get a 503. During a stop, requests that still wait for a worker after 5 s are cut off.
 
+### Show what the query asks for
+
+`/search?city=Ankara` shows the addresses of one city, as `server/filter.blood` does it. The form above the list of `/directory` leads there. It is a plain HTML form without `method="post"`, so the browser puts the field into the address: it works without a script, and the result can be shared as a link. `answer` gives the page, because nothing of it may be kept. Anyone can send any query, so show its values with `v.text`, which never lets them become markup, and tell search engines to leave the page out with `noindex`.
+
+Each visit asks the API. When only a few values make sense, give each one a kept page instead, such as `/directory/Ankara`.
+
 ## Move a page
 
 `veinlet.moved` sends visitors of an old address on, with their query, when no page takes it. The list is `moves` in `server/server.blood`:
@@ -339,6 +345,7 @@ Paths are relative to `examples/addresses`.
 | The look of the pages | `server/style.blood` | `tools/verify.py` |
 | What the first HTML of `/` contains | `server/home.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The directory and the city pages | `server/directory.blood` | `tools/verify.py` |
+| The search and its form | `server/filter.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Saving the form when the island does not run | `server/form.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | The links at the top, and what is loaded early | `server/navigation.blood` | `tools/verify.py`, `tools/test_browser.py` |
 | Descriptions, the one address of each page, and the sitemap | `server/search.blood` | `tools/verify.py` |

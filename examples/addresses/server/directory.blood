@@ -14,11 +14,8 @@ priv fn directory(path: str, links: Links) -> http.Response needs { http.Client,
         navigation(mut v, path)
         v.main { v =>
             v.h1 { v => v.text(title) }
-            v.ul { v =>
-                v.each(addresses[..], { a => "${a.id}" }) { a, v =>
-                    v.li { v => v.text("${a.street}, ${a.city}") }
-                }
-            }
+            search_form(mut v, city ?? "")
+            address_list(mut v, addresses)
         }
     }
     with_rules(page.with_header("Content-Security-Policy", static_csp()))
