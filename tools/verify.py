@@ -428,6 +428,7 @@ def check_renewal(folder, api_port):
     page = start(f"{folder}/page", port, stderr=log.open("w"), API_URL=f"http://localhost:{api_port}", RENEW_KEY="secret")
     try:
         expect("first copy", b"Bursa" in request(port, "GET", "/directory")[2], False)
+        expect("first copies of cities", [request(port, "GET", f"/directory/{city}")[0] for city in ("Bursa", "%42ursa", "Ankara")], [404, 404, 200])
         expect("add", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "city": "Bursa"})[0], 201)
         for name, headers, status, renewed in [
             ("no key", {}, 401, False),
@@ -436,10 +437,19 @@ def check_renewal(folder, api_port):
         ]:
             expect(f"renewal with {name}", request(port, "POST", "/directory", **headers)[0], status)
             expect(f"page after {name}", b"Bursa" in request(port, "GET", "/directory")[2], renewed)
+        expect("add another", request(api_port, "POST", "/v1/addresses", {**MAIN_ST, "street": "New St 7", "city": "Bursa"})[0], 201)
+        key, before = {"Authorization": "Bearer secret"}, log.stat().st_size
+        for path, headers, status in (("/renew-pages?shows=addresses", {}, 401), ("/renew-pages", key, 400), ("/renew-pages?shows=addresses&shows=city:Bursa", key, 204)):
+            expect(f"renewal by name {path}", request(port, "POST", path, **headers)[0], status)
+        for path in ("/directory", "/directory/Bursa"):
+            _, headers, body = request(port, "GET", path)
+            expect(f"{path} after a renewal by name", (b"New St 7" in body, "Veinlet-Shows" in headers), (True, False))
         expect("search", [request(port, "GET", f"/search?city={n}")[0] for n in range(3)], [200] * 3)
         stop(page)
+        expect("pages renewed by name", sorted(line["fields"]["path"] for line in map(json.loads, log.read_text()[before:].splitlines()) if line["msg"] == "render"),
+               ["/directory", "/directory/Bursa"])
         expect("counters without the searches", [line["fields"] for line in map(json.loads, log.read_text().splitlines()) if line["msg"] == "kept pages"],
-               [{"hits": 3, "waited": 0, "refused": 0, "renders": 2, "failures": 0, "dropped": 0}])
+               [{"hits": 5, "waited": 0, "refused": 0, "renders": 7, "failures": 0, "dropped": 0}])
     finally:
         page.kill()
 

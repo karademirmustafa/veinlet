@@ -10,6 +10,7 @@ priv const PLAIN_FORM: u32 = 7
 priv const SITEMAP: u32 = 8
 priv const ROBOTS: u32 = 9
 priv const RULES: u32 = 10
+priv const RENEW_SHOWN: u32 = 11
 priv const SEARCH: u32 = 12
 
 priv const SITEMAP_PATH: str = "/sitemap.xml"
@@ -27,6 +28,7 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>, public_url: st
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
         b.add_with_plan(.Post, "/directory/{city}", RENEW_CITY, .Worker {})?
+        b.add_with_plan(.Post, veinlet.RENEW_PATH, RENEW_SHOWN, .Worker {})?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -100,7 +102,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
             let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone(), public_url: public_url.clone() }
             provide { Site(wasm, store, public_url), AddressPages(links) } {
-                let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
+                let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 5_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }
         }

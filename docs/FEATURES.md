@@ -37,7 +37,7 @@ Needed by most sites. These come first.
 | Sign-in | Guide | Guide | – | blood-web | [#29](https://github.com/karademirmustafa/veinlet/issues/29) |
 | Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
 | Pages that read the query, such as a search | Yes | Yes | Yes | Tested with `Pages.answer`; streamed pages get the path only | |
-| Renew all kept pages that show a record | Yes | Yes | – | Missing: one address at a time | VL-103 |
+| Renew all kept pages that show a record | Yes | Yes | – | Tested | |
 | Description, social card, sitemap, robots | Yes | Yes | In part | Tested | |
 | Images in several sizes | Yes | Yes | – | blood-web writes the HTML and Blood can resize; making the files is missing | VL-105 |
 | Own fonts that load early | Yes | Yes | – | blood-web | VL-106 |
