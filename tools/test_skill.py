@@ -3,10 +3,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from verify import ROOT, expect, free_port, island, request, start, stop
@@ -26,15 +28,24 @@ def publish(folder):
     run("git", "-c", "user.name=test", "-c", "user.email=test@localhost", "commit", "-qm", "test", cwd=folder)
 
 
-def check_watch(project, compiler):
-    """The page follows a save, and the program ends with its server."""
-    wrong = subprocess.run([sys.executable, "watch.py"], cwd=project, text=True, stderr=subprocess.PIPE, timeout=60,
-                           env={**os.environ, "BLOOD": str(compiler), "PORT": "65534"})
-    expect("port out of range", wrong.stderr, "PORT must be a number from 1 to 65533.\n")
-    optimized = (project / "target/page.wasm").read_bytes()
-    port = free_port()
+def free_ports():
+    """The first of three free ports in a row."""
+    while True:
+        port = free_port()
+        try:
+            for near in (port + 1, port + 2):
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", near))
+            return port
+        except (OSError, OverflowError):
+            continue
+
+
+@contextmanager
+def watching(project, compiler, port, api_url=""):
+    """Gives a function that waits for a line of watch.py."""
     watch = subprocess.Popen([sys.executable, "watch.py"], cwd=project, text=True, stdout=subprocess.PIPE,
-                             env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "PORT": str(port)})
+                             env={**os.environ, "BLOOD": str(compiler), "BLOOD_PKG_ALLOW_LOCAL": "1", "PORT": str(port), "API_URL": api_url})
 
     def wait(text):
         for line in watch.stdout:
@@ -46,28 +57,59 @@ def check_watch(project, compiler):
         raise SystemExit(f"watch.py did not reach: {text}")
 
     try:
+        yield wait
+    finally:
+        # Killed at once, it would leave its server behind.
+        stop(watch)
+
+
+def expect_backend(port, url):
+    expect(f"{url} in the policy", f"connect-src 'self' {url};" in str(request(port, "GET", "/")[1]), True)
+
+
+def expect_closed(*ports):
+    for port in ports:
+        try:
+            request(port, "GET", "/healthz")
+        except ConnectionRefusedError:
+            continue
+        raise SystemExit(f"Port {port} is still in use")
+
+
+def check_watch(project, compiler):
+    """The page follows a save, and the program ends with its server."""
+    wrong = subprocess.run([sys.executable, "watch.py"], cwd=project, text=True, stderr=subprocess.PIPE, timeout=60,
+                           env={**os.environ, "BLOOD": str(compiler), "PORT": "65534"})
+    expect("port out of range", wrong.stderr, "PORT must be a number from 1 to 65533.\n")
+    optimized = (project / "target/page.wasm").read_bytes()
+    port = free_ports()
+    with watching(project, compiler, port) as wait:
         wait("page: tested and running")
         expect("reload script", b"/__dev/reload.js" in request(port, "GET", "/")[2], True)
-        expect("sample API in the policy", f"connect-src 'self' http://localhost:{port + 1};" in str(request(port, "GET", "/")[1]), True)
+        expect_backend(port, f"http://localhost:{port + 1}")
         sample = project / "sample_api.json"
-        sample.write_text(sample.read_text().replace("Coffee", "Milk"))
+        good = sample.read_text()
+        sample.write_text(good.replace("Coffee", "Milk"))
         status, headers, items = request(port + 1, "GET", "/v1/items")
         expect("sample API", (status, headers["Access-Control-Allow-Origin"], [i["name"] for i in json.loads(items)]), (200, "*", ["Tea", "Milk"]))
         expect("path without a sample", request(port + 1, "GET", "/v1/other")[0], 404)
+        sample.write_text("null")
+        expect("wrong sample", request(port + 1, "GET", "/v1/items")[0], 500)
+        sample.write_text(good)
         main = project / "site/main.blood"
         main.write_text(main.read_text().replace('v.text("Home")', 'v.text("Changed")'))
         wait("page: tested and running")
         expect("changed page", b"<h1>Changed</h1>" in request(port, "GET", "/")[2], True)
         expect("optimized file is kept", (project / "target/page.wasm").read_bytes() == optimized, True)
-    finally:
-        # Killed at once, it would leave its server behind.
-        stop(watch)
-    for used in (port, port + 1, port + 2):
-        try:
-            request(used, "GET", "/healthz")
-        except ConnectionRefusedError:
-            continue
-        raise SystemExit(f"Port {used} is still in use")
+    expect_closed(port, port + 1, port + 2)
+    with watching(project, compiler, port, "http://api.test") as wait:
+        wait("page: tested and running")
+        expect_backend(port, "http://api.test")
+        expect_closed(port + 1)
+    with socket.create_server(("127.0.0.1", port + 1)), watching(project, compiler, port) as wait:
+        wait(f"The page asks the program at http://localhost:{port + 1}")
+        wait("page: tested and running")
+        expect_backend(port, f"http://localhost:{port + 1}")
 
 
 def main(compiler):

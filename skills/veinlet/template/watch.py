@@ -299,6 +299,8 @@ class Sample(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             answers = json.loads(self.server.file.read_text(encoding="utf-8"))
+            if not isinstance(answers, dict):
+                raise ValueError("It needs an object with an answer for each path.")
             status, answer = (200, answers[self.path]) if self.path in answers else (404, None)
         except (OSError, ValueError) as error:
             print(f"{self.server.file.name}: {error}", flush=True)
@@ -333,7 +335,7 @@ def sample(file, port):
         sys.exit(f"Port {port}: {error.strerror}")
     server.file = file
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"{file.name} answers at {url}. Set API_URL to use a backend.", flush=True)
+    print(f"{file.name} answers at {url}. To use a backend, start it first or set API_URL, and run watch.py again.", flush=True)
 
 
 if __name__ == "__main__":
