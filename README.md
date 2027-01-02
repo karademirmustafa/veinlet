@@ -327,7 +327,7 @@ The page names the WebAssembly file in its head, so the browser requests it toge
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run before the example had a style, the HTML took 3 KB and the list showed after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
-The look of the example is part of its HTML, from `style.blood`. The browser draws the first picture after 0.18 s (0.18 to 0.20). With the same style as a file, it waited for one more answer and drew it after 0.34 s (0.33 to 0.34), in 3 first visits each. For a large stylesheet on many pages, a file that `veinlet.Asset` serves is better, because the browser keeps it.
+The look of the example is part of its HTML, from `style.blood`. The browser draws the first picture after 0.20 s (0.18 to 0.20). With the same style as a file, it waited for one more answer and drew it after 0.34 s (0.33 to 0.34), in 3 first visits each. Later visits can take such a file from the cache. For a large stylesheet on many pages, a file that `veinlet.Asset` serves is better, because the browser keeps it.
 
 ### On a slow processor
 

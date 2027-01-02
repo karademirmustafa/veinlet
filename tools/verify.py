@@ -142,19 +142,19 @@ def check_store(folder):
             server.kill()
 
 
-def expect_style(headers, page):
-    """The page's own policy lets the browser use the style in the page."""
+def expect_style(headers, page, island=False):
+    """The policy allows the style in the page and, on a page without an island, no other."""
     policy = re.search("style-src ([^;]*)", headers["Content-Security-Policy"])[1].split()
     digest = base64.b64encode(hashlib.sha256(re.search(b"<style>(.*?)</style>", page, re.S)[1]).digest()).decode()
-    allowed = policy == ["'self'", "'unsafe-inline'"] or f"'sha256-{digest}'" in policy
-    expect("style is allowed", (allowed, len(headers.get_all("Content-Security-Policy"))), (True, 1))
+    wanted = ["'self'", "'unsafe-inline'"] if island else [f"'sha256-{digest}'"]
+    expect("style is allowed", (policy, len(headers.get_all("Content-Security-Policy"))), (wanted, 1))
 
 
 def check_page(port, api_url, wasm):
     status, headers, page = request(port, "GET", "/")
     expect("page", (status, headers.get_content_type()), (200, "text/html"))
     expect("page may call the API", f"connect-src 'self' {api_url};" in headers["Content-Security-Policy"], True)
-    expect_style(headers, page)
+    expect_style(headers, page, island=True)
     # Follow the page's own links, so a broken one fails here and not in a browser.
     status, headers, data = request(port, "GET", island(page))
     expect("wasm", (status, headers.get_content_type(), data == wasm), (200, "application/wasm", True))
