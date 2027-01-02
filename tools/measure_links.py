@@ -1,4 +1,5 @@
-"""Measure the time from a click on a link to the next page, on a slow connection, with and without loading it early."""
+"""Measure the time from a click on a link to the next page, on a slow connection, with and without loading it early,
+and how many requests a link costs that nobody clicks."""
 import json
 import os
 import re
@@ -29,11 +30,11 @@ RESULT = """(() => {
 })()"""
 
 
-class SlowConnection:
-    """Chrome's own limits do not reach the requests that it makes before a click, so this stands between it and the service."""
+class Connection:
+    """Stands between two programs, counts requests and can be slow. Chrome's own limits do not reach what it requests before a click."""
 
-    def __init__(self, port):
-        self.to, self.early, self.asked = port, True, []
+    def __init__(self, port, slow):
+        self.to, self.slow, self.early, self.asked = port, slow, True, []
         self.server = socket.create_server(("127.0.0.1", 0))
         self.port = self.server.getsockname()[1]
         threading.Thread(target=self.accept, daemon=True).start()
@@ -41,7 +42,11 @@ class SlowConnection:
     def accept(self):
         while True:
             browser = self.server.accept()[0]
-            service = socket.create_connection(("127.0.0.1", self.to))
+            try:
+                service = socket.create_connection(("127.0.0.1", self.to))
+            except OSError:  # The service stopped.
+                browser.close()
+                continue
             threading.Thread(target=self.requests, args=(browser, service), daemon=True).start()
             threading.Thread(target=self.answers, args=(service, browser), daemon=True).start()
 
@@ -49,7 +54,7 @@ class SlowConnection:
         try:
             while data := browser.recv(65536):
                 self.asked += re.findall(rb"^GET (\S+)", data, re.M)
-                time.sleep(DELAY)
+                time.sleep(DELAY if self.slow else 0)
                 service.sendall(data)
             service.close()
         except OSError:
@@ -60,32 +65,44 @@ class SlowConnection:
             while data := service.recv(4096):
                 if not self.early:  # Chrome does not know a header of this name.
                     data = data.replace(b"\r\nSpeculation-Rules:", b"\r\nX-peculation-Rules:")
-                time.sleep(len(data) / BYTES_PER_SECOND)
+                time.sleep(len(data) / BYTES_PER_SECOND if self.slow else 0)
                 browser.sendall(data)
             browser.close()
         except OSError:
             pass
 
 
-def follow(chrome, slow, target):
-    """Opens the directory and clicks on the link to `target`."""
+def point(chrome, slow, target):
+    """Opens the directory, points at the link to `target` and gives a function that clicks."""
     chrome.open("about:blank")
     chrome.send("Page.enable")
     chrome.send("Page.addScriptToEvaluateOnNewDocument", source=WATCH)
-    slow.asked.clear()
     chrome.send("Page.navigate", url=f"http://localhost:{slow.port}/directory")
     chrome.wait_for("1 Main St, Ankara")
     time.sleep(1)
-    click = chrome.point(f'nav a[href="{target}"]')
+    return chrome.point(f'nav a[href="{target}"]')
+
+
+def leave(chrome, slow, api, target):
+    """Counts what a visitor costs who points at a link and clicks nothing."""
+    api.asked.clear()
+    slow.asked.clear()
+    point(chrome, slow, target)
+    time.sleep(1)
+    chrome.send("Page.close")
+    return {"rules": slow.asked.count(b"/speculation-rules.json"), "page": slow.asked.count(target.encode()), "api": len(api.asked)}
+
+
+def follow(chrome, slow, target):
+    click = point(chrome, slow, target)
     time.sleep(POINTING)
     click()
     deadline = time.monotonic() + 10
     while not (chrome.run("location.pathname") == target and (result := chrome.run(RESULT))):
         expect(f"{target} opened", time.monotonic() < deadline, True)
         time.sleep(0.01)
-    asked = slow.asked.count(target.encode())
     chrome.send("Page.close")
-    return {**json.loads(result), "requests": asked}
+    return json.loads(result)
 
 
 def main(compiler):
@@ -96,14 +113,22 @@ def main(compiler):
         page_port, api_port = free_port(), free_port()
         signal.signal(signal.SIGALRM, lambda *_: sys.exit("The measurement took over 90 seconds"))
         signal.alarm(90)
-        running = [start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")]
+        slow, api = Connection(page_port, slow=True), Connection(api_port, slow=False)
+        # The directory is not renewed meanwhile, so it asks the API only once.
+        running = [start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}", API_INTERNAL_URL=f"http://localhost:{api.port}",
+                         DIRECTORY_FRESH_SECONDS="3600")]
         try:
-            slow = SlowConnection(page_port)
             running.append(start(f"{tmp}/api", api_port, WEB_ORIGIN=f"http://localhost:{slow.port}"))
             expect("add", request(api_port, "POST", "/v1/addresses", MAIN_ST)[0], 201)
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
-            seen = {}
+            request(page_port, "GET", "/directory")
+            seen, costs = {}, {}
+            for slow.early in (True, False):
+                for target in ("/cities", "/"):
+                    chrome.open("about:blank")
+                    chrome.send("Network.clearBrowserCache")
+                    costs[f"{target} {'early' if slow.early else 'without'}, not clicked"] = leave(chrome, slow, api, target)
             for _ in range(RUNS):
                 for slow.early in (True, False):
                     for target in ("/cities", "/"):
@@ -117,8 +142,8 @@ def main(compiler):
                 process.wait()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    print(json.dumps({name: {key: [statistics.median(v[key] for v in visits), min(v[key] for v in visits), max(v[key] for v in visits)] for key in visits[0]}
-                      for name, visits in seen.items()}, indent=2))
+    print(json.dumps({**costs, **{name: {key: [statistics.median(v[key] for v in visits), min(v[key] for v in visits), max(v[key] for v in visits)] for key in visits[0]}
+                      for name, visits in seen.items()}}, indent=2))
 
 
 if __name__ == "__main__":

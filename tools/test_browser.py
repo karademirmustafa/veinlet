@@ -184,13 +184,20 @@ def check_lost_answer(chrome):
     chrome.wait_for("This address is already saved.")
 
 
-def check_links(chrome, origin):
-    """The page behind a link is there before the click."""
+def check_links(chrome, origin, log):
+    """The page behind a link is requested before the click."""
+    def requested():
+        return log.read_text().count('"path":"/cities"')
+
+    before = requested()
     chrome.open(f"{origin}/directory")
     chrome.wait_for("Directory")
-    time.sleep(1)  # The browser fetches the rules after the page, and tells nobody when it has them.
+    time.sleep(1)  # The browser uses the rules a moment after it has them, and tells nobody.
     click = chrome.point('nav a[href="/cities"]')
-    time.sleep(1)
+    deadline = time.monotonic() + 5
+    while requested() == before:
+        expect("page requested before the click", time.monotonic() < deadline, True)
+        time.sleep(0.05)
     click()
     chrome.wait_for("Ankara:")
     expect("way of the page", chrome.run("performance.getEntriesByType('navigation')[0].deliveryType"), "navigational-prefetch")
@@ -248,7 +255,8 @@ def main(compiler):
         # A read from a hung Chrome would never end.
         signal.signal(signal.SIGALRM, lambda *_: sys.exit("The browser test took over 60 seconds"))
         signal.alarm(60)
-        running = [start(f"{tmp}/page", page_port, API_URL=f"http://localhost:{api_port}")]
+        log = Path(tmp, "log")
+        running = [start(f"{tmp}/page", page_port, stderr=log.open("w"), API_URL=f"http://localhost:{api_port}")]
         try:
             chrome = Chrome(binary, f"{tmp}/profile")
             running.append(chrome.process)
@@ -270,7 +278,7 @@ def main(compiler):
             chrome.wait_for("This address is already saved.")
             check_lost_answer(chrome)
             check_keyboard(chrome, origin)
-            check_links(chrome, origin)
+            check_links(chrome, origin, log)
             if chrome.errors:
                 raise SystemExit(f"errors on the page: {chrome.errors}")
             check_without_island(chrome, origin, "4 Plain St", scripts=False)

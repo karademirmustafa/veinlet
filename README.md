@@ -101,7 +101,7 @@ The first entry that fits counts. Browsers remember a move for an hour, and sear
 
 Every page of the example sends a `Speculation-Rules` header, which leads to the rules of blood-web's `web.http.speculation_rules_response`. Chrome and browsers built on it then load the page behind a link while the visitor points at it, without any script. Others ignore the header. [It saves about 0.1 s](#links). `server/navigation.blood` has the links and the header.
 
-The visitor gets the page as it was when the pointer came, at most five minutes before. A link that changes something when it is opened must be left out: the rules skip `/api/*`, `/auth/*`, `/logout*`, `/admin/*`, `/checkout/*` and links with `rel="nofollow"` or `data-no-prefetch`, and the function takes more paths.
+The visitor gets the page as it was when the pointer came. Who passes over "Cities", saves an address and then opens "Cities" can miss their own address there. Give a link `data-no-prefetch` if its page must show what was just changed. A link that changes something when it is opened must be left out: the rules skip `/api/*`, `/auth/*`, `/logout*`, `/admin/*`, `/checkout/*` and links with `rel="nofollow"` or `data-no-prefetch`, and the function takes more paths.
 
 ## Update a page
 
@@ -357,7 +357,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 85 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 85 KB: 64 KB WebAssembly, 17 KB scripts, 3 KB HTML, 1 KB rules for links |
 | Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 3 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
@@ -375,11 +375,11 @@ The look of the example is part of its HTML, from `style.blood`. The browser dra
 | Next page | | First picture after | List shows after |
 |---|---|---|---|
 | `/cities` | Loaded early | 0.08 s (0.08 to 0.09) | 0.07 s (0.07 to 0.07) |
-| | Without the rules | 0.19 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
-| `/` | Loaded early | 0.09 s (0.08 to 0.09) | 0.07 s (0.07 to 0.07) |
+| | Without the rules | 0.20 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
+| `/` | Loaded early | 0.08 s (0.08 to 0.09) | 0.07 s (0.07 to 0.08) |
 | | Without the rules | 0.19 s (0.19 to 0.20) | 0.18 s (0.18 to 0.18) |
 
-The list counts when it is in the page, just before it is drawn. Who waits longer before the click gains up to the whole delay. Each click took one request for the page either way, and each link that is pointed at but not clicked costs one more, with what the page asks of the API. The rules are one small request every five minutes. On a phone nobody points, so the gain there is smaller. That was not measured.
+The list counts when it is in the page, just before it is drawn. A link that is pointed at but not clicked cost one request for the page and one from there to the API, and none without the rules. `/directory` is kept, so it would rarely ask the API. The rules are one more small request, which the browser keeps for five minutes. Phones were not measured. Chrome decides there by what is in view, so it may load pages that nobody touches. Each connection has its own limit of speed here, and setting one up is not delayed.
 
 ### On a slow processor
 
@@ -387,10 +387,10 @@ The list counts when it is in the page, just before it is drawn. Who waits longe
 
 | Visit | List shows after | Form reacts after | A letter shows after |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.75 s (0.75 to 0.75) | 11 ms (4 to 17) |
-| First, 6 times slower | 0.22 s (0.22 to 0.23) | 0.83 s (0.82 to 0.83) | 13 ms (9 to 21) |
-| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (4 to 18) |
-| Next, 6 times slower | 0.22 s (0.22 to 0.23) | 0.38 s (0.38 to 0.39) | 13 ms (10 to 20) |
+| First | 0.18 s (0.17 to 0.18) | 0.75 s (0.75 to 0.76) | 11 ms (3 to 17) |
+| First, 6 times slower | 0.22 s (0.19 to 0.22) | 0.83 s (0.83 to 0.83) | 13 ms (10 to 21) |
+| Next | 0.18 s (0.17 to 0.18) | 0.19 s (0.19 to 0.19) | 12 ms (5 to 16) |
+| Next, 6 times slower | 0.22 s (0.21 to 0.23) | 0.39 s (0.38 to 0.39) | 13 ms (10 to 21) |
 
 On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits, still with gzip, went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
 
