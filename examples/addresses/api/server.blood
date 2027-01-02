@@ -5,14 +5,20 @@ priv const ADD: u32 = 1
 priv const HEALTH: u32 = 2
 priv const PICTURE: u32 = 3
 priv const SET_PICTURE: u32 = 4
+priv const VISITOR: u32 = 5
+priv const SIGN_IN: u32 = 6
+priv const SIGN_OUT: u32 = 7
 
-pub layer Api(web_origin: str): http.App needs { std.Log, sql.Db } {
+pub layer Api(web_origin: str, rules: SignInRules): http.App needs { std.Log, std.sys.Random, sql.Db } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, address_contract.PATH, LIST)?
         b.add(.Post, address_contract.PATH, ADD)?
         b.add(.Get, "/healthz", HEALTH)?
         b.add(.Get, "${address_contract.PICTURES}/{city}", PICTURE)?
         b.add(.Put, "${address_contract.PICTURES}/{city}", SET_PICTURE, http.RoutePolicy { max_body: .Some(address_contract.MAX_PICTURE) })?
+        b.add(.Get, address_contract.SESSION, VISITOR)?
+        b.add(.Post, address_contract.SESSION, SIGN_IN)?
+        b.add(.Delete, address_contract.SESSION, SIGN_OUT)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -24,14 +30,14 @@ pub layer Api(web_origin: str): http.App needs { std.Log, sql.Db } {
         if req.cors_preflight(cors) is .Some(r) { return r }
         // CORS hides the reply from other websites but would still run their request.
         if (req.header("Origin") ?? web_origin) != web_origin { return http.Response.status_problem(403) }
-        let reply = answer(req)
+        let reply = answer(req, rules)
         req.apply_cors(mut reply, cors)
         reply
     }
 }
 
 /// Everything that is logged on the way has the ID of the page's request.
-priv fn answer(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
+priv fn answer(req: http.Request, rules: SignInRules) -> http.Response needs { std.Log, std.sys.Random, sql.Db } {
     if http.unmatched_response(req) is .Some(r) { return r }
     if req.route_id == HEALTH { return http.Response.text(200, "ok") }
     let caller: Option<std.log.SpanContext> = match req.header("traceparent") {
@@ -39,14 +45,24 @@ priv fn answer(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
         .None => .None,
     }
     let span = std.Log.span_at(.Info, "", caller, "request")
-    let reply = match req.route_id {
+    let refusal: Option<http.Response> = if rules.needed && (req.route_id == ADD || req.route_id == SET_PICTURE) { unknown(req) } else { .None }
+    let reply = refusal ?? match req.route_id {
         ADD => add(req),
         PICTURE => send_picture(req),
         SET_PICTURE => save_picture(req),
+        VISITOR => send_visitor(req),
+        SIGN_IN => sign_in(req, rules.seconds),
+        SIGN_OUT => sign_out(req),
         _ => list(),
     }
     span.end_with(if reply.status >= 500 { .Error } else { .Ok }, [.Str("method", req.method().name()), .Uint("status", reply.status.to_u64())])
     reply
+}
+
+/// An old browser may leave out Origin. It still asks first when the body is declared as JSON.
+priv fn is_json(req: http.Request) -> bool {
+    let kind = (req.header("Content-Type") ?? "").lower()
+    kind == "application/json" || kind.starts_with("application/json;")
 }
 
 priv fn list() -> http.Response needs { std.Log, sql.Db } {
@@ -55,11 +71,7 @@ priv fn list() -> http.Response needs { std.Log, sql.Db } {
 }
 
 priv fn add(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
-    // An old browser may leave out Origin. It still asks first when the body is declared as JSON.
-    let kind = (req.header("Content-Type") ?? "").lower()
-    if kind != "application/json" && !kind.starts_with("application/json;") {
-        return http.Response.status_problem(415)
-    }
+    if !is_json(req) { return http.Response.status_problem(415) }
     let a = req.json<address_contract.NewAddress>() catch { e => return e.answer }
     if address_contract.check(a) is .Some(why) { return http.Response.json(422, why) }
     let id = insert(a) catch {
@@ -94,14 +106,27 @@ priv fn save_picture(req: http.Request) -> http.Response needs { std.Log, sql.Db
 /// An origin has no path, and "http://host/" would never equal one.
 priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.clone() }
 
-pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, sql.Error } {
+pub fn main() fails { std.os.Errno, std.sys.IoError, std.Malformed, std.Overflow, http.RouteConflict, sql.Error } {
     provide { std.sys.Host, std.Log.Null, log.Stderr(log.Stderr.Config { format: .Json }) } {
         let port = std.num.parse_u16(std.os.env("PORT") ?? "8081")?
         let web_origin = without_slash(std.os.env("WEB_ORIGIN") ?? "http://localhost:8080")
-        // There is no login, so only a container opens the port to other machines.
+        // Any other word stops the start, because without a sign-in everyone may write.
+        let sign_in = std.sys.Env.var_strict("SIGN_IN")? ?? ""
+        if sign_in != "" && sign_in != "on" { fail std.Malformed { at: 0 } }
+        let seconds = std.num.parse_i64(std.os.env("SESSION_SECONDS") ?? "43200")?
+        if seconds < 1 || seconds > MAX_SESSION_S { fail std.Malformed { at: 0 } }
+        let rules = SignInRules { needed: sign_in == "on", seconds }
+        // Everyone may write by default, so only a container opens the port to other machines.
         let addr = if std.os.args().contains("--public") { http.ANY_ADDR } else { http.LOOPBACK }
-        provide { sql.sqlite.Open(std.os.env("DATABASE_PATH") ?? "addresses.db", .{}), Api(web_origin) } {
+        provide { sql.sqlite.Open(std.os.env("DATABASE_PATH") ?? "addresses.db", .{}), Api(web_origin, rules) } {
             create_table()?
+            let args = std.os.args()
+            if args.len() > 0 && args[0] == "add-visitor" {
+                // A second word is likely a name without its quotes.
+                if args.len() != 2 || args[1].is_empty() { fail std.Malformed { at: 0 } }
+                std.sys.Stdio.write_out("${add_visitor(args[1])?}\n")?
+                return
+            }
             let listener = http.listen_on(addr, port)?
             defer { std.sys.Net.close(move listener) ?? () }
             let signals = std.sys.Signals.open([.Int, .Term])?

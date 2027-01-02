@@ -9,6 +9,8 @@ pub fn create_table() needs { sql.Db } fails { sql.Error } {
         UNIQUE (street, city)
     )".exec()?
     let _ = sql"CREATE TABLE IF NOT EXISTS pictures (city TEXT PRIMARY KEY, bytes BLOB NOT NULL)".exec()?
+    let _ = sql"CREATE TABLE IF NOT EXISTS visitors (name TEXT PRIMARY KEY, password TEXT NOT NULL)".exec()?
+    let _ = sql"CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL, ends_at INTEGER NOT NULL)".exec()?
 }
 
 pub fn all_addresses() -> Vec<address_contract.Address> needs { std.Log, sql.Db } fails { sql.Error } {
@@ -34,6 +36,31 @@ pub fn set_picture(city: str, bytes: Vec<u8>) -> bool needs { std.Log, sql.Db } 
     let set = sql"INSERT INTO pictures (city, bytes) SELECT $city, $bytes WHERE EXISTS (SELECT 1 FROM addresses WHERE city = $city)
         ON CONFLICT (city) DO UPDATE SET bytes = excluded.bytes"
     logged(try set.exec(), set)? > 0
+}
+
+pub fn set_password(name: str, hash: str) needs { std.Log, sql.Db } fails { sql.Error } {
+    let set = sql"INSERT INTO visitors (name, password) VALUES ($name, $hash) ON CONFLICT (name) DO UPDATE SET password = excluded.password"
+    let _ = logged(try set.exec(), set)?
+    let end = sql"DELETE FROM sessions WHERE name = $name"
+    let _ = logged(try end.exec(), end)?
+}
+
+/// Returns false when there is no visitor with this name and password.
+pub fn start_session(name: str, password: str, token: str, seconds: i64) -> bool needs { std.Log, sql.Db } fails { sql.Error } {
+    let clear = sql"DELETE FROM sessions WHERE ends_at <= unixepoch()"
+    let _ = logged(try clear.exec(), clear)?
+    let add = sql"INSERT INTO sessions (token, name, ends_at) SELECT $token, name, unixepoch() + $seconds FROM visitors WHERE name = $name AND password = $password"
+    logged(try add.exec(), add)? > 0
+}
+
+pub fn session_name(token: str) -> Option<str> needs { std.Log, sql.Db } fails { sql.Error } {
+    let select = sql"SELECT name FROM sessions WHERE token = $token AND ends_at > unixepoch()"
+    logged(try select.scalar_opt<str>(), select)?
+}
+
+pub fn end_session(token: str) needs { std.Log, sql.Db } fails { sql.Error } {
+    let end = sql"DELETE FROM sessions WHERE token = $token"
+    let _ = logged(try end.exec(), end)?
 }
 
 /// `sql.Error` only has a kind, such as `Usage` for a missing table, so the log needs the statement.
