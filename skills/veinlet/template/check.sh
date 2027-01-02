@@ -17,6 +17,8 @@ fi
 mkdir -p target
 "$blood" build site.main -o target/server
 "$blood" build site.bw_call -o target/page.wasm --emit cdylib --target wasm32-unknown-unknown --opt z --lto full
+# Brotli makes the download about 15% smaller than gzip. The server works without it.
+if command -v brotli > /dev/null; then brotli -f target/page.wasm; else rm -f target/page.wasm.br; fi
 
 PORT=$port ./target/server &
 server=$!
