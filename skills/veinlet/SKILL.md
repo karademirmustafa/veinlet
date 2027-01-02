@@ -27,6 +27,8 @@ Open <http://localhost:8080>. The project has two packages. `contract` holds the
 
 `watch.py` runs until you stop it, so start it in the background. After each save it builds the site again, and open pages follow. Read its output: `page: tested and running` means that the change works, and `page: waiting for a fix` comes after the error. It builds into `target/dev` and needs Python 3.9. Run `sh check.sh` when you are done: it also checks the style, builds the optimized `target/server` and requests its pages. With the `brotli` command installed, the WebAssembly file becomes about 15% smaller to download. Deploy `target/page.wasm.br` too then.
 
+`python3 add_page.py opening-hours` adds a kept page at `/opening-hours`: its file with a test, its route and its line in `render`. It changes nothing when `site/main.blood` no longer looks like the template, and prints the line to add. Then fill in the page and run `sh check.sh`.
+
 Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` for each pull request and each push to `main`. `BLOOD` names another compiler than `blood`. `PORT` changes the port of the server and of `watch.py`, which also uses the two ports after it. `CHECK_PORT` changes the one that `check.sh` uses. Only this machine can connect unless you pass `--public` to the server.
 
 ## Choose how a page is rendered
@@ -35,7 +37,7 @@ Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` 
 |---|---|---|
 | Differs per visitor or request | Server rendering: return `web.http.page(head, .Static)` from `handle` | `home` in the template |
 | Reacts to the user | An island: `init`, `on`, `draw`, mounted with `v.mount` and `.Island` | `items.blood` in the template |
-| Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
+| Is the same for everyone but changes | A kept page: a route with the `.Worker {}` plan. `add_page.py` adds one. One `veinlet.Pages` layer renders all of them, so match on `path`. | `Kept` in the template |
 | Must be current, is slow to load and depends on the path alone | A streamed page: `begin` and `finish` in the same `veinlet.Pages` layer, and `streams` in `IsrConfig` | [cities.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/cities.blood) |
 | Changes only with a release | The site builder in blood-web | [examples/static](https://github.com/karademirmustafa/veinlet/tree/main/examples/static) |
 
