@@ -1,4 +1,3 @@
 .git
 target
 .env*
-__pycache__

@@ -1,0 +1,124 @@
+namespace veinlet.cli
+
+/// Every file in `site/` with its path.
+fn files() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = ""
+    for entry in std.fs_ops.walk_dir("site")? { if !entry.is_dir { text.push("${entry.path}\n${std.sys.Fs.read_text(entry.path)?}") } }
+    text
+}
+
+fn write_site() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("site")?
+    for (path, text) in template() { if path.starts_with("site/") { std.sys.write_text(path, text)? } }
+}
+
+fn edit(path: str, old: str, new: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(path)?
+    assert text.contains(old)
+    std.sys.write_text(path, text.replace(old, new))?
+}
+
+/// Why the page was refused, or nothing.
+fn refusal(name: str) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    try {
+        add(name)?
+        ""
+    } catch { Refused { reason } => reason, _ => ?, }
+}
+
+test "add refuses what is there or is no name, and changes nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_site()?
+        for name in ["items", "cities/{name}"] { assert refusal(name)? == "" }
+        let before = files()?
+        for (name, reason) in [
+            ("items", "exists already"), ("cities/{name}", "exists already"), ("cities/{id}", "exists already"), ("assets/{file}", "exists already"),
+            ("cities-name", "cities_name_page.blood exists"), ("kept", "exists already"), ("healthz", "exists already"),
+            ("cities/{name}/more", "A name has"), ("cities/{na-me}", "A name has"), ("cities/{}", "A name has"), ("cities/name", "A name has"),
+            ("Two words", "A name has"), ("../out", "A name has"), ("", "A name has"), ("a--b", "A name has"), ("2nd", "A name has"),
+        ] {
+            assert refusal(name)?.contains(reason)
+            assert files()? == before
+        }
+        std.sys.Fs.remove("site/layout.blood")?
+        assert refusal("about")?.contains("layout.blood is missing")
+        assert !std.sys.Fs.read_text("site/main.blood")?.contains("about")
+    }
+}
+
+test "add names the lines that have no clear place" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        write_site()?
+        edit("site/main.blood", "match path {", "match (path) {")?
+        edit("site/layout.blood", "(\"/kept\", \"Kept\")", "(\"/kept\", \"Kept\" )")?
+        edit("site/layout.blood", "(\"/\", \"Home\")", "(\"/\", \"Home\" )")?
+        let reason = refusal("about")?
+        assert reason.contains("            \"/about\" => about_page(),")
+        assert reason.contains("        (\"/about\", \"About\"),")
+        assert !reason.contains("priv const")
+        assert std.sys.Fs.read_text("site/main.blood")?.contains("priv const KEPT: u32 = 3\npriv const ABOUT_PAGE: u32 = 4\n")
+    }
+}
+
+test "the sample answers, and keeps what was added" {
+    let file = "{\"/items\": [{\"id\": 4}], \"/empty\": [], \"/names\": [\"Tea\"], \"/object\": {\"a\": 1}}"
+    let added = Added { entries: [] }
+    assert sample_answer(file, mut added, "GET", "/items", "")? == (200, "[{\"id\":4}]")
+    assert sample_answer(file, mut added, "POST", "/items", "{\"name\":\"Tea\",\"id\":1}")? == (201, "{\"name\":\"Tea\",\"id\":5}")
+    assert sample_answer(file, mut added, "GET", "/items", "")? == (200, "[{\"id\":4},{\"name\":\"Tea\",\"id\":5}]")
+    assert sample_answer(file, mut added, "POST", "/empty", "{}")? == (201, "{\"id\":1}")
+    assert sample_answer(file, mut added, "POST", "/empty", "{}")? == (201, "{\"id\":2}")
+    assert sample_answer(file, mut added, "POST", "/names", "{\"name\":\"Milk\"}")? == (201, "{\"name\":\"Milk\"}")
+    assert sample_answer(file, mut added, "GET", "/object", "")? == (200, "{\"a\":1}")
+    for (method, path, body, status) in [("GET", "/other", "", 404u16), ("POST", "/other", "{}", 404), ("POST", "/object", "{}", 405), ("PUT", "/items", "{}", 405), ("POST", "/items", "[1]", 400), ("POST", "/items", "{", 400)] {
+        assert sample_answer(file, mut added, method, path, body)?.0 == status
+    }
+    for wrong in ["null", "[]", "{"] { assert (try sample_answer(wrong, mut added, "GET", "/items", "")) is .Err(_) }
+}
+
+test "tests are found by name" {
+    let text = "namespace a.b\ntest \"one\" { }\n  @timeout(ms: 500) test \"say \\\"two\\\"\" { }\n// test \"no\"\nlet x = \"test \\\"no\\\"\"\nnamespace c\ntest \"three\" (seed: u64) { }\n"
+    assert tests(text) == ["a.b.one", "a.b.say \\\"two\\\"", "c.three"]
+}
+
+test "browser steps say which line is wrong" {
+    let steps = read_steps("# a comment\n\nopen /\nfill name Green tea\n")?
+    assert steps.len() == 2 && steps[1].line == 4 && steps[1].verb == "fill" && steps[1].rest == "name Green tea"
+    for wrong in ["open", "fill name", "post /v1/items", "look at it"] {
+        let reason = try { read_steps("open /\n$wrong")?; "" } catch { Refused { reason } => reason }
+        assert reason.starts_with("browser.txt:2: `$wrong`")
+    }
+}
+
+/// Two ends of a connection on this machine.
+fn pair() -> (std.os.Fd, std.os.Fd) needs { std.sys.Net } fails { Refused, std.sys.IoError } {
+    let listener = bind(0)?
+    defer { std.sys.Net.close_quiet(move listener) }
+    let one = std.sys.Net.connect(std.sys.SocketAddr.localhost(std.sys.Net.local_port(listener)?), .None)?
+    errdefer { std.sys.Net.close_quiet(move one) }
+    (move one, std.sys.Net.accept(listener)?)
+}
+
+test "a body in chunks arrives without their sizes" {
+    provide { std.sys.Host } {
+        let (service, proxy) = pair()?
+        defer {
+            std.sys.Net.close_quiet(move service)
+            std.sys.Net.close_quiet(move proxy)
+        }
+        let (out, browser) = pair()?
+        defer {
+            std.sys.Net.close_quiet(move out)
+            std.sys.Net.close_quiet(move browser)
+        }
+        send_text(service, "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\nd;note=1\r\n, wide\r\nworld\r\n0\r\n\r\n")?
+        let rx = std.bytes.Bytes.new()
+        let head = receive_head(proxy, mut rx)? ?? fail Refused { reason: "no head" }
+        assert head.status() == 200 && head.get("transfer-encoding") == .Some("chunked")
+        copy_chunks(proxy, mut rx, out)?
+        let body = std.bytes.Bytes.new()
+        std.sys.Net.shutdown_write(out)?
+        while std.sys.Net.recv(browser, mut body)? > 0 { }
+        assert body.to_str()? == "hello, wide\r\nworld"
+    }
+}

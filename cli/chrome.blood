@@ -1,0 +1,141 @@
+/// Uses pages in a real Chrome, over its own debugging pipe, so that no driver is needed.
+namespace veinlet.cli
+
+/// How long a step waits for the page, and for an answer of Chrome.
+const PATIENCE_NS: u64 = 10_000_000_000
+
+struct Chrome { child: std.sys.IoChild, rx: std.bytes.Bytes, last: u64, session: str, errors: Vec<str> }
+
+/// Chrome reads commands on descriptor 3 and answers on 4, each message ended by a zero byte.
+fn Chrome.start(binary: str, profile: str) -> Chrome needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("sh")
+    command.args = ["-c", "exec \"$$@\" 3<&0 4>&1 < /dev/null > /dev/null", "sh", binary.clone(), "--headless=new", "--no-sandbox",
+        "--disable-dev-shm-usage", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--remote-debugging-pipe", "--user-data-dir=$profile"]
+    let options = std.sys.SpawnOptions.piped()
+    options.stderr = .Null
+    options.own_group = true
+    Chrome { child: std.sys.spawn_io(command, options)?, rx: std.bytes.Bytes.new(), last: 0, session: "", errors: [] }
+}
+
+fn Chrome.receive(mut c: Chrome) -> std.json.Value fails { Refused } {
+    while true {
+        let end = std.bytes.find_byte(c.rx.view_of(), 0, c.rx.len(), 0)
+        if end < c.rx.len() {
+            let message = std.json.Value.parse_bytes(c.rx.view_range(0, end)) ?? .Null
+            c.rx.consume(end + 1)
+            return message
+        }
+        let count = c.child.read_stdout_within(mut c.rx, PATIENCE_NS) catch { std.sys.IoError { .. } => fail Refused { reason: "Chrome does not answer" } }
+        if count == 0 { fail Refused { reason: "Chrome stopped" } }
+    }
+    .Null
+}
+
+/// `params` is a JSON object. Returns the result.
+fn Chrome.send(mut c: Chrome, method: str, params: str) -> std.json.Value fails { Refused, std.sys.IoError } {
+    c.last += 1
+    let session = if c.session.is_empty() { "" } else { ",\"sessionId\":\"${c.session}\"" }
+    let message = std.bytes.Bytes.new()
+    message.push_str("{\"id\":${c.last},\"method\":\"$method\",\"params\":$params$session}")
+    message.push_byte(0)
+    c.child.write_all(message.view_of())?
+    while true {
+        let answer = c.receive()?
+        c.notice(answer)
+        if (answer.get("id") ?? .Null).as_u64() == .Some(c.last) {
+            let error = answer.get("error") ?? .Null
+            if !error.is_null() { fail Refused { reason: "$method: ${error.encode()}" } }
+            return answer.get("result") ?? .Null
+        }
+    }
+    .Null
+}
+
+fn Chrome.notice(mut c: Chrome, event: std.json.Value) {
+    let params = event.get("params") ?? return
+    let error = match (event.get("method") ?? .Null).as_str() ?? "" {
+        "Runtime.exceptionThrown" => params.get("exceptionDetails") ?? .Null,
+        // blood-web only warns when the browser draws something else than the server sent.
+        "Runtime.consoleAPICalled" => if (params.get("type") ?? .Null).as_str() == .Some("warning") { params.get("args") ?? .Null } else { std.json.Value.Null },
+        _ => std.json.Value.Null,
+    }
+    if !error.is_null() { c.errors.push(error.encode()) }
+}
+
+fn Chrome.open(mut c: Chrome, url: str) fails { Refused, std.sys.IoError } {
+    if c.session.is_empty() {
+        let target = text_at(c.send("Target.createTarget", "{\"url\":\"about:blank\"}")?, "targetId")
+        c.session = text_at(c.send("Target.attachToTarget", "{\"targetId\":\"$target\",\"flatten\":true}")?, "sessionId")
+        let _ = c.send("Runtime.enable", "{}")?
+    }
+    let _ = c.send("Page.navigate", "{\"url\":${std.json.encode(url)}}")?
+}
+
+fn text_at(value: std.json.Value, key: str) -> str { (value.get(key) ?? .Null).as_str() ?? "" }
+
+fn Chrome.run(mut c: Chrome, script: str) -> std.json.Value fails { Refused, std.sys.IoError } {
+    let result = c.send("Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+    let error = result.get("exceptionDetails") ?? .Null
+    if !error.is_null() { fail Refused { reason: "the script failed: ${error.encode()}" } }
+    (result.get("result") ?? .Null).get("value") ?? .Null
+}
+
+/// Repeats `script` until it gives true.
+fn Chrome.wait_for(mut c: Chrome, script: str) needs { std.sys.Clock, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    let waited = std.time.Timer.start()
+    while c.run("!!($script)")?.as_bool() != .Some(true) {
+        if waited.elapsed_ns() > PATIENCE_NS {
+            let seen = c.run("document.body ? document.body.innerText : ''")?.as_str() ?? ""
+            let errors = if c.errors.is_empty() { "" } else { "\nErrors on the page: ${std.text.join(c.errors, "\n")}" }
+            fail Refused { reason: "nothing like that within 10 seconds. The page shows:\n$seen$errors" }
+        }
+        std.tasks.sleep(std.time.millis(20)) catch { std.tasks.Cancelled {} => fail Refused { reason: "stopped" } }
+    }
+}
+
+struct Step { line: u64, verb: str, rest: str }
+
+fn read_steps(text: str) -> Vec<Step> fails { Refused } {
+    let steps: Vec<Step> = []
+    let number: u64 = 0
+    for line in text.split("\n") {
+        number += 1
+        if line.trim().is_empty() || line.starts_with("#") { continue }
+        let parts = line.trim().splitn(" ", 2)
+        let rest = (parts.get(1) ?? "").trim()
+        let known = match parts[0] {
+            "open" | "see" | "click" | "script" => !rest.is_empty(),
+            "fill" | "post" => rest.contains(" "),
+            _ => false,
+        }
+        if !known {
+            fail Refused { reason: "browser.txt:$number: `$line` is not open PATH, see TEXT, click TEXT, fill NAME TEXT, post PATH JSON or script JS" }
+        }
+        steps.push(Step { line: number, verb: parts[0].clone(), rest })
+    }
+    steps
+}
+
+fn Chrome.step(mut c: Chrome, step: Step, site: u16, api: u16) needs { std.sys.Clock, std.sys.Net, std.tasks.Tasks } fails { Refused, std.sys.IoError } {
+    let quoted = std.json.encode(step.rest)
+    let pair = step.rest.splitn(" ", 2)
+    match step.verb {
+        "open" => c.open("http://127.0.0.1:$site${step.rest}")?,
+        "see" => c.wait_for("document.body && document.body.innerText.includes($quoted)")?,
+        "click" => c.wait_for("(e => e && (e.click(), true))([...document.querySelectorAll('button, a')].find(e => e.innerText.trim() === $quoted))")?,
+        "fill" => c.wait_for("(e => e && (e.value = ${std.json.encode(pair[1])}, e.dispatchEvent(new Event('input', { bubbles: true })), true))(document.getElementsByName(${std.json.encode(pair[0])})[0])")?,
+        "post" => {
+            let status = ask(api, "POST", pair[0], pair[1]).status
+            if status != 201 { fail Refused { reason: "sample_api.json answered $status instead of 201" } }
+        }
+        _ => c.wait_for(step.rest)?,
+    }
+}
+
+fn find_chrome() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var_non_empty("CHROME") is .Some(name) { return std.sys.which(name, .AllowScripts) }
+    for name in ["google-chrome", "chromium", "chromium-browser", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"] {
+        if std.sys.which(name, .AllowScripts) is .Some(path) { return .Some(path) }
+    }
+    .None
+}
