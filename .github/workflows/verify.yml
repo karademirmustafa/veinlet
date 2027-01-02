@@ -47,6 +47,6 @@ jobs:
           docker run -d -p 8080:8080 service
           curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz
           path=${{ matrix.path }}
-          # The page names its WebAssembly file with a hash.
-          if [ "$path" = page.wasm ]; then path=$(curl -fsS http://localhost:8080/ | grep -o 'assets/page\.[0-9a-f]*\.wasm'); fi
+          # The page names its WebAssembly file with a hash, twice.
+          if [ "$path" = page.wasm ]; then path=$(curl -fsS http://localhost:8080/ | grep -o 'assets/page\.[0-9a-f]*\.wasm' | head -n 1); fi
           curl -fsS -o /dev/null "http://localhost:8080/$path"

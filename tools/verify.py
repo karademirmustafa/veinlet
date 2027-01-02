@@ -74,6 +74,8 @@ def check_size(size):
 
 def island(page):
     link, = re.findall(r'data-bw-src="([^"]+)"', page.decode())
+    # Any other attributes would make the browser download the file twice.
+    expect("early requests", re.findall(r'<link rel="preload"[^>]+>', page.decode()), [f'<link rel="preload" href="{link}" as="fetch" crossorigin>'])
     return link
 
 
