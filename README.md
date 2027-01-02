@@ -318,7 +318,7 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.74 s (0.73 to 0.74) | 83 KB: 64 KB WebAssembly, 17 KB scripts, 2 KB HTML |
+| First | 0.17 s (0.17 to 0.17) | 0.75 s (0.75 to 0.75) | 83 KB: 64 KB WebAssembly, 17 KB scripts, 2 KB HTML |
 | Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 2 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
@@ -335,10 +335,10 @@ The look of the example is part of its HTML, from `style.blood`. The browser dra
 
 | Visit | List shows after | Form reacts after | A letter shows after |
 |---|---|---|---|
-| First | 0.17 s (0.16 to 0.17) | 0.74 s (0.73 to 0.74) | 12 ms (5 to 16) |
-| First, 6 times slower | 0.22 s (0.21 to 0.22) | 0.82 s (0.81 to 0.83) | 13 ms (10 to 21) |
-| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (4 to 17) |
-| Next, 6 times slower | 0.23 s (0.22 to 0.23) | 0.38 s (0.36 to 0.38) | 13 ms (9 to 22) |
+| First | 0.17 s (0.17 to 0.17) | 0.75 s (0.75 to 0.75) | 11 ms (4 to 17) |
+| First, 6 times slower | 0.22 s (0.22 to 0.23) | 0.83 s (0.82 to 0.83) | 13 ms (9 to 21) |
+| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (4 to 18) |
+| Next, 6 times slower | 0.22 s (0.22 to 0.23) | 0.38 s (0.38 to 0.39) | 13 ms (10 to 20) |
 
 On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits, still with gzip, went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
 
