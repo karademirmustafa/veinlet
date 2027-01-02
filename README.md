@@ -210,11 +210,17 @@ Open <http://localhost:8080> and change a file: the page follows each save and s
 old=$(sed -n '/name: "veinlet"/,/commit:/s/.*commit: "\(.*\)"/\1/p' package.lock)
 git clone https://github.com/karademirmustafa/veinlet.git ../veinlet-new
 git -C ../veinlet-new diff --binary --full-index --relative=skills/veinlet/template "$old" HEAD | git apply --3way
-blood pkg update
-sh check.sh
 ```
 
-`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge. Solve it before the last two commands. You can delete `../veinlet-new` afterwards. Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are.
+`package.lock` names the commit that the project has, so the patch holds only what changed since then. Your own edits stay. Where both changed the same lines, Git marks the conflict as in a merge, if you committed the project once before you edited it. When the patch is applied and no conflict is left:
+
+```sh
+blood pkg update
+sh check.sh
+rm -rf ../veinlet-new
+```
+
+Run all of it each time: after `blood pkg update` alone, `package.lock` no longer tells how old the other files are. For a project from an older copy of the skill, `old` is the commit of that copy instead.
 
 ## Use it with a coding agent
 
