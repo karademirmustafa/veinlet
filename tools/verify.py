@@ -1,4 +1,5 @@
 """Test, build and run the page and the API as separate services, then check both over real sockets."""
+import contextlib
 import gzip
 import http.client
 import json
@@ -7,6 +8,7 @@ import re
 import shutil
 import signal
 import socket
+import sqlite3
 import struct
 import ssl
 import subprocess
@@ -466,6 +468,23 @@ def check_api(port, origin):
     expect("list", api("GET"), (200, [ADDED]))
 
 
+def check_cause(folder):
+    """The log names a failed statement without the values in it."""
+    port, database = free_port(), f"{folder}/broken.db"
+    with open(f"{folder}/api.log", "w+") as log:
+        api = start(f"{folder}/api", port, stderr=log, DATABASE_PATH=database)
+        try:
+            with contextlib.closing(sqlite3.connect(database)) as other:
+                other.execute("DROP TABLE addresses")
+            expect("without a table", [request(port, *call)[0] for call in (("GET", "/v1/addresses"), ("POST", "/v1/addresses", MAIN_ST))], [500, 500])
+        finally:
+            api.kill()
+        log.seek(0)
+        expect("causes", log.read().splitlines(), [
+            "addresses: Error.Usage in SELECT id, street, city FROM addresses ORDER BY id",
+            "addresses: Error.Usage in INSERT INTO addresses (street, city) VALUES (?, ?) RETURNING id"])
+
+
 def main(compiler):
     def run(*args):
         subprocess.run([compiler, *args], cwd=ROOT, check=True, stdout=sys.stderr, timeout=300)
@@ -484,6 +503,7 @@ def main(compiler):
         check_size(wasm.stat().st_size)
         check_https(Path(tmp))
         check_log(Path(tmp))
+        check_cause(tmp)
         page_port, api_port = free_port(), free_port()
         origin, api_url = f"http://localhost:{page_port}", f"http://localhost:{api_port}"
         # Neither service needs the other to start, answer or stop.
