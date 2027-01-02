@@ -38,11 +38,11 @@ Needed by most sites. These come first.
 | Pages with a visitor's own data | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-102 |
 | Pages that read the query, such as a search | Yes | Yes | Yes | Possible with `Pages.answer`, untested; streamed pages get the path only | VL-126 |
 | Renew all kept pages that show a record | Yes | Yes | – | Missing: one address at a time | VL-103 |
-| Description, social card, sitemap, robots | Yes | Yes | In part | blood-web; the sitemap only for static sites | VL-104 |
+| Description, social card, sitemap, robots | Yes | Yes | In part | Tested | |
 | Images in several sizes | Yes | Yes | – | blood-web writes the HTML and Blood can resize; making the files is missing | VL-105 |
 | Own fonts that load early | Yes | Yes | – | blood-web | VL-106 |
 | Load the next page before the click | Yes | Yes | – | blood-web | VL-107 |
-| Redirects of old addresses | Yes | Yes | Yes | Missing | VL-108 |
+| Redirects of old addresses | Yes | Yes | Yes | Tested | |
 | One rule for many pages, such as a sign-in | Yes | Yes | In part | Missing | VL-127 |
 | File upload | Yes | Guide | Yes | blood-web in the browser; no server side | VL-109 |
 | Browser tests in a new project | Guide | Guide | Yes | Missing in the template | VL-110 |

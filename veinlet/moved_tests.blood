@@ -1,0 +1,48 @@
+namespace veinlet
+
+priv layer Nothing: http.App {
+    fn routes(mut _b: http.RouterBuilder) {}
+
+    fn handle(mut req: http.Request) -> http.Response {
+        moved(req, [
+            Moved { from: "/old", to: "/new" },
+            Moved { from: "/shop/*", to: "/store/*" },
+            Moved { from: "/blog/*", to: "https://blog.example/*", for_now: true },
+            Moved { from: "/all/*", to: "/*" },
+            Moved { from: "/list", to: "/new?sort=name" },
+            Moved { from: "/news/*", to: "https://news.example" },
+            Moved { from: "/docs/*", to: "/docs/v2/*" },
+            Moved { from: "/help/*", to: "/help/start?from=old" },
+        ]) ?? http.Response.status(404)
+    }
+}
+
+test "old addresses lead to the new ones, and a visitor cannot choose another site" {
+    provide { Nothing } {
+        for (path, status, target) in [
+            ("/old", 308u16, "/new"),
+            ("/old?city=Ankara&x=%26", 308, "/new?city=Ankara&x=%26"),
+            ("/list?city=Ankara", 308, "/new?sort=name&city=Ankara"),
+            ("/shop/tea/green%20leaf", 308, "/store/tea/green%20leaf"),
+            ("/blog/1", 307, "https://blog.example/1"),
+            ("/all/tea", 308, "/tea"),
+            ("/news/.evil.example", 308, "https://news.example"),
+            ("/news/@evil.example", 308, "https://news.example"),
+            ("/docs/tea", 308, "/docs/v2/tea"),
+            ("/docs/v2/tea", 404, ""),
+            ("/help/tea", 308, "/help/start?from=old"),
+            ("/help/start", 404, ""),
+            ("/old/", 404, ""),
+            ("/shop", 404, ""),
+            ("/shopping", 404, ""),
+            ("/all//evil.example", 404, ""),
+            ("/all/\\evil.example", 400, ""),
+        ] {
+            let reply = http.call(.Get, path)
+            assert reply.status == status
+            assert reply.headers.contains("Cache-Control: public, max-age=3600\r\n") == (status == 308)
+            assert reply.headers.contains("Cache-Control: no-store\r\n") == (status == 307)
+            assert reply.headers.contains("Location: $target\r\n") == (status < 400)
+        }
+    }
+}

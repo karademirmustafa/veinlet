@@ -43,6 +43,10 @@ Commit `package.lock`. On GitHub, `.github/workflows/check.yml` runs `check.sh` 
 
 [RENDERING.md](https://github.com/karademirmustafa/veinlet/blob/main/docs/RENDERING.md) compares them with one address list, with data age, failures and cost.
 
+## Describe each page
+
+Give every public page a `description` in its `web.Head`. To name its one address and to answer `/robots.txt` and `/sitemap.xml`, follow [search.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/search.blood): the origin comes from a setting, never from the `Host` header, which the visitor chooses and a kept page would show to everyone.
+
 ## Call a backend
 
 Follow [examples/addresses](https://github.com/karademirmustafa/veinlet/tree/main/examples/addresses). Its `page.blood` loads and saves from the browser, and `pages.blood` fetches on the server with a timeout. Set `timeout_ms` on every `web.Endpoint`, because blood-web waits without end by default.
@@ -56,6 +60,7 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 
 ## Avoid these mistakes
 
+- When the address of a page changes, keep the old one working with `veinlet.moved`, asked in `handle` before the 404. [server.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/server.blood) shows it.
 - A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.

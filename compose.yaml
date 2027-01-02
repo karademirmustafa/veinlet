@@ -13,6 +13,7 @@ services:
       API_URL: https://${SITE:-localhost}
       API_INTERNAL_URL: http://api:8080
       ASSET_STORE: /app/store
+      PUBLIC_URL: https://${SITE:-localhost}
     volumes: [assets:/app/store]
     restart: unless-stopped
   proxy:
