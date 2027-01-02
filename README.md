@@ -304,6 +304,18 @@ At 2,000 per second every `/` had its list. As fast as possible, 27% had it (24 
 
 The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because nginx or a static host [delivers them](#static-pages).
 
+On a small server, one core and 128 MB, a kept page is answered as often as above, the file about a third less often than without limits in a run with the same versions (33,600), and `/` a third as often. `load.py` takes the megabytes as its last argument and then runs the page service in a container (Linux with Docker). Everything else runs on the other three cores:
+
+| Answer | Requests per second | 99% answered within, at 2,000 per second |
+|---|---|---|
+| `/` with 100 addresses | 6,300 (6,000 to 6,300) | 2.24 ms (2.18 to 2.48) |
+| `/directory`, kept | 49,200 (48,900 to 49,400) | 0.43 ms (0.42 to 0.44) |
+| The WebAssembly file | 23,200 (23,100 to 23,200) | 0.44 ms (0.41 to 0.48) |
+
+As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most.
+
+More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB and answered 99% of `/` within 62 ms, and with 16 MB it did not survive. With 32 connections 16 MB was enough, and 8 MB slowed `/` down and often left out its list. Add the size of your kept pages, up to `max_pages` of them.
+
 ## Known gaps
 
 - Without [`ASSET_STORE`](#update-a-page), a browser can ask a copy of the new version for the WebAssembly file of the old one during an update. It gets a 404, never the wrong file, and the form does not start until the page is reloaded.
