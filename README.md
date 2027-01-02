@@ -69,7 +69,7 @@ The reply is not kept, so it may depend on the query, the cookies and the body. 
 
 ## Update a page
 
-`veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it.
+`veinlet.Asset` gives a file an address with a hash of its contents, such as `/assets/page.7692c3ad3540bb80.wasm`. HTML of one version therefore never runs with the WebAssembly of another, and browsers keep the file without asking again. It is compressed once at the start and sent with gzip to browsers that accept it. If the build leaves a Brotli version next to the file, as `brotli page.wasm` does, browsers that accept it get that one. They ask for it on `https` addresses and on `localhost`. A Brotli file that does not hold the same bytes is ignored.
 
 During an update, a visitor can have the HTML of one version and reach a server of the other, which does not know the file. The form then does not start. To prevent it, give all versions one folder in `ASSET_STORE`. Each server puts its files there before it answers, and sends the files of the others from there, without compression. A new version adds 180 KB, and another 150 KB when blood-web changes. Delete old files when no running server and no open page needs them. The first update with this setting is not covered, because the older servers do not use the folder yet.
 
@@ -167,7 +167,7 @@ python3 tools/toolchain.py install .blood-toolchain
 python3 tools/dev.py .blood-toolchain/blood
 ```
 
-Open <http://localhost:8080>. After each save, `dev.py` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If one fails, `dev.py` prints the error and open pages show it at the bottom. If a build fails, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
+Open <http://localhost:8080>. After each save, `dev.py` rebuilds, restarts and tests only the service that changed, or both for a change in `contract`. It shows a change as soon as it is built, while the tests still run. Only the line `tested and running` says that they passed. If a build or a test fails, `dev.py` prints the error and open pages show it at the bottom. After a failed build, the last version that was built keeps running. Open pages reload by themselves, and text in fields with a name stays, even when the island's state has new fields. Scroll position, open menus and other state start over.
 
 On a 4-core Linux container with Blood 0.0.30, an open page showed a change to the form about 0.8 s after the save, and its tests ended about 0.3 s later. An API change took about 1 s. A contract change took about 4 s, most of it for building the API, where the compiler checks again what the program needs. `dev.py` runs the `watch.py` that a [new project](#start-your-own-project) gets, with the folders of the example. It keeps what the compiler knows in `target/store`, about 400 MB. Delete it at any time while `dev.py` is not running. [Vite and Next.js](docs/DEV-LOOP.md) show a change after about 0.03 s, without checking types or running tests.
 
@@ -186,7 +186,7 @@ sh veinlet/skills/veinlet/new.sh my-site
 python3 watch.py
 ```
 
-Open <http://localhost:8080> and change a file: the page follows each save and shows a test that fails. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. The project gets Veinlet at a fixed commit and does not need the clone.
+Open <http://localhost:8080> and change a file: the page follows each save and shows what failed. On a 4-core Linux container, the server had a change after about 0.7 s. This needs Python 3.9 or newer. Until there is a backend, `watch.py` answers the page's requests from `sample_api.json` on port 8081. To use yours, start it there before `watch.py`, or name it with `API_URL`. `sh check.sh` checks everything again before you commit or deploy, and leaves the finished program in `target/server`. The project gets Veinlet at a fixed commit and does not need the clone.
 
 ## Use it with a coding agent
 
@@ -317,12 +317,14 @@ It loads the form in Chrome over a slow phone connection (150 ms, 1.6 Mbit/s) an
 
 | Visit | List shows after | Form reacts after | Downloaded |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.78 s (0.78 to 0.79) | 90 KB: 71 KB WebAssembly, 17 KB scripts, 1 KB HTML |
+| First | 0.17 s (0.17 to 0.17) | 0.74 s (0.73 to 0.74) | 82 KB: 64 KB WebAssembly, 17 KB scripts, 1 KB HTML |
 | Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 1 KB HTML, the rest comes from the browser's cache |
 
 When the browser loaded the list itself, it showed after 0.94 s on a first visit and 0.36 s on the next.
 
-The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit. The WebAssembly file is the last to arrive, and the form reacts 8 ms later. blood-web's second script is only requested after the first one, but it arrives 73 ms before the WebAssembly file, so asking for it earlier would gain nothing.
+The page names the WebAssembly file in its head, so the browser requests it together with the script. Without that, the form reacted after 0.93 s on a first visit. The WebAssembly file comes with Brotli when the `brotli` command is installed, as in the image. With gzip it has 75 KB, and the form reacted after 0.78 s.
+
+The WebAssembly file is the last to arrive, and the form reacts 10 ms later. blood-web's second script is only requested after the first one, but it arrives 73 ms before the WebAssembly file, so asking for it earlier would gain nothing.
 
 The services run on the same machine as Chrome, and its processor is faster than a phone's. Chrome adds the delay to each request but not to setting up the connection, so a real first visit takes longer. Without the early request and compression of the WebAssembly file, a first visit took 1.44 s. Compare results from the same machine only. Sizes count 300 bytes per file for headers. The list had one address. With 100, in a separate run with 99 more added at the start, the HTML takes 3 KB and the list shows after 0.18 s. Uncompressed it took 15 KB and 0.22 s, and the form of a next visit reacted after 0.26 s instead of 0.2 s, because it waits for the whole HTML. Put only the first part of a long list into the page.
 
@@ -332,12 +334,12 @@ The services run on the same machine as Chrome, and its processor is faster than
 
 | Visit | List shows after | Form reacts after | A letter shows after |
 |---|---|---|---|
-| First | 0.17 s (0.17 to 0.17) | 0.78 s (0.78 to 0.78) | 11 ms (2 to 17) |
-| First, 6 times slower | 0.21 s (0.21 to 0.22) | 0.86 s (0.85 to 0.87) | 12 ms (8 to 24) |
-| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (2 to 16) |
-| Next, 6 times slower | 0.22 s (0.19 to 0.23) | 0.35 s (0.34 to 0.38) | 12 ms (8 to 18) |
+| First | 0.17 s (0.16 to 0.17) | 0.74 s (0.73 to 0.74) | 12 ms (5 to 16) |
+| First, 6 times slower | 0.22 s (0.21 to 0.22) | 0.82 s (0.81 to 0.83) | 13 ms (10 to 21) |
+| Next | 0.17 s (0.17 to 0.17) | 0.19 s (0.19 to 0.19) | 11 ms (4 to 17) |
+| Next, 6 times slower | 0.23 s (0.22 to 0.23) | 0.38 s (0.36 to 0.38) | 13 ms (9 to 22) |
 
-On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
+On this connection, a first visit spends most of its time on the download, and the slower main thread adds 0.08 s. Two separate runs with 3 visits, still with gzip, went further. With 100 addresses in the page and 6 times slower, a letter took 14 ms (11 to 26). With one address and 20 times slower, the form reacted after 1.08 s on a first visit, and the slowest letter took 79 ms. [Up to 200 ms](https://web.dev/articles/inp) counts as good.
 
 "6 times slower" is relative to this machine and does not stand for a certain phone. Chrome slows down only the main thread. It compiles the WebAssembly file on other threads at full speed, so a real slow phone needs longer before the form reacts.
 
@@ -356,7 +358,7 @@ Almost all of it is blood-web and Blood's standard library. Sizes of smaller isl
 
 An island that only reacts to clicks and typing should use `dispatch_bare`. It ignores requests without an error, so the form cannot use it. Reading JSON into types adds 11 KB with gzip, and the save uses most of that code again. Everything else in the form is the last 5 KB. Without the text about saving and loading, the items of the list, the marks on a wrong field or the list that comes with the page, the file was less than 1 KB smaller with gzip each time, so they stay.
 
-Two more ways are not used. `wasm-opt -Oz` saves 2% after compression and would be one more tool to install. Brotli at level 11 saves 15%, but the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip. Another tool could compress the file during the build, but `veinlet.Asset` cannot send such a file yet.
+Brotli at level 11 makes the example's form 15% smaller than gzip, 63 KB. The image build uses the `brotli` command for it, because the encoder of Blood 0.0.30 stops at level 6, which saves nothing over gzip. `wasm-opt -Oz` is not used: it saves 2% after compression and would be one more tool to install.
 
 ### Under load
 

@@ -67,6 +67,7 @@ jobs:
           if [ "$path" = page.wasm ]; then path=$(curl -fsS http://localhost:8080/ | grep -o 'assets/page\.[0-9a-f]*\.wasm' | head -n 1); test -n "$path"; fi
           curl -fsS -o answer "http://localhost:8080/$path"
           if [ "${{ matrix.service }}" = page ]; then python3 -c 'import sys; sys.path.append("tools"); import verify; verify.check_size(len(open("answer", "rb").read()))'; fi
+          if [ "${{ matrix.service }}" = page ]; then curl -fsS -H 'Accept-Encoding: gzip, br' "http://localhost:8080/$path" | brotli -d | cmp - answer; fi
   static:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
