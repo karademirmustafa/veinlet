@@ -273,7 +273,7 @@ At 2,000 per second every `/` had its list. As fast as possible, 27% had it (24 
 
 The API and its database run on the same machine and take their share of it in the first row. oha and the services share the same 4 cores and no real network lies between them, so the numbers do not predict another setup. The file alone amounts to about 17 Gbit/s, more than many networks carry. Files of `examples/static` are not in the table, because any web server can deliver them and Veinlet has [none for them yet](https://github.com/karademirmustafa/veinlet/issues/41).
 
-On a small server, one core and 128 MB, a kept page is answered as often as above, the file about a third less often than in the same run without limits, and `/` a third as often. `load.py` takes the megabytes as its last argument and then runs the page service in a container (Linux with Docker). Everything else runs on the other three cores:
+On a small server, one core and 128 MB, a kept page is answered as often as above, the file about a third less often than without limits in a run with the same versions (33,600), and `/` a third as often. `load.py` takes the megabytes as its last argument and then runs the page service in a container (Linux with Docker). Everything else runs on the other three cores:
 
 | Answer | Requests per second | 99% answered within, at 2,000 per second |
 |---|---|---|
@@ -283,7 +283,7 @@ On a small server, one core and 128 MB, a kept page is answered as often as abov
 
 As fast as possible, 35% of `/` had the list, and all of them at 2,000 per second. The service used 7.4 MB after the start and 11.4 MB at most.
 
-More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB, and with 16 MB it did not survive. With 32 connections 16 MB was enough, and 8 MB slowed `/` down. Add the size of your kept pages, up to `max_pages` of them.
+More visitors at once need more memory. With `CONNECTIONS=1000`, 32 MB was the smallest of 8, 16 and 32 MB that worked: the service used 19.9 MB and answered 99% of `/` within 62 ms, and with 16 MB it did not survive. With 32 connections 16 MB was enough, and 8 MB slowed `/` down and often left out its list. Add the size of your kept pages, up to `max_pages` of them.
 
 ## Known gaps
 
