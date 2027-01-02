@@ -29,6 +29,10 @@ pub shareable service Pages {
     /// Renders a page whose route uses `http.BodyPlan.Worker`. Everyone gets the same copy. A status of
     /// 500 or more means failure, and the last good copy stays. May block.
     fn render(path: str) -> http.Response
+    /// The reply to a route of the application's own that uses `http.BodyPlan.Worker`, or `.None` at once
+    /// for a page that is kept. Nothing of it is kept, so it may use the whole request. May block, but
+    /// it shares the workers of first renders, so give every wait a time limit.
+    fn answer(_req: http.Request) -> Option<http.Response> { .None }
     /// The first part of a page that is streamed to each visitor, or `.None` for any other path. Asked
     /// before `http.App`, so it needs no route. Must not block, because every visitor waits for it.
     fn begin(_path: str) -> Option<Start> { .None }
@@ -151,6 +155,10 @@ priv layer Isr(pages: cache.Loading<Key, Kept, Kept>, known: std.sync.Shared<Kno
         let status: u16 = 200
         let cause = ""
         defer log_done("request", path, status, meta.start_ns, cause)
+        if Pages.answer(req) is .Some(own) {
+            status = own.status
+            return .Reply(move own)
+        }
         let page = key(secret, path)
         if req.method() == .Post {
             if !may_renew(renew_key, req.bearer()) {

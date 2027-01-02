@@ -12,7 +12,7 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/assets/{name}", ASSET)?
         b.add(.Get, "/healthz", HEALTH)?
-        b.add(.Post, "/", PLAIN_FORM)?
+        b.add_with_plan(.Post, "/", PLAIN_FORM, .Worker {})?
         b.add_with_plan(.Get, "/directory", DIRECTORY, .Worker {})?
         b.add_with_plan(.Get, "/directory/{city}", CITY, .Worker {})?
         b.add_with_plan(.Post, "/directory", RENEW_DIRECTORY, .Worker {})?
@@ -23,7 +23,6 @@ pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App need
         if http.unmatched_response(req) is .Some(r) { return r }
         match req.route_id {
             ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? other_version(store, req) ?? gone(),
-            PLAIN_FORM => not_saved(),
             _ => http.Response.text(200, "ok"),
         }
     }

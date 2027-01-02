@@ -55,12 +55,12 @@ To show a list at once, put it into the first HTML: `home.blood` streams it and 
 - A kept page gets only its path. Never put personal data, cookies or a query into it: every visitor sees the same copy.
 - Return a status of 500 or more when a kept page cannot be rendered. Anything lower replaces the last good copy.
 - Serve the WebAssembly file through `veinlet.Asset`. A fixed address lets a browser run an old file with new HTML.
-- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Load a visitor's own data from an island, and use a kept or a streamed page for data that everyone may see.
+- Do not fetch from a slow backend inside `handle`: it holds up the other pages. Use `answer` for that, as described below. Load a visitor's own data from an island, and use a kept or a streamed page for data that everyone may see.
 - `begin` must not wait for anything, and the status is sent with it. When the data is missing, `finish` returns a message and the end of the page.
 - Veinlet logs each request and each render through `std.Log`. Add why one failed with `std.Log.error`, without personal data.
 - To show a change at once, let the backend send a POST with the `renew_key` of `IsrConfig` as a bearer token to the page's path. It needs a `.Post` route with the `.Worker {}` plan. Without one, or without a key, a change shows after `fresh_ns`.
 - In a form, show each label, mark a refused field with `error` and `hint` and focus it with `c.focus`. Keep one `role: "status"` element on the page for progress and results. `page.blood` in the address example does all of it.
-- The `.Worker {}` plan always means a kept page. Such a route never reaches `handle`.
+- A route with the `.Worker {}` plan never reaches `handle`. It is a kept page, unless `answer` in the `veinlet.Pages` layer replies to it. `answer` may wait for a backend and use the whole request: [form.blood](https://github.com/karademirmustafa/veinlet/blob/main/examples/addresses/server/form.blood) saves a form that way. Check `web.http.check_csrf` first, and give each call a time limit.
 
 ## Finish
 

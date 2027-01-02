@@ -218,7 +218,7 @@ priv fn field_options(s: State, name: str) -> web.FieldOptions {
     web.FieldOptions { error: "yes", hint: problem_id() }
 }
 
-priv fn explain(why: address_contract.AddressError) -> str {
+pub fn explain(why: address_contract.AddressError) -> str {
     match why {
         .Missing { field } => "Enter a ${field}.",
         .TooLong { field, max } => "Use ${max} bytes or fewer for the ${field}.",
