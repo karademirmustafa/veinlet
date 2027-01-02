@@ -33,7 +33,7 @@ class Project:
     root: Path
     shared: str  # The folder of the package that all services use.
     services: dict  # Browsers see the one called `page`.
-    target: str = "target"  # The folder for what is built. Services get it as TARGET.
+    target: str = "target"  # The folder for what is built. Services get it as VEINLET_TARGET.
 
 
 # Text in named fields survives the reload. blood-web takes it over when the island starts, or hears the event.
@@ -199,7 +199,7 @@ def restart(project, name, running):
     if healthy(port):
         return f"{name}: port {port} is used by another program"
     running[name] = server = subprocess.Popen(
-        [project.root / project.target / name], cwd=project.root, env={**os.environ, "PORT": str(port), "TARGET": project.target})
+        [project.root / project.target / name], cwd=project.root, env={**os.environ, "PORT": str(port), "VEINLET_TARGET": project.target})
     deadline = time.monotonic() + 5
     while not healthy(port):
         if server.poll() is not None or time.monotonic() > deadline:
