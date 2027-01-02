@@ -1,4 +1,4 @@
-"""Check dev.py on a copy: a broken contract change, its fix in the page, an open page that follows, and a clean stop."""
+"""Check dev.py on a copy: a broken contract change, its fix in the page, an open page that follows and names a failed test, and a clean stop."""
 import json
 import os
 import shutil
@@ -49,6 +49,13 @@ def main(compiler):
                     raise SystemExit("The open page did not reload")
                 time.sleep(0.02)
 
+        def note():
+            deadline = time.monotonic() + 10
+            while not (text := chrome.run("document.getElementById('veinlet-dev')?.textContent")):
+                expect("note about the tests", time.monotonic() < deadline, True)
+                time.sleep(0.02)
+            return text
+
         dev = start()
         # A read from a hung Chrome would never end.
         signal.signal(signal.SIGALRM, lambda *_: sys.exit("The test took over 5 minutes"))
@@ -80,9 +87,12 @@ def main(compiler):
             directory = copy / "examples/addresses/server/directory.blood"
             directory.write_text(directory.read_text().replace('"Directory"', '"All addresses"') + '\n@timeout(ms: 500) test "added later" { assert "new" == "old" }\n')
             wait("waiting for a fix")
+            chrome.wait_for("All addresses")
+            expect("failed test on the page", "added later" in note(), True)
             edit(directory, '"new" ==', '"old" ==')
             wait("page: tested and running")
             chrome.wait_for("All addresses")
+            expect("no failed test on the page", chrome.run("!!document.getElementById('veinlet-dev')"), False)
             chrome.run("window.old = true")
             stop()
             dev = start()

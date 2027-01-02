@@ -1,8 +1,9 @@
-"""Run the page and the API, and after each save test, rebuild and restart only what changed.
+"""Run the page and the API, and after each save rebuild, restart and test only what changed.
 
-Browsers reach the page through a proxy, which reloads open pages after each update.
+Browsers reach the page through a proxy, which reloads open pages after each update and tells them when its tests fail.
 """
 import http.client
+import json
 import os
 import re
 import signal
@@ -41,10 +42,18 @@ for (const field of fields()) {
   field.value = kept.splice(i, 1)[0][1];
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
-new EventSource("/__dev/updates" + new URL(document.currentScript.src).search).onmessage = () => {
+const updates = new EventSource("/__dev/updates" + new URL(document.currentScript.src).search);
+updates.onmessage = () => {
   sessionStorage.setItem("veinlet-dev", JSON.stringify(fields().map((field) => [field.name, field.value])));
   location.reload();
 };
+// Outside of the body, which belongs to the page.
+updates.addEventListener("failed", (event) => {
+  const note = document.getElementById("veinlet-dev") || document.documentElement.appendChild(document.createElement("pre"));
+  note.id = "veinlet-dev";
+  note.style.cssText = "position:fixed;inset:auto 0 0;z-index:9999;max-height:40vh;overflow:auto;margin:0;padding:1em;background:#8b0000;color:#fff";
+  note.textContent = "The tests of this version failed.\\n" + JSON.parse(event.data);
+});
 """
 
 
@@ -52,16 +61,31 @@ class Updates:
     """The time of the last update, so that a page from before a restart of this program is old too, or 0 before the first."""
 
     def __init__(self):
-        self.last, self.changed = 0, threading.Condition()
+        self.last, self.failure, self.changed = 0, "", threading.Condition()
 
     def add(self):
         with self.changed:
-            self.last = time.time_ns()
+            self.last, self.failure = time.time_ns(), ""
+            self.changed.notify_all()
+
+    def fail(self, output):
+        """The tests of the last update failed."""
+        with self.changed:
+            self.failure = output
             self.changed.notify_all()
 
     def wait_after(self, seen):
+        """Yields the failure of the version `seen`, if there is one, and returns when there is a newer version."""
+        def newer():
+            return self.last and str(self.last) != seen
+
         with self.changed:
-            self.changed.wait_for(lambda: self.last and str(self.last) != seen)
+            self.changed.wait_for(lambda: newer() or self.failure)
+            failure = "" if newer() else self.failure
+        if failure:
+            yield failure
+            with self.changed:
+                self.changed.wait_for(newer)
 
 
 class Proxy(BaseHTTPRequestHandler):
@@ -80,7 +104,8 @@ class Proxy(BaseHTTPRequestHandler):
             self.wfile.write(RELOAD)
         elif path == "/__dev/updates":
             self.start(200, [("Content-Type", "text/event-stream")])
-            self.server.updates.wait_after(version)
+            for failure in self.server.updates.wait_after(version):
+                self.wfile.write(f"event: failed\ndata: {json.dumps(failure)}\n\n".encode())
             self.wfile.write(b"data: updated\n\n")
         else:
             self.forward()
@@ -181,25 +206,28 @@ def tests(packages):
     return found
 
 
-def update(compiler, services, running):
-    """Return an error, or None when every service runs its new version."""
+def update(compiler, services, running, shown):
+    """Calls `shown` when every service runs its new version. Returns an error, or None when its tests passed too."""
     files = {name: args for s in services for name, args in FILES[s].items()}
-    # Files stay in target/next until every job passes, so a failed job leaves the last good ones in place.
-    jobs = {"test": ["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])],
-            **{name: ["build", *args, "-o", f"target/next/{name}"] for name, args in files.items()}}
 
-    def run(job):
+    def run(name, args):
         # Builds that share a store wait for each other.
-        name, args = job
         return subprocess.run([compiler, "--db", f"target/store/{name}", *args],
                               cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-    for result in ThreadPoolExecutor().map(run, jobs.items()):
-        if result.returncode:
-            return result.stdout
-    for name in files:
-        os.replace(ROOT / "target/next" / name, ROOT / "target" / name)
-    return "\n".join(filter(None, [restart(name, running) for name in services])) or None
+    with ThreadPoolExecutor() as pool:
+        tested = pool.submit(run, "test", ["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])])
+        # Files stay in target/next until every build passes, so a failed one leaves the last good ones in place.
+        for result in pool.map(lambda name: run(name, ["build", *files[name], "-o", f"target/next/{name}"]), files):
+            if result.returncode:
+                return result.stdout
+        for name in files:
+            os.replace(ROOT / "target/next" / name, ROOT / "target" / name)
+        if errors := list(filter(None, [restart(name, running) for name in services])):
+            return "\n".join(errors)
+        shown()
+        result = tested.result()
+        return result.stdout if result.returncode else None
 
 
 def main(compiler):
@@ -218,13 +246,20 @@ def main(compiler):
         while True:
             if changed and pending:
                 began, names = time.monotonic(), " and ".join(sorted(pending))
-                if error := update(compiler, sorted(pending), running):
+                version = proxy.updates.last
+
+                def shown():
+                    proxy.updates.add()
+                    print(f"{names}: running after {time.monotonic() - began:.1f} s, still testing", flush=True)
+
+                if error := update(compiler, sorted(pending), running, shown):
+                    if proxy.updates.last != version:
+                        proxy.updates.fail(error)
                     print(f"{error}\n{names}: waiting for a fix", flush=True)
                 else:
                     pending.clear()
-                    proxy.updates.add()
                     print(f"{names}: tested and running after {time.monotonic() - began:.1f} s", flush=True)
-            time.sleep(0.2)
+            time.sleep(0.05)
             now = snapshot()
             changed = {p for p in now.keys() | seen.keys() if now.get(p) != seen.get(p)}
             pending |= affected(changed)

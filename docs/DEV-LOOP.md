@@ -4,15 +4,15 @@ How long does it take from saving a file until the open page shows the change an
 
 Result on 2027-01-02 on a 4-core Linux x86_64 container with Chrome 159, median of 10 saves and their range, from the slower of two series each:
 
-| | Ready after | Checked by then | Typed text stays |
+| | Ready after | Checked | Typed text stays |
 |---|---|---|---|
 | Vite 8.4.6 with React | 0.03 s (0.03 to 0.04) | Syntax only | Yes |
 | Next.js 16.5.3 | 0.02 s (0.02 to 0.03) | Syntax only | Yes |
-| Veinlet, Blood 0.0.30 | 1.53 s (1.43 to 1.71) | Types, and the tests of the contract, the page and the `veinlet` package | Yes |
+| Veinlet, Blood 0.0.30 | 1.32 s (1.26 to 1.68) | Types by then. The tests of the contract, the page and the `veinlet` package end about 0.2 s after the build. | Yes |
 
-Vite and Next.js are about 50 to 80 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.4 s in the Vite project (`npx tsc --noEmit -p tsconfig.app.json`, TypeScript 7.1) and 1.4 s in the Next.js project (`npx tsc --noEmit`, TypeScript 5.9), when someone or something runs it. The first time takes 0.5 s longer.
+Vite and Next.js are about 45 to 65 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.4 s in the Vite project (`npx tsc --noEmit -p tsconfig.app.json`, TypeScript 7.1) and 1.4 s in the Next.js project (`npx tsc --noEmit`, TypeScript 5.9), when someone or something runs it. The first time takes 0.5 s longer.
 
-`dev.py` shows a page only after it has passed its tests. That suits an agent, which needs to know whether the change works more than it needs to see it. For trying out colors and distances by eye, it is slow.
+`dev.py` shows a page as soon as it is built, and says on the page when a test fails afterwards. An agent waits for the line `tested and running` instead. Waiting for the tests first, and looking for changes five times per second instead of twenty, took 1.78 s (1.62 to 1.92) in the same hour. For trying out colors and distances by eye, it is still slow. Most of the time goes to the build of the page service, about 0.9 s, and to its start, about 0.26 s, in which it compresses the large WebAssembly file of a development build.
 
 ## Repeat it
 
