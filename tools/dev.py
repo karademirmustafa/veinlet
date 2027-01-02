@@ -4,6 +4,7 @@ Browsers reach the page through a proxy, which reloads open pages after each upd
 """
 import http.client
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -129,7 +130,7 @@ class Proxy(BaseHTTPRequestHandler):
 
 def snapshot():
     seen = {}
-    for path in [*ROOT.glob("veinlet/[!.]*.blood"), *ROOT.glob("examples/addresses/*/[!.]*.blood")]:
+    for path in [*ROOT.glob("veinlet/**/[!.]*.blood"), *ROOT.glob("examples/addresses/**/[!.]*.blood")]:
         try:
             seen[path] = path.stat().st_mtime_ns
         except FileNotFoundError:  # An editor is replacing it.
@@ -138,8 +139,8 @@ def snapshot():
 
 
 def affected(paths):
-    changed = {p.parent.relative_to(ROOT).as_posix() for p in paths}
-    return {name for name, packages in PACKAGES.items() if changed & {CONTRACT, *packages}}
+    changed = {parent for path in paths for parent in path.parents}
+    return {name for name, packages in PACKAGES.items() if changed & {ROOT / p for p in (CONTRACT, *packages)}}
 
 
 def healthy(name):
@@ -164,11 +165,27 @@ def restart(name, running):
         time.sleep(0.01)
 
 
+def tests(packages):
+    """The tests in these packages by name. Given a package, the compiler spends seconds on looking for more tests."""
+    found, namespace = [], ""
+    for path in sorted(path for package in packages for path in (ROOT / package).rglob("[!.]*.blood")):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:  # An editor is replacing it, which is the next change.
+            continue
+        for kind, name in re.findall(r'^[ \t]*(?:@.*[ \t])?(namespace [\w.]+|test "((?:[^"\\]|\\.)*)")', text, re.M):
+            if kind.startswith("test"):
+                found.append(f"{namespace}.{name}")
+            else:
+                namespace = kind.split()[1]
+    return found
+
+
 def update(compiler, services, running):
     """Return an error, or None when every service runs its new version."""
     files = {name: args for s in services for name, args in FILES[s].items()}
     # Files stay in target/next until every job passes, so a failed job leaves the last good ones in place.
-    jobs = [["test", CONTRACT, *(package for s in services for package in PACKAGES[s])],
+    jobs = [["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])],
             *(["build", *args, "-o", f"target/next/{name}"] for name, args in files.items())]
 
     def run(job):
