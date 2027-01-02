@@ -9,6 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from dev import update
 from test_browser import FILL, SUBMIT, Chrome, find_chrome
 from verify import ROOT, expect, request
 
@@ -21,6 +22,7 @@ def edit(path, old, new):
 
 def main(compiler):
     binary = find_chrome()
+    expect("tests that fail without a word", update("/usr/bin/false", [], {}, lambda: None), "The compiler ended with 1.")
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(shutil.copytree(ROOT, Path(tmp, "web"), ignore=shutil.ignore_patterns("target", "*.db*", ".git", ".blood-toolchain")))
         chrome, profile = None, tempfile.mkdtemp()
@@ -89,8 +91,13 @@ def main(compiler):
             wait("waiting for a fix")
             chrome.wait_for("All addresses")
             expect("failed test on the page", "added later" in note(), True)
-            edit(directory, '"new" ==', '"old" ==')
+            edit(directory, "namespace address_server", "namespace address_server\n)")
+            wait("waiting for a fix")
+            expect("failed test after a failed build", "added later" in note(), True)
+            chrome.run("window.old = true")
+            directory.write_text(directory.read_text().replace("namespace address_server\n)", "namespace address_server").replace('"new" ==', '"old" =='))
             wait("page: tested and running")
+            reloaded()
             chrome.wait_for("All addresses")
             expect("no failed test on the page", chrome.run("!!document.getElementById('veinlet-dev')"), False)
             chrome.run("window.old = true")

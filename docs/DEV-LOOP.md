@@ -8,7 +8,7 @@ Result on 2027-01-02 on a 4-core Linux x86_64 container with Chrome 159, median 
 |---|---|---|---|
 | Vite 8.4.6 with React | 0.03 s (0.03 to 0.04) | Syntax only | Yes |
 | Next.js 16.5.3 | 0.02 s (0.02 to 0.03) | Syntax only | Yes |
-| Veinlet, Blood 0.0.30 | 1.32 s (1.26 to 1.68) | Types by then. The tests of the contract, the page and the `veinlet` package end about 0.2 s after the build. | Yes |
+| Veinlet, Blood 0.0.30 | 1.32 s (1.26 to 1.68) | Types by then. The tests of the contract, the page and the `veinlet` package end about 0.2 s later. | Yes |
 
 Vite and Next.js are about 45 to 65 times faster, and it feels immediate. They send the changed module to the browser and replace it there, without checking types or running tests. Checking the types alone takes another 0.4 s in the Vite project (`npx tsc --noEmit -p tsconfig.app.json`, TypeScript 7.1) and 1.4 s in the Next.js project (`npx tsc --noEmit`, TypeScript 5.9), when someone or something runs it. The first time takes 0.5 s longer.
 

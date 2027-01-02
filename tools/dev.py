@@ -51,6 +51,7 @@ updates.onmessage = () => {
 updates.addEventListener("failed", (event) => {
   const note = document.getElementById("veinlet-dev") || document.documentElement.appendChild(document.createElement("pre"));
   note.id = "veinlet-dev";
+  note.role = "alert";
   note.style.cssText = "position:fixed;inset:auto 0 0;z-index:9999;max-height:40vh;overflow:auto;margin:0;padding:1em;background:#8b0000;color:#fff";
   note.textContent = "The tests of this version failed.\\n" + JSON.parse(event.data);
 });
@@ -211,23 +212,24 @@ def update(compiler, services, running, shown):
     files = {name: args for s in services for name, args in FILES[s].items()}
 
     def run(name, args):
+        """Returns what went wrong, or None."""
         # Builds that share a store wait for each other.
-        return subprocess.run([compiler, "--db", f"target/store/{name}", *args],
-                              cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run([compiler, "--db", f"target/store/{name}", *args],
+                                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return (result.stdout or f"The compiler ended with {result.returncode}.") if result.returncode else None
 
     with ThreadPoolExecutor() as pool:
         tested = pool.submit(run, "test", ["test", *tests([CONTRACT, *(package for s in services for package in PACKAGES[s])])])
-        # Files stay in target/next until every build passes, so a failed one leaves the last good ones in place.
-        for result in pool.map(lambda name: run(name, ["build", *files[name], "-o", f"target/next/{name}"]), files):
-            if result.returncode:
-                return result.stdout
+        # Files stay in target/next until every build passes, so a failed one leaves the last ones that were built in place.
+        for error in pool.map(lambda name: run(name, ["build", *files[name], "-o", f"target/next/{name}"]), files):
+            if error:
+                return error
         for name in files:
             os.replace(ROOT / "target/next" / name, ROOT / "target" / name)
         if errors := list(filter(None, [restart(name, running) for name in services])):
             return "\n".join(errors)
         shown()
-        result = tested.result()
-        return result.stdout if result.returncode else None
+        return tested.result()
 
 
 def main(compiler):
