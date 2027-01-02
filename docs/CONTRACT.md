@@ -1,6 +1,6 @@
 # The contract in HTTP and JSON
 
-`examples/addresses/contract` describes the address API in Blood. This page is for a backend in another language. `tools/test_backends.py` sends the same requests to a Blood API and to the Python one, for every line on this page that does not say otherwise.
+`examples/addresses/contract` describes the address API in Blood. This page is for a backend in another language. `tools/test_backends.py` sends the same requests to a Blood API and to the Python one, for every line about the API that does not say otherwise.
 
 | Request | Reply |
 |---|---|
