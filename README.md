@@ -143,7 +143,7 @@ It costs too little to measure: with a password, `/directory` was answered 48,60
 4. Decide by the first bytes what the file is, as `picture_type` in the contract does. Its name and type are what the visitor says. Never use the name as a path.
 5. Check all of it again in the API, which anyone can call, and send a stored file with `X-Content-Type-Options: nosniff`.
 
-The whole request is in memory until it is answered. When 50 visitors sent 2 MB at once, the page service used 137 MB at most and the API 55 MB, and all were saved within 1.3 s (`python3 tools/measure_upload.py .blood-toolchain/blood`, Linux container with 4 cores). Uploads share the workers of first visits: 4 at a time, at most 64 wait, and others get a 503. Visitors who send slowly hold their part in memory too, so put a limit on connections in front of the service when strangers may send files. For large files, such as videos, let the browser send them to your storage directly.
+The whole request is in memory until it is answered. When 50 visitors sent 2 MB at once, the page service used 137 MB at most and the API 55 MB, and all were saved within 1.3 s (`python3 tools/measure_upload.py .blood-toolchain/blood`, Linux container with 4 cores). Uploads share the workers of first visits: 4 at a time, at most 64 wait, and others get a 503. A file of up to 10 MB is read to say that it is too large. Visitors who send slowly hold their part in memory too, so put a limit on connections in front of the service when strangers may send files. For large files, such as videos, let the browser send them to your storage directly.
 
 A picture is stored as it came, with everything the camera wrote into it, such as the place. Remove that in the API if others will see it.
 

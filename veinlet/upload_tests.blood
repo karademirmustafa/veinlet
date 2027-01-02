@@ -37,6 +37,7 @@ test "a form that is cut off or broken is refused as a whole" {
         form.replace("form-data", "attachment"),
         form.replace("Content-Disposition", "Content-Location"),
         form.replace("\"\r\n\r\n", "\"\r\nContent-Disposition: form-data; name=\"b\"\r\n\r\n"),
+        form.replace("name=\"a\"", "name=\"a\"${"; b=c".repeat(MAX_VALUES)}"),
         form.replace("name=\"a\"", "name=\"${"a".repeat(MAX_PART_HEAD)}\""),
     ] { assert sent(broken).0 == 400 }
     for kind in ["", "Content-Type: multipart/form-data\r\n", "Content-Type: multipart/form-data; boundary=\r\n", "Content-Type: text/plain; boundary=XX\r\n", "Content-Type: multipart/form-data; boundary=${"X".repeat(71)}\r\n"] {

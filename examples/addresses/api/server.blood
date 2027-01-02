@@ -71,8 +71,15 @@ priv fn add(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
     http.Response.json(201, address_contract.Address { id, street: a.street.clone(), city: a.city.clone() })
 }
 
+/// The router gives the part of the address as it was sent.
+priv fn city_in(req: http.Request) -> str {
+    let city = ""
+    std.enc.push_percent_decode_lossy(mut city, req.param(0) ?? "")
+    city
+}
+
 priv fn send_picture(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
-    let bytes = (picture(req.param(0) ?? "") catch { _ => return http.Response.status_problem(500) }) ?? return http.Response.status_problem(404)
+    let bytes = (picture(city_in(req)) catch { _ => return http.Response.status_problem(500) }) ?? return http.Response.status_problem(404)
     let kind = address_contract.picture_type(bytes[..]) ?? return http.Response.status_problem(500)
     // A new picture has the same address, so the browser asks each time.
     http.Response.bytes(200, bytes).with_content_type(kind).with_header("X-Content-Type-Options", "nosniff").with_header("Cache-Control", "no-cache")
@@ -80,7 +87,7 @@ priv fn send_picture(req: http.Request) -> http.Response needs { std.Log, sql.Db
 
 priv fn save_picture(req: http.Request) -> http.Response needs { std.Log, sql.Db } {
     if address_contract.picture_type(req.body_bytes()) is .None { return http.Response.status_problem(415) }
-    let known = set_picture(req.param(0) ?? "", req.body_bytes().to_vec()) catch { _ => return http.Response.status_problem(500) }
+    let known = set_picture(city_in(req), req.body_bytes().to_vec()) catch { _ => return http.Response.status_problem(500) }
     if known { http.Response.status(204) } else { http.Response.status_problem(404) }
 }
 

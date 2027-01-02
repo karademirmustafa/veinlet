@@ -4,6 +4,7 @@ namespace veinlet
 /// Far more than a form has. Without a limit, a small request could ask for millions.
 priv const MAX_PARTS: u64 = 100
 priv const MAX_PART_HEAD: u64 = 8_192
+priv const MAX_VALUES: u64 = 16
 
 /// One field of the form.
 pub struct Part {
@@ -26,7 +27,7 @@ pub fn Part.bytes(p: Part, req: http.Request) -> [u8] from { req } {
 }
 
 /// Every field in the order of the form. The whole request is in memory by then, so give its route a limit:
-/// `.Worker { max_bytes: .Some(4_194_304) }`.
+/// `http.RoutePolicy { body_plan: .Worker {}, max_body: .Some(4_194_304) }`. `max_bytes` of the plan cannot go beyond Blood's 1 MB.
 pub fn parts(req: http.Request) -> Vec<Part> fails { NotAForm } {
     let body = req.body_bytes()
     let line = std.bytes.of_str("--${boundary(req.header("Content-Type") ?? "")?}")
@@ -50,7 +51,7 @@ pub fn parts(req: http.Request) -> Vec<Part> fails { NotAForm } {
 }
 
 priv fn boundary(content_type: str) -> str fails { NotAForm } {
-    let (kind, values) = header_values(content_type)
+    let (kind, values) = header_values(content_type)?
     let b = named(values, "boundary") ?? fail NotAForm {}
     if kind != "multipart/form-data" || b.is_empty() || b.len() > 70 { fail NotAForm {} }
     b
@@ -63,7 +64,7 @@ priv fn part_of(head: str) -> Part fails { NotAForm } {
         let field = std.text.split_once(line, ":") ?? continue
         match field.before.lower() {
             "content-disposition" => {
-                let (kind, values) = header_values(field.after)
+                let (kind, values) = header_values(field.after)?
                 if kind != "form-data" || named_once { fail NotAForm {} }
                 named_once = true
                 part.name = plain(named(values, "name") ?? fail NotAForm {})
@@ -81,11 +82,12 @@ priv fn part_of(head: str) -> Part fails { NotAForm } {
 priv fn plain(name: str) -> str { name.replace("%22", "\"").replace("%0D", "\r").replace("%0A", "\n") }
 
 /// `form-data; name="a; b"` as its first word and its values.
-priv fn header_values(header: str) -> (str, Vec<(str, str)>) {
+priv fn header_values(header: str) -> (str, Vec<(str, str)>) fails { NotAForm } {
     let values: Vec<(str, str)> = []
     let first = std.text.split_once(header, ";") ?? return (header.trim().lower(), values)
     let rest = first.after.clone()
     while (try std.text.split_once(rest, "=")) is .Ok(pair) {
+        if values.len() == MAX_VALUES { fail NotAForm {} }
         let name = pair.before.trim().lower()
         let (value, more) = if (try std.text.strip_prefix(pair.after, "\"")) is .Ok(quoted) {
             let parts = std.text.split_once(quoted, "\"") ?? break

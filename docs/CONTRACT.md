@@ -18,7 +18,7 @@ Only the Blood API stores pictures, and no other backend has to. Without these t
 | Request | Reply |
 |---|---|
 | `PUT /v1/pictures/Ankara` with a JPEG, PNG or WebP file of up to 2 MB as the body | 204. 404 for a city without an address, 413 for a larger file, 415 for any other file |
-| `GET /v1/pictures/Ankara` | 200 and the file, or 404 |
+| `GET /v1/pictures/Ankara` | 200 and the file, or 404. The page asks with `HEAD` whether there is one. |
 
 Every reply to the page's origin carries `Access-Control-Allow-Origin` with that origin. `OPTIONS` also allows the method `POST` and the header `Content-Type`.
 
