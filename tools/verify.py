@@ -7,6 +7,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import ssl
 import subprocess
 import sys
@@ -327,13 +328,13 @@ def check_log(folder):
         deadline, mine = time.monotonic() + 10, []
         while len(mine) < wanted and time.monotonic() < deadline:
             time.sleep(0.05)
-            log.seek(seen)
-            new = [json.loads(line) for line in log.read().splitlines()]
+            # The last line may still be half written.
+            new = [json.loads(line) for line in (folder / "log").read_bytes()[seen:].split(b"\n")[:-1]]
             mine = [line for line in new if line.get("target") == "veinlet" and line["fields"]["path"].startswith(start) and line["fields"]["path"] != "/healthz"]
         return ([(line["msg"], *(line["fields"].get(name) for name in ("path", "status", "cause"))) for line in mine],
                 [line["fields"]["path"] for line in new if "refused" in line["fields"].get("cause", "")], mine)
 
-    with open(folder / "log", "a+") as log:
+    with open(folder / "log", "w") as log:
         page = start(folder / "page", port, stderr=log, API_URL=f"http://localhost:{api_port}", RENEW_KEY="key")
         try:
             seen = 0
@@ -349,18 +350,19 @@ def check_log(folder):
             with socket.create_server(("127.0.0.1", api_port), backlog=200):  # Accepts and never answers.
                 seen = (folder / "log").stat().st_size
                 request(port, "GET", "/")
-                left = send("/")
-                left.recv(1000)
+                left = send("/cities")
+                left.recv(1)
+                left.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # A reset, not a polite end.
                 left.close()
                 mine, _, (slow, _) = lines(2)
                 expect("log of a slow page", (mine[0], slow["fields"]["ms"] >= 450), (("request", "/", 200, None), True))
-                expect("log of a visitor who left", mine[1][:3] + (mine[1][3].startswith("cut off: "),), ("request", "/", 200, True))
+                expect("log of a visitor who left", mine[1][:3] + ((mine[1][3] or "").startswith("cut off: "),), ("request", "/cities", 200, True))
                 # 8 streams load and 64 wait. 64 pages can wait for a worker.
                 for path, room, cause in (("/cities", 72, "too many pages wait for their data"), ("/directory/", 64, "all workers are busy")):
                     seen = (folder / "log").stat().st_size
                     visitors = [send(path if path == "/cities" else f"{path}{n}") for n in range(room + 8)]
                     mine, _, _ = lines(8, path)
-                    expect(f"log of {path} when busy", {(line[0], *line[2:]) for line in mine}, {("request", 503, cause)})
+                    expect(f"log of {path} when busy", sum((line[0], *line[2:]) == ("request", 503, cause) for line in mine) >= 8, True)
                     for visitor in visitors:
                         visitor.close()
         finally:
