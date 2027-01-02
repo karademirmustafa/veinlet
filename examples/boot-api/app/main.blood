@@ -24,17 +24,23 @@ service Api {
     fn add(input: address_contract.NewAddress) -> address_contract.Address fails { http.Answered, boot.data.Database }
 }
 
-layer Api.Live: Api needs { sql.Db } {
+layer Api.Live: Api needs { std.sys.Stdio, sql.Db } {
     fn list() -> Vec<address_contract.Address> fails { boot.data.Database } {
-        boot.data.stored(try sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>())?.map(address)
+        boot.data.stored(logged(try sql"SELECT id, street, city FROM addresses ORDER BY id".query_as<Row>()))?.map(address)
     }
 
     fn add(input: address_contract.NewAddress) -> address_contract.Address fails { http.Answered, boot.data.Database } {
         if address_contract.check(input) is .Some(why) { fail refused(422, why) }
         let added = try sql"INSERT INTO addresses(street, city) VALUES(${input.street}, ${input.city}) RETURNING id, street, city".returning_one<Row>()
         if added is .Err(.UniqueViolation) { fail refused(409, .Duplicate) }
-        address(boot.data.stored(move added)?)
+        address(boot.data.stored(logged(move added))?)
     }
+}
+
+/// `boot.data.stored` keeps the cause out of the reply, but does not log it either.
+fn logged<T>(move result: Result<T, sql.Error>) -> Result<T, sql.Error> needs { std.sys.Stdio } {
+    if result is .Err(e) { std.sys.Stdio.eprintln("addresses: ${e}") }
+    result
 }
 
 /// An error type of its own would lose its reason: the server sends only the status of those.

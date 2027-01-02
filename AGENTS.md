@@ -15,7 +15,7 @@ python3 tools/verify.py .blood-toolchain/blood        # tests, builds and real r
 python3 tools/test_dev.py .blood-toolchain/blood      # after a change to tools/dev.py, needs Chrome
 python3 tools/test_skill.py .blood-toolchain/blood    # after a change to skills/ or veinlet
 python3 tools/test_browser.py .blood-toolchain/blood  # after a change to the page, needs Chrome
-python3 tools/test_boot.py .blood-toolchain/blood     # after a change to examples/boot-api or the API's contract
+python3 tools/test_boot.py .blood-toolchain/blood     # after a change to examples/boot-api or the pages: its contract is the older, pinned one
 python3 tools/measure.py .blood-toolchain/blood       # after a change to what the browser downloads
 python3 tools/load.py .blood-toolchain/blood oha      # after a change to how the page service answers, needs oha
 python3 tools/check.py --self-test                    # after a change to agent files

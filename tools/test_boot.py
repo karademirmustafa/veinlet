@@ -18,6 +18,15 @@ def main(compiler):
         page_port, api_port = free_port(), free_port()
         origin = f"http://localhost:{page_port}"
         database = {"DATABASE_PATH": f"{tmp}/addresses.db"}
+        with open(f"{tmp}/log", "w+") as log:
+            api = start(f"{tmp}/api", api_port, stderr=log, **database)
+            try:
+                expect("database without tables", request(api_port, "GET", "/v1/addresses")[0], 500)
+                stop(api)
+            finally:
+                api.kill()
+            log.seek(0)
+            expect("cause in the log", log.read(), "addresses: Error.Usage\n")
         subprocess.run([f"{tmp}/api", "migrate"], env={**os.environ, **database}, check=True, timeout=10)
         api = start(f"{tmp}/api", api_port, WEB_ORIGIN=f"{origin}/", **database)
         try:

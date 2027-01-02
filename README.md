@@ -78,7 +78,7 @@ The browser sends new addresses to the API directly. The first list comes with t
 
 ### With a Blood Boot backend
 
-`examples/boot-api` answers the same contract with [Blood Boot](https://github.com/karademirmustafa/blood-boot)'s modules. It is a workspace of its own that fetches both the modules and the contract with Git, as another repository would. Its `package.lock` pins them, so the page is also tested against a backend that still has an older contract. Move it with `blood pkg update`. The page needs no change:
+`examples/boot-api` answers the same contract with [Blood Boot](https://github.com/karademirmustafa/blood-boot)'s modules. It is a workspace of its own that fetches both the modules and the contract with Git, as another repository would, so the first build needs access to GitHub. Its `package.lock` pins them, so after the next change to the contract, the new page is tested against a backend that still has the old one. Move it with `blood pkg update`. The page needs no change:
 
 ```sh
 mkdir -p target
@@ -87,11 +87,12 @@ target/boot-api migrate
 target/boot-api      # port 8081, in place of the example API
 ```
 
-It takes the [variables](#deploy-it) of the example API, and `HOST=0.0.0.0` to accept other machines. Without `DATABASE_PATH` it uses a file of its own, `boot-api.db`. Three things had to be written in the service, because `@derive(http.Api)` and Blood Boot do not do them yet:
+It takes the [variables](#deploy-it) of the example API, and `HOST=0.0.0.0` to accept other machines. Without `DATABASE_PATH` it uses a file of its own, `boot-api.db`. Four things had to be written in the service, because `@derive(http.Api)` and Blood Boot do not do them yet:
 
 - Allow the page's origin to call the API.
 - Refuse a body that is not declared as JSON, so that an old browser cannot send one from another website without asking.
 - Send the contract's error with its details, through `http.Answered`. The page would otherwise only say that the address did not save.
+- Log why the database failed.
 
 ## Run it
 
@@ -158,7 +159,7 @@ Paths are relative to `examples/addresses`.
 | To change | Edit | The compiler or a test then points at |
 |---|---|---|
 | A rule or an error | `contract/contract.blood` | Every `match` that misses the new error |
-| The path | `contract/contract.blood` | The tests that spell out the address |
+| The path | `contract/contract.blood`, and `app/main.blood` in `examples/boot-api` | The tests that spell out the address |
 | A field | `contract/contract.blood` | The API and the page code that builds it |
 | What is stored | `api/store.blood` | `api/server.blood` |
 | The form or the list | `page/page.blood` | The tests in the same file |
