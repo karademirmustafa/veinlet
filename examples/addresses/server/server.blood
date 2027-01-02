@@ -7,7 +7,7 @@ priv const CITY: u32 = 4
 priv const RENEW_DIRECTORY: u32 = 5
 priv const RENEW_CITY: u32 = 6
 
-pub layer Site(wasm: veinlet.Asset): http.App {
+pub layer Site(wasm: veinlet.Asset, store: Option<veinlet.Store>): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/assets/{name}", ASSET)?
         b.add(.Get, "/healthz", HEALTH)?
@@ -20,10 +20,14 @@ pub layer Site(wasm: veinlet.Asset): http.App {
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(r) { return r }
         match req.route_id {
-            ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? gone(),
+            ASSET => wasm.answer(req, web.http.accepts_gzip(req)) ?? web.http.serve_runtime_prefix(req) ?? other_version(store, req) ?? gone(),
             _ => http.Response.text(200, "ok"),
         }
     }
+}
+
+priv fn other_version(store: Option<veinlet.Store>, req: http.Request) -> Option<http.Response> needs { std.sys.Fs } {
+    store?.answer(req.param(0)?, req)
 }
 
 /// During an update, another copy of this service may have the file, so nobody may keep this answer.
@@ -43,6 +47,16 @@ priv fn own_authorities() -> Option<std.bytes.Bytes> needs { std.sys.Env, std.sy
     .Some(std.bytes.Bytes.from_vec(std.sys.Fs.read(file)?))
 }
 
+/// The folder of `ASSET_STORE` with this version's files in it.
+priv fn open_store(wasm: veinlet.Asset) -> Option<veinlet.Store> needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let folder = std.os.env("ASSET_STORE") ?? ""
+    if folder.is_empty() { return .None }
+    let store = veinlet.Store.open(folder)?
+    store.add(wasm)?
+    for script in web.runtime.all() { store.add_named(script.hashed_name, std.bytes.of_str(script.hashed_body))? }
+    .Some(store)
+}
+
 /// An origin has no path, and "http://host/" would never equal one.
 priv fn without_slash(url: str) -> str { std.text.strip_suffix(url, "/") ?? url.clone() }
 
@@ -53,11 +67,12 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, http.RouteCo
         let api_internal_url = without_slash(std.os.env("API_INTERNAL_URL") ?? api_url)
         let fresh_s = std.num.parse_u64(std.os.env("DIRECTORY_FRESH_SECONDS") ?? "60")?
         let wasm = veinlet.Asset.read("target/page.wasm", "page.wasm", "application/wasm")?
+        let store = open_store(wasm)?
         // The API's address comes from this service's own settings, never from a visitor.
         let client = http.ClientFetchConfig { allow_http: true, allow_private_ips: true }
         provide { Authorities(own_authorities()?), http.ClientFetch(client) } {
             let links = Links { api_url, api_internal_url, wasm_url: wasm.url.clone() }
-            provide { Site(wasm), AddressPages(links) } {
+            provide { Site(wasm, store), AddressPages(links) } {
                 let isr = veinlet.IsrConfig { fresh_ns: fresh_s * 1_000_000_000, retry_ns: 3_000_000_000, streams: 8, renew_key: std.os.env("RENEW_KEY") ?? "" }
                 veinlet.serve(veinlet.server_config(8080)?, isr)?
             }

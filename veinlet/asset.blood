@@ -2,6 +2,8 @@
 /// with, and browsers can keep the file for good.
 namespace veinlet
 
+priv const KEEP: str = "public, max-age=31536000, immutable"
+
 pub struct Asset {
     pub url: str
     priv content_type: str
@@ -31,8 +33,38 @@ pub fn Asset.answer(a: Asset, req: http.Request, gzip: bool) -> Option<http.Resp
     let small = gzip && a.gzip.len() < a.bytes.len()
     let reply = http.Response.bytes(200, if small { a.gzip.clone() } else { a.bytes.clone() })
         .with_content_type(a.content_type)
-        .with_header("Cache-Control", "public, max-age=31536000, immutable")
+        .with_header("Cache-Control", KEEP)
         .with_header("X-Content-Type-Options", "nosniff")
         .with_header("Vary", "Accept-Encoding")
     .Some(if small { reply.with_header("Content-Encoding", "gzip") } else { reply })
+}
+
+/// A folder that all running versions of a service share, so that each can send the files of the others.
+pub struct Store { priv folder: str }
+
+/// Creates the folder if needed.
+pub fn Store.open(folder: str) -> Store needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    // `http.serve_file` refuses links, also in the path of the folder.
+    Store { folder: std.sys.Fs.resolve(folder)? }
+}
+
+/// Call it before the service answers, so that the copies of the other versions have the file in time.
+pub fn Store.add(s: Store, a: Asset) needs { std.sys.Fs } fails { std.sys.IoError } {
+    s.add_named(std.text.strip_prefix(a.url, "/assets/") ?? "", a.bytes)?
+}
+
+/// For a file whose name already contains a hash, such as blood-web's own scripts.
+pub fn Store.add_named(s: Store, name: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${s.folder}/${name}"
+    // A restart then works with a full or read-only disk.
+    if (try std.sys.Fs.read(path)) is .Ok(known) { if known[..] == bytes { return } }
+    std.sys.Fs.write_atomic(path, bytes)?
+}
+
+/// `.None` when no version has added the file. Reads it from the disk for every request.
+pub fn Store.answer(s: Store, name: str, req: http.Request) -> Option<http.Response> needs { std.sys.Fs } {
+    let options = http.FileOptions { index: .None, cache_control: .Some(KEEP) }
+    let reply = http.serve_file(std.path.OsPath.from_str(s.folder), "/${name}", req, options)
+    if reply.status >= 400 { .None } else { .Some(reply) }
 }
