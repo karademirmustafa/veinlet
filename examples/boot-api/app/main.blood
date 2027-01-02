@@ -9,7 +9,7 @@ struct Settings {
 }
 
 @derive(config.Config)
-struct Storage { @config.Config(env: "DATABASE_PATH") path: str = "addresses.db" }
+struct Storage { @config.Config(env: "DATABASE_PATH") path: str = "boot-api.db" }
 
 @derive(sql.Row)
 struct Row { id: i64, street: str, city: str }
